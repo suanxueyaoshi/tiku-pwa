@@ -100,7 +100,8 @@ const must = [
   'index.html', 'package.json', 'status.json', '进度看板.html',
   'src/main.js', 'src/build-info.js', 'src/ui/app.css', 'src/ui/tokens.css',
   'src/vendor/katex.min.js', 'src/vendor/katex.min.css',
-  'contracts', 'docs', 'legacy', '_备份',
+  // _备份 是本机运行/备份目录，不属于发布仓库必需源码，且已被 .gitignore 排除。
+  'contracts', 'docs', 'legacy',
 ];
 for (const m of must) if (!existsSync(join(ROOT, m))) problems.push(`缺文件/目录：${m}`);
 

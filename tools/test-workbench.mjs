@@ -21,7 +21,7 @@ test('工作台已注册为老师默认落地页', () => {
 });
 
 test('四张今日卡与四个快捷动作都在', () => {
-  for (const key of ['待校对', '我的试卷', '题库题目', '本月 AI 花费']) assert.ok(src.includes(key), `缺卡片：${key}`);
+  for (const key of ['待校对', '我的试卷', '验收通过', '本月 AI 花费']) assert.ok(src.includes(key), `缺卡片：${key}`);
   for (const go of ['proof', 'compose', 'bank', 'usage']) assert.ok(src.includes(`data-go="${go}"`), `缺动作：${go}`);
 });
 
