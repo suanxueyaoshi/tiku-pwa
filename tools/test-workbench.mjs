@@ -20,9 +20,25 @@ test('工作台已注册为老师默认落地页', () => {
   assert.match(shell, /'workbench'/);
 });
 
-test('四张今日卡与四个快捷动作都在', () => {
-  for (const key of ['待校对', '我的试卷', '验收通过', '本月 AI 花费']) assert.ok(src.includes(key), `缺卡片：${key}`);
-  for (const go of ['proof', 'compose', 'bank', 'usage']) assert.ok(src.includes(`data-go="${go}"`), `缺动作：${go}`);
+test('统计卡与快捷动作：稳定结构契约（不依赖展示文案）', () => {
+  const between = (source, startMark, endMark) => {
+    const a = source.indexOf(startMark);
+    assert.ok(a >= 0, `找不到起始结构：${startMark}`);
+    const b = source.indexOf(endMark, a + startMark.length);
+    assert.ok(b >= 0, `找不到结束结构：${endMark}`);
+    return source.slice(a, b);
+  };
+  // 四张统计卡：以 .wb-grid 容器结构为准，卡片标题文案随时会变，不作断言
+  const grid = between(src, '<div class="wb-grid">', '<div class="wb-actions">');
+  assert.equal((grid.match(/class="wb-stat/g) || []).length, 4, '统计卡应为 4 张（.wb-stat）');
+  assert.equal((grid.match(/data-go=/g) || []).length, 4, '每张统计卡都应有功能入口（data-go）');
+  assert.match(grid, /data-go="bank"/, '统计卡缺 bank 功能入口');
+  // 四个快捷动作：以 .wb-actions 容器 + data-go 为准
+  const actions = between(src, '<div class="wb-actions">', '<div class="wb-card" style="margin-bottom:12px">');
+  assert.equal((actions.match(/class="wb-action"/g) || []).length, 4, '快捷动作应为 4 个（.wb-action）');
+  for (const go of ['import', 'proof', 'compose', 'usage']) {
+    assert.match(actions, new RegExp(`data-go="${go}"`), `快捷动作缺 data-go：${go}`);
+  }
 });
 
 test('工作台只读现有数据，不发假点数', () => {
