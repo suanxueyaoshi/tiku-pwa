@@ -1,0 +1,298 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>提库 · 三步录题与讲评演示</title>
+<style>
+  :root{
+    --bg:#f4f1ea; --panel:#fffdf8; --ink:#1d2833; --ink2:#5b6673; --muted:#8a949f;
+    --line:#e5ded1; --line2:#eee7db; --brand:#1f5eff; --brand2:#eef3ff;
+    --red:#b42318; --redbg:#fff1ef; --green:#067647; --greenbg:#eefaf3;
+    --amber:#9a5b00; --amberbg:#fff7e7; --shadow:0 18px 50px rgba(41,33,22,.09);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+  button,input,select,textarea{font:inherit}
+  button{cursor:pointer}
+  .app{max-width:1440px;margin:0 auto;padding:20px 30px 34px}
+  .top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .logo{width:34px;height:34px;border-radius:10px;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800}
+  .brand{font-weight:800;font-size:18px;letter-spacing:.4px}
+  .crumb{font-size:12px;color:var(--muted)}.crumb b{color:var(--ink2)}
+  .spacer{flex:1}
+  .pill{background:#fff;border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:12px;color:var(--ink2)}
+  .pill b{color:var(--ink)}
+  .ghost{border:0;background:transparent;color:var(--ink2);padding:8px 10px;border-radius:8px;font-size:12px}
+  .ghost:hover{background:#fff}
+  .steps{display:flex;align-items:center;gap:0;margin:4px 0 16px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;width:fit-content}
+  .step{display:flex;align-items:center;gap:8px;padding:7px 13px;border-radius:8px;color:var(--muted);font-size:12px}
+  .step .n{width:20px;height:20px;border-radius:99px;background:#f1ece2;display:grid;place-items:center;font-size:10px;font-weight:700}
+  .step.on{background:var(--brand2);color:var(--brand);font-weight:700}.step.on .n{background:var(--brand);color:#fff}
+  .step.done{color:var(--green)}.step.done .n{background:var(--greenbg);color:var(--green)}
+  .step-sep{width:18px;height:1px;background:var(--line)}
+  .screen{display:none}.screen.on{display:block}
+  .head{display:flex;align-items:flex-end;gap:14px;margin:10px 0 16px}
+  .head h1{font-size:26px;line-height:1.2;margin:0;letter-spacing:-.3px}
+  .head p{margin:5px 0 0;color:var(--muted);font-size:12px}
+  .head .right{margin-left:auto;text-align:right;color:var(--muted);font-size:11px;line-height:1.8}
+  .grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(340px,.65fr);gap:18px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line2)}
+  .card-head h2{font-size:14px;margin:0}.card-head .hint{font-size:11px;color:var(--muted)}
+  .card-body{padding:16px}
+  .choice-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+  .choice{border:1px solid var(--line);border-radius:13px;background:#fff;padding:15px;text-align:left;position:relative;color:var(--ink);min-height:140px}
+  .choice:hover{border-color:#b9c9ef}
+  .choice.main{border:2px solid var(--brand);background:linear-gradient(180deg,#f8faff,#fff)}
+  .choice .ico{font-size:22px;line-height:1;margin-bottom:10px}
+  .choice b{display:block;font-size:14px;margin-bottom:4px}
+  .choice span{display:block;color:var(--muted);font-size:11px;line-height:1.6}
+  .choice .tag{position:absolute;right:10px;top:10px;background:var(--brand);color:#fff;font-size:9px;border-radius:99px;padding:3px 7px}
+  .drop{border:1.5px dashed #b9c9ef;background:#f8faff;border-radius:11px;margin-top:12px;padding:13px;display:flex;align-items:center;gap:10px;color:var(--ink2);font-size:12px}
+  .drop b{color:var(--brand)}
+  .advanced{margin-top:12px;color:var(--muted);font-size:11px}
+  .advanced summary{cursor:pointer;color:var(--ink2)}
+  .flow{display:flex;flex-direction:column;gap:10px}
+  .flow-item{display:flex;gap:10px;padding:10px;border-radius:10px;background:#faf8f2}
+  .flow-item .n{width:22px;height:22px;border-radius:7px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:10px;font-weight:700;color:var(--ink2);flex:none}
+  .flow-item b{font-size:12px;display:block}.flow-item span{font-size:11px;color:var(--muted)}
+  .cta-row{display:flex;align-items:center;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line2)}
+  .cta-row .note{font-size:11px;color:var(--muted);line-height:1.5}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 13px;color:var(--ink);font-size:12px}
+  .btn:hover{border-color:#c8beb0}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+  .btn.primary:hover{filter:brightness(.96)}
+  .btn.soft{background:var(--brand2);border-color:#d7e3ff;color:var(--brand)}
+  .btn.danger{color:var(--red);border-color:#f0c8c3;background:#fff}
+  .btn.sm{padding:6px 9px;font-size:11px}
+  .muted{color:var(--muted)}
+  .filterbar{display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 10px;font-size:11px;color:var(--ink2)}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .chip.warn{background:var(--amberbg);border-color:#f1dfb5;color:var(--amber)}
+  .paper-wrap{background:#faf8f3;border:1px solid var(--line);border-radius:12px;padding:14px}
+  .paper{position:relative;background:#fff;border:1px solid #e6dfd2;border-radius:3px;min-height:390px;padding:26px 24px;box-shadow:0 3px 12px rgba(0,0,0,.04);overflow:hidden}
+  .paper .meta{display:flex;justify-content:space-between;font-size:10px;color:#9a948a;margin-bottom:26px}
+  .mathline{font-family:Georgia,"Times New Roman","SimSun",serif;font-size:17px;line-height:2;color:#151515;white-space:nowrap}
+  .frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:11px;line-height:1.02;margin:0 2px}
+  .frac span:first-child{border-bottom:1px solid #333;padding:0 2px}
+  .blank{display:inline-block;border-bottom:1.5px solid #333;min-width:160px;height:1.1em;vertical-align:-3px}
+  .crop{position:absolute;left:18px;right:18px;top:112px;height:104px;border:2px solid var(--brand);background:rgba(31,94,255,.035);border-radius:5px}
+  .crop::before{content:"框选偏差";position:absolute;right:-1px;top:-24px;background:var(--red);color:#fff;font-size:10px;padding:4px 7px;border-radius:5px}
+  .crop .h{position:absolute;width:7px;height:7px;border:2px solid var(--brand);background:#fff;right:-5px;bottom:-5px;border-radius:2px}
+  .sectionline{font-weight:700;font-size:17px;margin-top:14px}
+  .thumbrow{display:flex;gap:6px;margin-top:10px}
+  .thumb{width:48px;height:30px;border:1px solid var(--line);border-radius:4px;background:#fff;display:grid;place-items:center;font:10px Georgia,serif;color:#555;position:relative}
+  .thumb.bad{border-color:#eeb7b0;background:#fff8f7}.thumb.bad::after{content:"!";position:absolute;right:-4px;top:-5px;width:14px;height:14px;border-radius:99px;background:var(--red);color:#fff;font:bold 9px/14px sans-serif;text-align:center}
+  .thumb.ok{border-color:#bce6cb;background:#f8fdf9}
+  .exception{border:1px solid #f0c8c2;background:var(--redbg);border-radius:10px;padding:10px 11px;margin-bottom:9px}
+  .exception .et{display:flex;gap:7px;align-items:center;font-size:11px;color:#7a271a;font-weight:700;margin-bottom:4px}
+  .exception .et .badge{font-size:9px;background:#fff;border:1px solid #f0c8c2;border-radius:99px;padding:2px 6px;color:var(--red);font-weight:600}
+  .diff{font-family:Georgia,serif;font-size:12px;color:#5c2b24;line-height:1.7}
+  .diff s{color:var(--red)}.diff b{color:var(--green)}
+  .exception .actions{display:flex;gap:8px;margin-top:6px}
+  .link{border:0;background:none;color:var(--brand);font-size:11px;padding:0}
+  .field{margin-bottom:10px}.field label{display:flex;gap:7px;align-items:center;font-size:11px;color:var(--ink2);margin-bottom:4px}
+  .field label .conf{margin-left:auto;color:var(--amber);background:var(--amberbg);border-radius:99px;padding:2px 6px;font-size:9px}
+  .field input,.field textarea,.field select{width:100%;border:1px solid var(--line);border-radius:7px;padding:8px 9px;background:#fff;font-size:12px;color:var(--ink);outline:none}
+  .field textarea{min-height:58px;resize:vertical;line-height:1.6}
+  .field input:focus,.field textarea:focus{border-color:#9db7ff;box-shadow:0 0 0 3px #eef3ff}
+  .previewbox{border:1px solid var(--line);background:#fcfbf7;border-radius:9px;padding:9px 10px;font-family:Georgia,"Times New Roman",serif;font-size:13px;line-height:1.9}
+  .previewbox .lbl{font-family:"Segoe UI","Microsoft YaHei";font-size:9px;color:var(--muted);letter-spacing:.5px;margin-bottom:3px}
+  .bottombar{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:11px;border-top:1px solid var(--line2);flex-wrap:wrap}
+  .bottombar .spacer{flex:1}
+  .bottombar .note{font-size:10px;color:var(--muted);line-height:1.5}
+  .qlist{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto;padding-right:2px}
+  .qitem{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:7px 8px;background:#fff;cursor:pointer}
+  .qitem:hover{border-color:#b9c9ef}.qitem.on{border:2px solid var(--brand);background:var(--brand2)}
+  .qitem .qn{width:24px;font-size:10px;color:var(--muted);text-align:center;flex:none}
+  .qitem .qthumb{width:58px;height:32px;border:1px solid var(--line);border-radius:4px;background:#fbfaf6;display:grid;place-items:center;font:8px Georgia,serif;color:#777;flex:none;overflow:hidden}
+  .qitem .qmeta{min-width:0;font-size:10px;color:var(--muted);line-height:1.4}.qitem .qmeta b{display:block;color:var(--ink);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .qitem .qflag{margin-left:auto;width:7px;height:7px;border-radius:99px;background:var(--green);flex:none}.qitem .qflag.bad{background:var(--red)}
+  .paperimg{position:relative;border:1px solid var(--line);border-radius:10px;background:#fbfaf6;min-height:230px;overflow:hidden;padding:24px}
+  .paperimg .crop2{position:absolute;left:22px;right:22px;top:52px;height:110px;border:2px solid var(--brand);border-radius:6px;background:rgba(31,94,255,.035)}
+  .paperimg .crop2::before{content:"当前框选";position:absolute;right:-1px;top:-23px;background:var(--brand);color:#fff;font-size:9px;padding:3px 6px;border-radius:4px}
+  .mini{font-size:11px;color:var(--muted)}
+  .toolrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:#202a33;color:#fff;border-radius:8px;padding:9px 13px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;box-shadow:0 8px 20px rgba(0,0,0,.2);z-index:9}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .banner{display:flex;gap:9px;align-items:flex-start;background:var(--amberbg);color:#6d4300;border:1px solid #f1dfb5;border-radius:10px;padding:10px 11px;font-size:11px;line-height:1.6;margin-top:10px}
+  .banner b{color:#553300}
+  @media(max-width:1000px){.grid2{grid-template-columns:1fr}.choice-grid{grid-template-columns:1fr}.app{padding:14px}.head h1{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="logo">提</div>
+    <div><div class="brand">提库</div><div class="crumb">教师工作台 / <b>三步录题讲评</b></div></div>
+    <span class="spacer"></span>
+    <span class="pill">演示原型 · 非线上功能</span>
+    <button class="ghost" onclick="toast('已保存到草稿，可随时回来')">保存退出</button>
+  </div>
+
+  <div class="steps">
+    <div class="step on" data-step="1"><span class="n">1</span>上传</div><span class="step-sep"></span>
+    <div class="step" data-step="2"><span class="n">2</span>只改异常</div><span class="step-sep"></span>
+    <div class="step" data-step="3"><span class="n">3</span>讲评管理</div>
+  </div>
+
+  <!-- ================= SCREEN 1 ================= -->
+  <section class="screen on" data-screen="1">
+    <div class="head">
+      <div><h1>把一份卷子，10 分钟变成可讲的题</h1><p>先选来源，剩下两步提库帮你收好。</p></div>
+      <div class="right">支持 PDF / Word / 图片<br>不要求老师先整理格式</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>① 从哪里开始</h2><span class="hint">选一个，其他都收在“更多方式”里</span></div>
+        <div class="card-body">
+          <div class="choice-grid">
+            <button class="choice main" onclick="toast('已选：上传试卷')">
+              <span class="tag">主入口</span><div class="ico">📄</div><b>上传试卷</b><span>PDF / Word / 图片<br>自动切题，生成可校对草稿</span>
+            </button>
+            <button class="choice" onclick="toast('已打开拍照模式：自动切边、连续拍多页')">
+              <div class="ico">📷</div><b>拍照</b><span>手机拍试卷<br>自动切边，多页连拍</span>
+            </button>
+            <button class="choice" onclick="toast('已打开题库选题')">
+              <div class="ico">🗂️</div><b>从题库找题</b><span>已有题直接组卷<br>不用重复录入</span>
+            </button>
+          </div>
+          <div class="drop"><b>＋</b><span>把文件拖到这里，或 <b>点击选择文件</b>。支持 PDF、DOCX、JPG、PNG；Word 会自动转换。</span></div>
+          <details class="advanced"><summary>更多方式：JSON 题卡 / 粘贴文本 / 扫描件</summary><div style="margin-top:6px">JSON 适合 WorkBuddy 等工具预处理；粘贴文本适合从网页或聊天记录导入。</div></details>
+          <div class="cta-row">
+            <span class="note">下一步只做一件事：<br><b>看看哪里识别错了。</b></span>
+            <span class="spacer"></span>
+            <button class="btn" onclick="toast('已保存草稿')">先存草稿</button>
+            <button class="btn primary" onclick="go(2)">开始识别 →</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>这次会发生什么</h2><span class="hint">不需要看设置</span></div>
+        <div class="card-body">
+          <div class="flow">
+            <div class="flow-item"><div class="n">1</div><div><b>切题</b><span>按题号/版面切成一题一题，保留原顺序</span></div></div>
+            <div class="flow-item"><div class="n">2</div><span style="display:none"></span><div><b>标异常</b><span>只把公式、答案、框选可疑的地方标出来；但不能跳过</span></div></div>
+            <div class="flow-item"><div class="n">3</div><div><b>确认入库</b><span>每道题都要人工确认；不自动通过</span></div></div>
+          </div>
+          <div class="banner"><span>🔒</span><span><b>数据默认在本机。</b>只有你点“上传样本”才会把错例带出去；学生姓名会被提示脱敏。</span></div>
+          <div style="margin-top:12px;font-size:11px;color:var(--muted);line-height:1.8">
+            当前识别：GLM-OCR / PaddleOCR-VL（可切换）<br>
+            预计本次：12 题 · 约 40 秒
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SCREEN 2 ================= -->
+  <section class="screen" data-screen="2">
+    <div class="head">
+      <div><h1>只改异常，不用从头看一遍</h1><p>系统把可疑的地方挑出来优先给你看；但每道题都要人工确认，不自动通过。</p></div>
+      <div class="right">已复核 9 题<br>剩余 3 题待复核</div>
+    </div>
+    <div class="filterbar">
+      <span class="chip on">异常优先 3</span><span class="chip">全部 12（都要确认）</span><span class="chip warn">公式 1</span><span class="chip warn">答案 1</span><span class="chip warn">框选 1</span>
+      <span class="spacer"></span><span class="mini">第 3 / 12 题</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>原卷对照</h2><span class="hint">第 2 页 · 第 25 题</span><span class="spacer"></span><button class="btn sm" onclick="toast('已打开原页大图')">看原页</button></div>
+        <div class="card-body">
+          <div class="paper-wrap">
+            <div class="paper">
+              <div class="meta"><span>24级期末考试数学试卷B</span><span>第 2 页</span></div>
+              <div class="mathline"><span>25.</span> sin α = <span class="frac"><span>5</span><span>13</span></span>，且 α 是第二象限角，则 cos α = <span class="blank"></span></div>
+              <div class="sectionline">三、简答题（本题共5个小题，每小题8分，共40分）</div>
+              <div class="crop"><span class="h"></span></div>
+            </div>
+            <div class="toolrow"><button class="btn sm" onclick="toast('拖动蓝框到题目下沿即可')">重新框选</button><button class="btn sm" onclick="toast('已进入补切模式')">补一题</button><button class="btn sm danger" onclick="toast('已删除这道题，可撤销')">删除</button><span class="mini" style="margin-left:auto;align-self:center">框选偏了？直接拖</span></div>
+            <div class="thumbrow"><div class="thumb ok">24</div><div class="thumb bad">25</div><div class="thumb ok">26</div><div class="thumb ok">27</div><div class="thumb ok">28</div></div>
+            <div class="banner"><span>⚠</span><span><b>框选异常：</b>自动框把下一题的“三、简答题”标题带进来了。重框或改文字都可以。</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>异常清单</h2><span class="hint">3 处待确认</span><span class="spacer"></span><span class="mini">87% → 98%</span></div>
+        <div class="card-body">
+          <div class="exception"><div class="et"><span class="badge">公式</span>形近字</div><div class="diff"><s>sln α</s> → <b>sin α</b></div><div class="actions"><button class="link" onclick="toast('已采用修正')">采用修正</button><button class="link" onclick="toast('已标记为待核对')">标疑点</button></div></div>
+          <div class="exception"><div class="et"><span class="badge">答案</span>识别为空</div><div class="diff">答案：<s>空</s> → <b>-12/13</b></div><div class="actions"><button class="link" onclick="toast('已采用答案')">采用</button><button class="link" onclick="toast('已打开公式输入')">手改</button></div></div>
+          <div class="exception"><div class="et"><span class="badge">框选</span>边界偏大</div><div class="diff">下方多出：<s>三、简答题标题</s></div><div class="actions"><button class="link" onclick="toast('已重框到题目下沿')">重框</button><button class="link" onclick="toast('已忽略')">忽略</button></div></div>
+          <div class="field" style="margin-top:12px"><label>题干（可直接改）<span class="conf">低置信 72%</span></label><textarea>25. sin α = 5/13，且 α 是第二象限角，则 cos α = ______</textarea></div>
+          <div class="previewbox"><div class="lbl">学生最后看到的题</div>25. sin α = <span class="frac"><span>5</span><span>13</span></span>，且 α 是第二象限角，则 cos α = <span class="blank" style="min-width:88px"></span></div>
+          <div class="bottombar"><button class="btn" onclick="toast('已回到第 2 处异常')">上一处</button><span class="spacer"></span><span class="note">改完立即覆盖当前草稿<br>原值保留，可撤销</span><button class="btn soft" onclick="toast('已保存修正，继续下一处')">保存</button><button class="btn primary" onclick="go(3)">确认并下一题 →</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SCREEN 3 ================= -->
+  <section class="screen" data-screen="3">
+    <div class="head">
+      <div><h1>讲评卷生成了，也还能改</h1><p>发现哪道题切歪了，就在这里重切、补题、删题、排序。</p></div>
+      <div class="right">24级期末数学B · 讲评卷<br>30 题 · 答案卷已配对</div>
+    </div>
+    <div class="grid2" style="grid-template-columns:300px minmax(0,1fr) 300px">
+      <div class="card">
+        <div class="card-head"><h2>题目</h2><span class="hint">30 题</span><span class="spacer"></span><button class="btn sm" onclick="toast('已补切一题')">补一题</button></div>
+        <div class="card-body" style="padding:10px">
+          <div class="qlist">
+            <div class="qitem"><span class="qn">23</span><div class="qthumb">23</div><div class="qmeta"><b>函数单调性</b>填空 · 4 分</div><span class="qflag"></span></div>
+            <div class="qitem"><span class="qn">24</span><div class="qthumb">24</div><div class="qmeta"><b>三角函数</b>填空 · 4 分</div><span class="qflag"></span></div>
+            <div class="qitem on"><span class="qn">25</span><div class="qthumb">25</div><div class="qmeta"><b>象限角</b>填空 · 4 分</div><span class="qflag bad"></span></div>
+            <div class="qitem"><span class="qn">26</span><div class="qthumb">26</div><div class="qmeta"><b>不等式</b>解答 · 8 分</div><span class="qflag"></span></div>
+            <div class="qitem"><span class="qn">27</span><div class="qthumb">27</div><div class="qmeta"><b>函数解析式</b>解答 · 8 分</div><span class="qflag"></span></div>
+            <div class="qitem"><span class="qn">28</span><div class="qthumb">28</div><div class="qmeta"><b>最值</b>解答 · 8 分</div><span class="qflag bad"></span></div>
+            <div class="qitem"><span class="qn">29</span><div class="qthumb">29</div><div class="qmeta"><b>三角恒等</b>解答 · 8 分</div><span class="qflag"></span></div>
+            <div class="qitem"><span class="qn">30</span><div class="qthumb">30</div><div class="qmeta"><b>函数性质</b>解答 · 8 分</div><span class="qflag"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>第 25 题</h2><span class="hint">答案已配 · 可重切</span><span class="spacer"></span><span class="pill" style="padding:4px 8px;font-size:10px">原顺序 25/30</span></div>
+        <div class="card-body">
+          <div class="paperimg">
+            <div style="font-size:10px;color:var(--muted);margin-bottom:16px">24级期末考试数学试卷B · 第 2 页</div>
+            <div class="mathline" style="font-size:15px"><span>25.</span> sin α = <span class="frac"><span>5</span><span>13</span></span>，且 α 是第二象限角，则 cos α = <span class="blank" style="min-width:110px"></span></div>
+            <div class="crop2"></div>
+            <div style="position:absolute;bottom:12px;left:24px;right:24px;display:flex;gap:6px"><button class="btn sm" onclick="toast('拖动蓝框重切；松手后实时更新')">重新框选</button><button class="btn sm" onclick="toast('已补切一题')">补一题</button><button class="btn sm danger" onclick="toast('已删除这道题')">删除</button><span class="mini" style="margin-left:auto;align-self:center">改完立即生效</span></div>
+          </div>
+          <div class="toolrow"><button class="btn sm" onclick="toast('已上移')">↑ 上移</button><button class="btn sm" onclick="toast('已下移')">↓ 下移</button><button class="btn sm" onclick="toast('已打开答案图')">查看答案图</button><span class="mini" style="margin-left:auto;align-self:center">拖动排序也可以</span></div>
+          <div class="banner"><span>✓</span><span><b>正在修改已生成的讲评卷。</b>不会重做整张卷，也不会影响其他题；保存后这节课立即用新题图。</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>这道题</h2><span class="hint">可选</span></div>
+        <div class="card-body">
+          <div class="field"><label>分值</label><input type="number" value="4"></div>
+          <div class="field"><label>答案</label><input value="-12/13"></div>
+          <div class="field"><label>讲评备注</label><textarea style="min-height:90px">先判断象限，再取负号。学生容易漏负号。</textarea></div>
+          <div class="field"><label>板书</label><button class="btn sm" style="width:100%" onclick="toast('已打开这道题的板书')">打开这道题的板书</button></div>
+          <div class="bottombar"><button class="btn" onclick="go(2)">返回校对</button><span class="spacer"></span><button class="btn primary" onclick="toast('已保存，回到讲评')">保存修改，继续讲 →</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>
+  const toastEl=document.getElementById('toast');let timer=null;
+  function toast(msg){toastEl.textContent=msg;toastEl.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>toastEl.classList.remove('show'),2200)}
+  function go(n){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.dataset.screen===String(n)));
+    document.querySelectorAll('.step').forEach(s=>{
+      const k=Number(s.dataset.step);
+      s.classList.toggle('on',k===n);s.classList.toggle('done',k<n);
+    });
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  const q=new URLSearchParams(location.search).get('screen');
+  if(q) go(Number(q));
+  if(q==='2') setTimeout(()=>toast('演示：系统只标出 3 处异常'),500);
+  if(q==='3') setTimeout(()=>toast('演示：讲评卷生成后仍可重切'),500);
+</script>
+</body>
+</html>

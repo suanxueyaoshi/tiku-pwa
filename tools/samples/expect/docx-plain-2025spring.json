@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 3224,
+    "questions": 36,
+    "unique": 36,
+    "answers": 0,
+    "formulas": 19,
+    "decoded": 19,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 2,
+    "tables": 0
+  },
+  "includes": [],
+  "excludes": ["〔公式〕"],
+  "note": "36 题是这条夹具的稳定锚点；answers=0 是原文没答案段，不是漏读"
+}

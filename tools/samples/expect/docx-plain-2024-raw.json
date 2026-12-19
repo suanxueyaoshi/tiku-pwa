@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 3918,
+    "questions": 30,
+    "unique": 30,
+    "answers": 0,
+    "formulas": 119,
+    "decoded": 119,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 16,
+    "tables": 0
+  },
+  "includes": [],
+  "excludes": [],
+  "note": "留出集：原卷版 30 题、119 公式、16 图"
+}

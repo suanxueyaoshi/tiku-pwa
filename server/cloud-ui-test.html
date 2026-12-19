@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body><div id="out"></div><script type="module">
+import * as screen from '/src/screens/cloud.js';
+const out = document.getElementById('out');
+await screen.render(out);
+const input = out.querySelector('[data-server]');
+if (input) input.value = 'http://127.0.0.1:9999';
+out.querySelector('[data-save-server]')?.click();
+document.body.dataset.test = localStorage.getItem('tiku.cloud.config')?.includes('9999') ? 'server-save-ok' : 'server-save-fail';
+</script></body></html>

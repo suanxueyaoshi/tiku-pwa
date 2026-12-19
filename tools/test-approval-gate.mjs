@@ -1,0 +1,111 @@
+// P0-1 入库闸门 + P1-1 原页证据：纯函数回归
+import assert from 'node:assert/strict';
+import {
+  evaluateApproval, sourceKindOf, sourceRefOf, riskScoreOf, forcedApproval,
+} from '../src/modules/proof/approval.js';
+
+const ok = (name) => console.log(`  ✓ ${name}`);
+console.log('P0-1 入库闸门 / P1-1 原页证据');
+
+// ---- 来源类型推断 ----
+assert.equal(sourceKindOf({ source: 'PDF 导入 · 2025卷.pdf' }), 'pdf');
+assert.equal(sourceKindOf({ source: 'PDF 图片识别 · scan.pdf' }), 'image');
+assert.equal(sourceKindOf({ source: '图片导入 · p1.png' }), 'image');
+assert.equal(sourceKindOf({ source: 'Word 导入 · a.docx' }), 'docx');
+assert.equal(sourceKindOf({ source: 'Markdown 导入 · a.md' }), 'md');
+assert.equal(sourceKindOf({ sourceKind: 'json', source: '' }), 'json');
+assert.equal(sourceKindOf({ source: '粘贴导入' }), 'paste');
+assert.equal(sourceKindOf({}), 'paste');
+ok('来源类型推断 8 种');
+
+// ---- 硬阻断：PDF/图片连原件凭证都没有 ----
+const noEvidence = evaluateApproval({ source: 'PDF 导入 · x.pdf', stem: '1. 已知 x=2，求 x 的值。', no: '1' });
+assert.equal(noEvidence.sourceKind, 'pdf');
+assert.equal(noEvidence.sourceOk, false);
+assert.ok(noEvidence.blockers.some((b) => b.code === 'SOURCE_MISSING'), '无凭证 PDF 必须硬阻断');
+assert.equal(noEvidence.needsConfirm, true);
+ok('无凭证 PDF → SOURCE_MISSING 硬阻断');
+
+const noEvidenceImg = evaluateApproval({ source: '图片导入 · p.png', stem: '2. 求 1+1 的值。', no: '2' });
+assert.ok(noEvidenceImg.blockers.some((b) => b.code === 'SOURCE_MISSING'), '无凭证图片必须硬阻断');
+ok('无凭证图片 → SOURCE_MISSING 硬阻断');
+
+// ---- 不误伤：文字层 PDF 有 sourceDocId，可回指 → 不硬拦 ----
+const pdfText = evaluateApproval({
+  source: 'PDF 导入 · x.pdf', sourceDocId: 'doc-123', page: 1, no: '1',
+  stem: '3. 已知集合 A={1,2}，B={2,3}，求 A∩B。',
+});
+assert.equal(pdfText.blockers.length, 0, '有 sourceDocId 的文字层 PDF 不该硬拦');
+assert.equal(pdfText.sourceOk, true);
+assert.ok(pdfText.warnings.some((w) => w.code === 'SOURCE_INCOMPLETE'), '缺预切图应软提醒');
+ok('文字层 PDF 有原件 → 不硬拦，只软提醒缺预切图');
+
+// ---- 不误伤：图片题有 data 原图 ----
+const imgWithData = evaluateApproval({
+  source: '图片导入 · p.png', images: ['data:image/png;base64,AAA'], no: '1',
+  stem: '4. 圆的面积公式是什么？',
+});
+assert.equal(imgWithData.blockers.length, 0, '有原图的图片题不该硬拦');
+assert.equal(imgWithData.sourceOk, true);
+ok('图片题有 data 原图 → 不硬拦');
+
+// ---- paste / JSON / Word / MD：不误拦 ----
+for (const [source, kind] of [
+  ['粘贴导入', 'paste'], ['JSON 题卡导入', 'json'],
+  ['Word 导入 · a.docx', 'docx'], ['Markdown 导入 · a.md', 'md'],
+]) {
+  const r = evaluateApproval({ source, stem: '5. 这是一道纯文本题，题干够长。', no: '5' });
+  assert.equal(r.sourceKind, kind, `${source} 应识别为 ${kind}`);
+  assert.equal(r.blockers.length, 0, `${kind} 不该被原页证据闸门拦住`);
+}
+ok('paste / JSON / Word / MD 全部不误拦');
+
+// ---- 软提醒：公式未闭合 / mathFailed / 串题；低置信和缺题号只进风险分 ----
+const suspicious = evaluateApproval({
+  source: '粘贴导入', no: '', confidence: 40, mathFailed: 2,
+  stem: '已知 $x^2+1 求（3.本小题）值，选项混进来了，',
+});
+const codes = suspicious.warnings.map((w) => w.code);
+for (const c of ['FORMULA_UNCLOSED', 'MATH_FAILED', 'CROSS_QUESTION']) {
+  assert.ok(codes.includes(c), `应给出 ${c} 软提醒`);
+}
+assert.ok(!codes.includes('LOW_CONFIDENCE') && !codes.includes('NO_NUMBER'), '低置信/缺题号不该当入库闸门');
+assert.equal(suspicious.blockers.length, 0, '软提醒不该硬拦');
+assert.equal(suspicious.needsConfirm, true);
+ok('公式/串题 → 软提醒；低置信/缺题号只进风险分');
+
+const mediaPending = evaluateApproval({
+  source: 'Word 导入', no: '8', formulaPending: true, imagePending: true,
+  stem: '一道题干长度足够的测试题，图形和公式需要人工确认。',
+});
+const mediaCodes = mediaPending.warnings.map((w) => w.code);
+assert.ok(mediaCodes.includes('FORMULA_IMAGE_PENDING'));
+assert.ok(mediaCodes.includes('IMAGE_PENDING'));
+assert.ok(mediaPending.riskScore >= 35);
+ok('保留公式图/不可显示题图 → 单题软提醒并提高风险排序');
+
+// ---- 风险分：blocker 100、公式/图像 30~35、串题 25、缺原页 40、低置信 20、标疑 15 ----
+assert.ok(riskScoreOf(noEvidence) >= 100, '硬阻断至少 100 分');
+assert.ok(riskScoreOf(pdfText) >= 40, '缺预切图应加 40 分');
+assert.ok(suspicious.riskScore >= 75, `疑点题风险分应较高，实际 ${suspicious.riskScore}`);
+assert.equal(riskScoreOf({ source: '粘贴导入', stem: '6. 一道干净的题目。', no: '6' }), 0);
+ok('风险分按权重累加');
+
+// ---- sourceRef 结构 ----
+const ref = sourceRefOf({ source: 'PDF 导入 · a.pdf', sourceDocId: 'doc-1', page: 2, pageEnd: 3, bbox: [1, 2, 3, 4], sourceCrop: '' });
+assert.deepEqual(ref.sourceKind, 'pdf');
+assert.equal(ref.page, 2);
+assert.equal(ref.pageEnd, 3);
+assert.deepEqual(ref.bbox, [1, 2, 3, 4]);
+assert.equal(ref.complete, true);
+ok('sourceRef 结构完整');
+
+// ---- 强制入库必须填原因 ----
+const verdict = evaluateApproval({ source: '粘贴导入', no: '7', stem: '7. 一道题干够长的题。' });
+assert.throws(() => forcedApproval(verdict.approval, ''), (e) => e.code === 'E_REASON_REQUIRED');
+const forced = forcedApproval(verdict.approval, '老师确认原题就没有题号');
+assert.equal(forced.forced, true);
+assert.equal(forced.reason, '老师确认原题就没有题号');
+ok('强制入库必须填原因');
+
+console.log('全部通过');

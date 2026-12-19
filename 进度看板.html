@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>提库 PWA · 进度看板</title>
+<style>
+  :root { --ink:#1c1f23; --muted:#6b7280; --line:#e5e7eb; --ok:#16a34a; --now:#d97706; --off:#d1d5db; --bg:#f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 20px 64px; background:var(--bg); color:var(--ink);
+         font:15px/1.7 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+  .wrap { max-width:880px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:22px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin-bottom:16px; }
+  .big { font-size:15px; }
+  .big b { font-size:26px; color:var(--ok); }
+  .bar { height:10px; background:#eef0f3; border-radius:99px; overflow:hidden; margin:10px 0 6px; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,#34d399,#16a34a); width:81%; }
+  .stages { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .stage { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#fff; }
+  .stage.done { border-color:#bbf7d0; background:#f0fdf4; }
+  .stage.active { border-color:#fcd34d; background:#fffbeb; }
+  .st-name { font-weight:700; margin-bottom:2px; }
+  .stage.done .st-name { color:var(--ok); }
+  .stage.active .st-name { color:var(--now); }
+  .st-detail { color:var(--muted); font-size:12.5px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:6px 8px; border-bottom:1px solid #f1f2f4; vertical-align:middle; }
+  tr.grp td { padding-top:14px; font-weight:700; color:var(--muted); font-size:12.5px; letter-spacing:.4px; border-bottom:none; }
+  td.id { color:var(--muted); font-family:Consolas,monospace; font-size:12.5px; width:110px; }
+  td.nm { width:130px; }
+  .dot { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:5px; background:var(--off); }
+  .dot.on { background:var(--ok); }
+  .legend { color:var(--muted); font-size:12.5px; margin-top:10px; }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:3px 0; }
+  .warn { border-color:#fde68a; background:#fffbeb; }
+  .now { font-weight:700; }
+</style></head><body><div class="wrap">
+  <h1>提库 PWA 新版 · 进度看板</h1>
+  <div class="sub">版本 13.75 ｜ 更新于 2026-11-07 14:54</div>
+
+  <div class="card">
+    <div class="big">现在这一步：<span class="now">高中教材目录/学科标签</span></div>
+    <div class="bar"><i></i></div>
+    <div class="sub" style="margin:0">总体完成度 <b>81%</b>（按 30 间房 × 5 个里程碑算：需求冻结 → 人话版 → 技术版 → 开发 → 验收）</div>
+  </div>
+
+  <div class="stages"><div class='stage done'><div class='st-name'>定方案</div><div class='st-detail'>30 间房、8 批、63 条决定，已冻结</div></div>
+<div class='stage done'><div class='st-name'>写合同</div><div class='st-detail'>合同与人话版均已落地，代码按合同实现</div></div>
+<div class='stage active'><div class='st-name'>写代码</div><div class='st-detail'>30/30 可用；体验/备份</div></div>
+</div>
+
+  <div class="card" style="margin-top:16px">
+    <div style="font-weight:700;margin-bottom:6px">30 间房的状态</div>
+    <table><tr class='grp'><td colspan='7'>批 1 · 地基与身份</td></tr>
+<tr><td class='id'>data</td><td class='nm'>数据仓库</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>auth</td><td class='nm'>门卫（账号）</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>account</td><td class='nm'>账号后台</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>class</td><td class='nm'>班级</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>wallet</td><td class='nm'>钱包</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>llm</td><td class='nm'>模型调度</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>cloud</td><td class='nm'>云总机</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>render</td><td class='nm'>渲染</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>shell</td><td class='nm'>外壳</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 2 · 出题闭环</td></tr>
+<tr><td class='id'>importer</td><td class='nm'>导入</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>parser</td><td class='nm'>解析</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>ocr</td><td class='nm'>识图</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>proof</td><td class='nm'>校对</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>bank</td><td class='nm'>题库</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>compose</td><td class='nm'>自动组卷</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>migrate</td><td class='nm'>搬家/备份</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 3 · 多设备同步</td></tr>
+<tr><td class='id'>sync</td><td class='nm'>多设备同步</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 4 · 教学与互动</td></tr>
+<tr><td class='id'>paper</td><td class='nm'>试卷微操</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>lecture</td><td class='nm'>讲义</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>textbook</td><td class='nm'>电子课本</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>board</td><td class='nm'>电子黑板</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>share</td><td class='nm'>分享</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 5 · 学生侧</td></tr>
+<tr><td class='id'>practice</td><td class='nm'>判分引擎</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>student</td><td class='nm'>学生端</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 6 · 收尾</td></tr>
+<tr><td class='id'>pwa</td><td class='nm'>装桌面</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>assistant</td><td class='nm'>AI 助理</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 7 · 二期·知识点与刷题</td></tr>
+<tr><td class='id'>concept</td><td class='nm'>知识点</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>drill</td><td class='nm'>刷题</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot on' title='已验收'></span></td></tr>
+<tr class='grp'><td colspan='7'>批 8 · 二期·作业与学情</td></tr>
+<tr><td class='id'>assignment</td><td class='nm'>作业</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+<tr><td class='id'>analytics</td><td class='nm'>学情看板</td><td class='dt'><span class='dot on' title='需求冻结'></span><span class='dot on' title='人话版'></span><span class='dot on' title='技术版'></span><span class='dot on' title='开发中'></span><span class='dot off' title='已验收'></span></td></tr>
+</table>
+    <div class="legend">● 绿点 = 已完成的里程碑（从左到右：需求冻结 / 人话版 / 技术版 / 开发中 / 已验收）。鼠标停在点上能看名字。</div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700">接下来的三步</div>
+    <ul><li>试作业/组卷/校对不再弹原生框</li>
+<li>看导入页存储用量</li>
+<li>备份页确认自动备份</li></ul>
+  </div>
+
+  <div class="card warn">
+    <div style="font-weight:700">卡点 / 风险</div>
+    <ul><li>上次 36 项验收还有 5 项没闭环：#6 公式渲染、#7 原文档下载、#8 差异标红、#23 黑板粘贴撤销、#25 讲评遮答案</li>
+<li>sync / share / assistant 三个骨架等决策：数据放哪、要不要服务器、API 密钥</li>
+<li>上万题前必须加索引 + 游标分页（现在 list 是全表读取）</li>
+<li>PDF 公式会碎（格式限制），公式多的卷子要走图片识别；本机 Ollama 不是每个用户都有</li></ul>
+  </div>
+</div></body></html>

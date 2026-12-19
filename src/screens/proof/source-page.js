@@ -1,0 +1,282 @@
+// 校对页「看原页」（第 0 批 · 机制一：光栅凭证）
+// ---------------------------------------------------------------------------
+// 为什么需要：所有争议（公式对不对、图挂错没、跨页漏没漏）都应该能一秒钟回到原样。
+// 做法：导入时把原文凭证存进 sourceDoc（PDF 存文件、图片存图），这里按 draft.page
+//       把那一页渲染出来给老师看。
+//
+// 铁律：**没有凭证就不显示按钮**。Word 没有页面图，硬造一张假图比没有更糟，
+//       所以 docx 来源直接返回 { ok:false }，界面上就当没这个功能（原文对照已经在校对页里）。
+// 上限：PDF 超过 20MB 导入时就不存了（见 importer/saveSourceDoc），这边只看 kind。
+import * as data from '../../modules/data/index.js';
+import { toast } from '../../modules/shell/index.js';
+import { humanError } from '../../ui/errors.js';
+import { pageSpanOf } from '../../modules/proof/cross-page.js';
+import { openImageZoom } from './dialogs.js';
+import { normalizeBbox } from '../../modules/importer/provenance.js';
+import { openCropImage } from '../../ui/crop-image.js';
+import { cleanCrop } from '../../modules/ocr/regions.js';
+
+/** sourceDocId → { kind, name, dataUrl }；同一个文档只读一次 */
+const cache = new Map();
+/** 原页页图 + 题号框的缓存：PDF 逐页渲染很贵，同一份卷的同一页只画一次 */
+const pageCache = new Map();
+
+function dataUrlToBytes(dataUrl) {
+  const m = /^data:[^;,]*;base64,(.*)$/.exec(String(dataUrl ?? ''));
+  if (!m) return null;
+  const bin = atob(m[1]);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** 读原文凭证；没有 / 读失败都返回 null（调用方当作「没有凭证」） */
+export async function loadSourceDoc(id) {
+  const key = String(id ?? '');
+  if (!key) return null;
+  if (cache.has(key)) return cache.get(key);
+  let rec = null;
+  try {
+    rec = await data.get('sourceDoc', key);
+  } catch {
+    rec = null;
+  }
+  const out = rec
+    ? { kind: rec.kind || 'docx', name: rec.name || '原文档', dataUrl: rec.dataUrl || '', size: rec.size || 0 }
+    : null;
+  cache.set(key, out);
+  return out;
+}
+
+/**
+ * 这道题能不能「看原页」。
+ * @returns {Promise<{ok:boolean, kind?:string, name?:string}>}
+ */
+export async function canShowSourcePage(d) {
+  if (!d?.page) return { ok: false, reason: '没有页码' };
+  const doc = await loadSourceDoc(d.sourceDocId || d.source_file);
+  if (!doc?.dataUrl) return { ok: false, reason: '没有原文凭证' };
+  if (doc.kind === 'pdf' || doc.kind === 'image') return { ok: true, kind: doc.kind, name: doc.name };
+  return { ok: false, reason: 'Word 没有页面图' };
+}
+
+/** 把多页图片上下拼成一张（跨页题一次看全，不用自己翻页） */
+function stitchImages(images = []) {
+  if (images.length <= 1) return images[0] ?? '';
+  return new Promise((resolve) => {
+    const imgs = [];
+    let left = images.length;
+    images.forEach((src, i) => {
+      const im = new Image();
+      im.onload = () => {
+        imgs[i] = im;
+        left -= 1;
+        if (left) return;
+        const gap = 14;
+        const w = Math.max(...imgs.map((x) => x.width));
+        const h = imgs.reduce((n, x) => n + x.height, 0) + gap * (imgs.length - 1);
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, w, h);
+        let y = 0;
+        for (const x of imgs) {
+          ctx.drawImage(x, Math.round((w - x.width) / 2), y);
+          y += x.height + gap;
+        }
+        resolve(cv.toDataURL('image/png'));
+      };
+      im.onerror = () => resolve(images[0] ?? '');     // 拼不了就退回第一页，别整个失败
+      im.src = src;
+    });
+  });
+}
+
+/**
+ * 取这道题所在页的图（给「AI 认公式」当输入）。
+ * 只取前两页：再长图太大、模型也看不过来，而且跨三页的题本来就是切题出了问题。
+ * Word 卷没有页面图，返回 ''（调用方当「没有可用图」处理，不造假）。
+ */
+export async function pageImageOf(d, { scale = 2 } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl) return '';
+  if (doc.kind === 'image') return doc.dataUrl;
+  if (doc.kind !== 'pdf') return '';
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) return '';
+  const { pages } = pageSpanOf(d);
+  const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+  const shots = [];
+  for (const p of pages.slice(0, 2)) {
+    const img = await renderPdfPage(bytes, p, { scale }).catch(() => '');
+    if (img) shots.push(img);
+  }
+  if (!shots.length) return '';
+  return stitchImages(shots);
+}
+
+/**
+ * 打开这一题所在的原始页面。
+ * 跨页题（一道题排到两页）会一次渲染 [page, pageEnd]，上下拼成一张，
+ * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
+ */
+export async function openSourcePage(d, { onProgress } = {}) {
+  const { from, to, pages } = pageSpanOf(d);
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl) {
+    toast('这份材料没有原文凭证（Word 导入没有页面图）；想核对内容可点「双通道互校」看未切题原文');
+    return false;
+  }
+  const label = pages.length > 1 ? `第 ${from}–${to} 页` : `第 ${from} 页`;
+  if (doc.kind === 'image') {
+    openImageZoom({ title: `${label} · ${doc.name}`, src: doc.dataUrl, width: '1100px', zoomable: true });
+    return true;
+  }
+  if (doc.kind !== 'pdf') {
+    toast('这份材料不是 PDF/图片，没有页面图可看');
+    return false;
+  }
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) {
+    toast('原文凭证读不出来（可能已损坏），请重新导入这份 PDF');
+    return false;
+  }
+  try {
+    const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+    const shots = [];
+    for (const p of pages) {
+      onProgress?.(`正在渲染第 ${p} 页${pages.length > 1 ? `（共 ${pages.length} 页）` : ''}…`);
+      const img = await renderPdfPage(bytes, p, { scale: 2 });
+      if (!img) throw new Error(`第 ${p} 页没有渲染出内容`);
+      shots.push(img);
+    }
+    const src = await stitchImages(shots);
+    if (!src) throw new Error('没有渲染出内容');
+    openImageZoom({ title: `${label} · ${doc.name}`, src, width: '1100px', zoomable: true });
+    return true;
+  } catch (e) {
+    toast(`${label}渲染失败：${humanError(e, '未知原因')}`);
+    return false;
+  }
+}
+
+/**
+ * PDF 页图 + 题号框：按文档 + 缩放 + 页码集合缓存。
+ * 10 页真卷整份渲染实测 5.7 秒；只渲染本题所在页约 0.6 秒，再缓存复用。
+ */
+async function pdfPagesOf(d, bytes, { scale, maxPages, pages }) {
+  const key = [String(d?.sourceDocId || d?.source_file || ''), String(d?.page || ''), scale, maxPages, (pages || []).join(',')].join('|');
+  if (pageCache.has(key)) return pageCache.get(key);
+  const { renderPdfPagesWithText } = await import('../../modules/parser/pdf.js');
+  const shot = await renderPdfPagesWithText(bytes, { scale, maxPages, onlyPages: pages });
+  if (pageCache.size >= 8) pageCache.delete(pageCache.keys().next().value);
+  pageCache.set(key, shot);
+  return shot;
+}
+
+/**
+ * 现场把这一题从原页切出来（第3批 · 切图对照的第二只眼）。
+ * 走 pdf.js 文字层定位题号 + 本地 canvas 裁图：不联网、不调 AI、不用 OCR。
+ * 返回 [{ image, page(1-based), no }]；Word 卷/无文字层返回空数组，调用方据此隐藏这一路。
+ */
+export async function cropQuestionImages(d, { scale = 2, maxPages = 40 } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'pdf') return [];
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) return [];
+  try {
+    const { pageCropper } = await import('../../modules/ocr/regions.js');
+    const wanted = String(d?.no ?? '').replace(/[.．、)）]/g, '').replace(/^0+(?=\d)/, '').trim();
+    const from = Number(d?.page ?? 0);
+    const to = Number(d?.pageEnd ?? from);
+    const lo = Math.max(1, from || 1);
+    const hi = Math.min(maxPages, Math.max(lo, to || lo));
+    const pageNums = [];
+    for (let p = lo; p <= hi; p += 1) pageNums.push(p);
+    const pages = await pdfPagesOf(d, bytes, { scale, maxPages, pages: pageNums });
+    const out = [];
+    for (const pg of pages) {
+      const draftPage = Number(pg.page) || 0;
+      // 同号若还有漏网的说明行，取更高的那个框：真题一道题至少两行，说明一般只有一行。
+      const box = (pg.boxes ?? [])
+        .filter((b) => String(b.no ?? '') === wanted)
+        .sort((a, b) => b.h - a.h)[0];
+      if (!box) continue;
+      const pc = await pageCropper(pg.image);
+      if (!pc) continue;
+      const raw = pc.crop([box.x, box.y, box.x + box.w, box.y + box.h],
+        { pad: 4, mime: 'image/jpeg', quality: 0.92 });
+      if (raw) out.push({ image: raw, page: draftPage, no: wanted });
+    }
+    return out;
+  } catch {
+    return []; // 切不出来就当这一路不可用，绝不造假图
+  }
+}
+
+/**
+ * 给校对页「原卷切图卡」用：把这一题从原文凭证里切出一张图。
+ * PDF 走文字层题号定位（cropQuestionImages）；图片走已有 bbox。
+ * 返回 { image, page, no, sourceName, box }；切不出来就 null，绝不拿文字渲染图冒充原卷。
+ */
+export async function cropSourceForDraft(d) {
+  const info = await canShowSourcePage(d);
+  if (!info.ok) return null;
+  const key = d?.sourceDocId || d?.source_file;
+  if (info.kind === 'pdf') {
+    const shots = await cropQuestionImages(d);
+    if (!shots.length) return null;
+    return { image: shots[0].image, page: shots[0].page, no: shots[0].no, sourceName: info.name || '', box: null };
+  }
+  if (info.kind === 'image') {
+    const doc = await loadSourceDoc(key);
+    const box = normalizeBbox(d?.bbox ?? d?.regions?.[0] ?? null);
+    if (!doc?.dataUrl || !box) return null;
+    try {
+      const { cropPageBox } = await import('../../modules/ocr/regions.js');
+      const image = await cropPageBox(doc.dataUrl, box, { pad: 4 });
+      if (!image) return null;
+      return { image, page: Number(d?.page) || null, no: String(d?.no ?? ''), sourceName: info.name || '', box };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * 回原卷重新裁切这一题的切图：复用讲评页「按图切题」的同一套框选 + 裁切组件。
+ * 拿这道题所在原页（跨页拼图）→ 沿用现有 bbox 起框 → 老师重拖 → cleanCrop 统一画质。
+ * 返回 { image, box, page, sourceName }；老师取消或切不出来返回 null（保留原切图，不动）。
+ * 只产图，不写库——写回草稿由调用方负责，仍要人工确认才入库。
+ */
+export async function recropSourceForDraft(d) {
+  const info = await canShowSourcePage(d);
+  if (!info.ok) {
+    toast('这道题没有可重裁的原文页（Word 卷没有页面图）');
+    return null;
+  }
+  const pageSrc = await pageImageOf(d, { scale: 3 });
+  if (!pageSrc) {
+    toast('拿不到这一页的原图，无法重裁');
+    return null;
+  }
+  const box = normalizeBbox(d?.bbox ?? d?.regions?.[0] ?? null);
+  try {
+    const r = await openCropImage(pageSrc, {
+      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题`,
+      hint: '沿用原来的框；拖到合适位置，把这道题完整框进去。只改这张呈现用的切图，题干文字不会被改动。',
+      initialBox: box,
+      returnBox: true,
+    });
+    if (!r) return null;
+    const image = await cleanCrop(r.dataUrl);
+    if (!image) return null;
+    return { image, box: r.box ?? box, page: Number(d?.page) || null, sourceName: info.name || '' };
+  } catch {
+    toast('重裁失败，原切图保持不变');
+    return null;
+  }
+}

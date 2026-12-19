@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 7921,
+    "questions": 20,
+    "unique": 20,
+    "answers": 21,
+    "formulas": 266,
+    "decoded": 266,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 1,
+    "tables": 1
+  },
+  "includes": [],
+  "excludes": ["〔公式〕"],
+  "note": "MathType OLE 公式全解出（266），不能回退成占位符"
+}

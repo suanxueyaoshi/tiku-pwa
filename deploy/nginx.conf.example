@@ -1,0 +1,48 @@
+# Nginx 配置样例（发布时把域名和路径改成你自己的）
+#
+# 用法：
+#   1. 把 dist/ 传到服务器，例如 /var/www/tiku
+#   2. 把本文件内容放进 /etc/nginx/sites-available/tiku.conf，软链到 sites-enabled/
+#   3. nginx -t && systemctl reload nginx
+#   4. certbot --nginx -d 你的域名     ← 自动申请免费 HTTPS 证书并续期
+
+server {
+    listen 80;
+    server_name tiku.example.com;
+
+    root /var/www/tiku;
+    index index.html;
+
+    # 单页应用：找不到的路径回 index.html（以后接路由要用）
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 静态资源：可以长缓存；文件名没带哈希，所以先给 1 天
+    location /src/ {
+        # 文件名没带哈希，不能强缓存；每次向服务器校验 ETag
+        add_header Cache-Control "no-cache, must-revalidate";
+    }
+
+    location = /sw.js { add_header Cache-Control "no-store"; }
+    location = /version.json { add_header Cache-Control "no-store"; }
+
+    # 入口不缓存，保证改完立刻生效
+    location = /index.html {
+        add_header Cache-Control "no-store";
+    }
+
+    # 压缩（4~5 倍省流量）
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    # 安全头（学校采购会看）
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff;
+    add_header X-Frame-Options SAMEORIGIN;
+    add_header Referrer-Policy strict-origin-when-cross-origin;
+
+    # 上传大小（将来导入 docx / 图片）
+    client_max_body_size 30m;
+}

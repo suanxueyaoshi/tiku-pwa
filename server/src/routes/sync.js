@@ -1,0 +1,143 @@
+// 同步域路由：题目 push/pull、在线状态、文件分片上传、备份与恢复。
+import { json, readBody, auth, DATA_DIR } from './shared.js';
+import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { join, basename, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, audit } from '../store.js';
+
+export async function handleSync(req, res, url) {
+  const { pathname } = url;
+
+  if (req.method === 'POST' && pathname === '/api/sync/push') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const b = await readBody(req);
+    let changes = Array.isArray(b.changes) ? b.changes : [];
+    // 学生只读的边界是「题目/作业」——不能往班级题库注入题目、不能替老师布置作业。
+    // 但学生必须能写自己的作答与提交（换设备交作业、老师看成绩的前提）。
+    // pushChanges 内 canWrite 会逐条再验一遍 owner，这里是第一道闸，也是安全基线。
+    if (u.role === 'student') {
+      const forbidden = changes.some((c) => {
+        const e = String(c?.entity || 'question');
+        return e !== 'attempt' && e !== 'assignmentSubmission';
+      });
+      if (forbidden) return json(res, 403, { ok: false, error: 'student_read_only' });
+    }
+    return json(res, 200, { ok: true, ...pushChanges(u, changes) });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/sync/pull') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    return json(res, 200, { ok: true, ...pullChanges(u, Number(url.searchParams.get('cursor') || 0)) });
+  }
+
+  // 试题篮云同步：按云端 userId 隔离，LWW 乐观锁（rev），只存题 id + 顺序，不碰题目本体。
+  if (req.method === 'GET' && pathname === '/api/cart') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const row = settings.get(u.id, 'cart');
+    return json(res, 200, { ok: true, ids: row?.payload?.ids ?? [], rev: row?.rev ?? 0, updatedAt: row?.updatedAt ?? null });
+  }
+  if (req.method === 'POST' && pathname === '/api/cart') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const b = await readBody(req);
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string' && x.length < 200).slice(0, 5000) : [];
+    const r = settings.put(u.id, 'cart', { ids }, b.baseRev);
+    if (r.conflict) return json(res, 409, { ok: false, error: 'cart_conflict', ids: r.cloud.ids ?? [], rev: r.cloudRev, updatedAt: r.updatedAt });
+    return json(res, 200, { ok: true, rev: r.rev, updatedAt: r.updatedAt });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/presence') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const b = await readBody(req);
+    touchPresence(u, String(b.deviceId || 'unknown').slice(0, 80));
+    return json(res, 200, { ok: true, ...presenceCount() });
+  }
+  if (req.method === 'GET' && pathname === '/api/presence') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    return json(res, 200, { ok: true, ...presenceCount() });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/files/init') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const b = await readBody(req);
+    const size = Number(b.size || 0);
+    const name = String(b.name || '');
+    if (!name || !size || size > 300 * 1024 * 1024) return json(res, 400, { ok: false, error: 'bad_file_or_over_300mb' });
+    const ext = name.split('.').pop().toLowerCase();
+    if (!['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) return json(res, 400, { ok: false, error: 'bad_file_type' });
+    const used = (snapshot().files ?? []).filter((x) => x.ownerId === u.id).reduce((n, x) => n + Number(x.size || 0), 0);
+    if (used + size > 1024 * 1024 * 1024) return json(res, 413, { ok: false, error: 'file_quota_exceeded' });
+    const id = uid();
+    const dir = join(DATA_DIR, 'files'); mkdirSync(dir, { recursive: true });
+    files.add({ id, ownerId: u.id, classId: b.classId || null, name: name.slice(0, 120), size, mime: String(b.mime || 'application/octet-stream'), storageKey: join(dir, id), status: 'uploading', createdAt: now() });
+    return json(res, 201, { ok: true, id, chunkSize: 8 * 1024 * 1024 });
+  }
+
+  if (req.method === 'PUT' && /^\/api\/files\/[^/]+\/chunk$/.test(pathname)) {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const id = pathname.split('/')[3];
+    const f = files.get(id);
+    if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    const offset = Number(url.searchParams.get('offset') || 0);
+    let current = 0; try { current = statSync(f.storageKey).size; } catch { /* new */ }
+    if (offset !== current) return json(res, 409, { ok: false, error: 'bad_offset', expected: current });
+    let received = 0;
+    req.on('data', (c) => { received += c.length; if (received > 8 * 1024 * 1024 || current + received > f.size) req.destroy(); });
+    try { await pipeline(req, createWriteStream(f.storageKey, { flags: 'a' })); } catch { return json(res, 413, { ok: false, error: 'too_large' }); }
+    const size = statSync(f.storageKey).size;
+    if (size > f.size) return json(res, 413, { ok: false, error: 'too_large' });
+    files.update(id, { status: size >= f.size ? 'ready' : 'uploading' });
+    return json(res, 200, { ok: true, received: size, ready: size >= f.size });
+  }
+
+  if (req.method === 'POST' && /^\/api\/files\/[^/]+\/complete$/.test(pathname)) {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    files.update(f.id, { status: 'ready' });
+    return json(res, 200, { ok: true, file: { id: f.id, name: f.name, size: f.size } });
+  }
+
+  if (req.method === 'GET' && /^\/api\/files\/[^/]+$/.test(pathname)) {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    res.writeHead(200, { 'content-type': f.mime, 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(f.name) });
+    return createReadStream(f.storageKey).pipe(res);
+  }
+
+  if (req.method === 'POST' && pathname === '/api/backup') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    if (u.role !== 'admin') return json(res, 403, { ok: false, error: 'admin_only' });
+    const id = uid(); const dir = join(DATA_DIR, 'backups'); mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { chmodSync(dir, 0o700); } catch { /* Windows 上尽力而为 */ }
+    const file = join(dir, id + '.json');
+    // 备份只用于恢复题库/班级，不带能直接冒充用户的会话与在线态。
+    const clean = { ...snapshot() };
+    delete clean.sessions;
+    delete clean.presence;
+    const data = JSON.stringify(clean, null, 2);
+    writeFileSync(file, data, { encoding: 'utf8', mode: 0o600 });
+    try { chmodSync(file, 0o600); } catch { /* Windows 上尽力而为 */ }
+    const b = backups.add({ id, file, size: Buffer.byteLength(data), createdAt: now(), by: u.id });
+    audit.add({ action: 'admin.backup.create', actorId: u.id, targetId: b.id });
+    return json(res, 201, { ok: true, id: b.id, size: b.size });
+  }
+  if (req.method === 'GET' && pathname === '/api/backups') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    if (u.role !== 'admin') return json(res, 403, { ok: false, error: 'admin_only' });
+    return json(res, 200, { ok: true, backups: backups.listBy(u.id).map(({ id, size, createdAt }) => ({ id, size, createdAt })) });
+  }
+  if (req.method === 'POST' && /^\/api\/restore\/[^/]+$/.test(pathname)) {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    if (u.role !== 'admin') return json(res, 403, { ok: false, error: 'admin_only' });
+    const b = backups.get(pathname.split('/')[3]); if (!b || b.by !== u.id) return json(res, 404, { ok: false, error: 'backup_not_found' });
+    const teachers = new Set(snapshot().users.filter((x) => x.role === 'teacher').map((x) => x.id));
+    if (teachers.size > 1) return json(res, 409, { ok: false, error: 'restore_disabled_multi_teacher' });
+    const dir = resolve(DATA_DIR, 'backups');
+    const file = resolve(dir, basename(b.file));
+    if (!file.startsWith(dir + sep)) return json(res, 400, { ok: false, error: 'bad_backup_path' });
+    restoreState(JSON.parse(readFileSync(file, 'utf8')));
+    audit.add({ action: 'admin.backup.restore', actorId: u.id, targetId: b.id });
+    return json(res, 200, { ok: true, restored: b.id });
+  }
+
+  return false;
+}

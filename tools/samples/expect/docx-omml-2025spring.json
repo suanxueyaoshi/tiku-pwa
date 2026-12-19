@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 4254,
+    "questions": 29,
+    "unique": 29,
+    "answers": 29,
+    "formulas": 133,
+    "decoded": 133,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 10,
+    "tables": 2
+  },
+  "includes": [],
+  "excludes": ["〔公式〕"],
+  "note": "OMML 公式全解出（133），图文绑定不能串题"
+}

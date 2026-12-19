@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 14379,
+    "questions": 30,
+    "unique": 30,
+    "answers": 0,
+    "formulas": 387,
+    "decoded": 387,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 19,
+    "tables": 0
+  },
+  "includes": [],
+  "excludes": [],
+  "note": "留出集：综合解析版，公式量大（387），answers=0 是当前切题器已知边界"
+}

@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body data-test="running"><pre id="out"></pre><script type="module">
+import * as ocr from '/src/modules/ocr/index.js';
+import * as llm from '/src/modules/llm/index.js';
+const out=document.getElementById('out');
+try{
+ const src=await (await fetch('/icons/test-formula.png')).blob();
+ const dataUrl=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(src);});
+ const t=Date.now();
+ const r=await ocr.formulaToLatex(dataUrl,{ollama:Object.assign({},llm.local,{formulaFromImage:u=>llm.local.formulaFromImage(u)})});
+ out.textContent=JSON.stringify({latex:r.latex,ms:Date.now()-t,source:r.source});
+ document.body.dataset.test='ok';
+}catch(e){out.textContent=e.stack||String(e);document.body.dataset.test='fail';}
+</script></body></html>

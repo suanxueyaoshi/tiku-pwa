@@ -1,0 +1,110 @@
+// 「切题不丢」回归：原文对照只标真正丢失的内容（红底判据见 tools/lib/coverage-html.mjs）
+// 2026-11-12：用户反馈语文第 24 题整篇阅读材料被标红「多半是切题时丢了」，
+// 实际材料挂在材料组里、根本没丢。修法见 importer/coverage.js。
+// 2026-11-23：校对页「文档原文」面板下线，判据挪到 tools/lib 继续当回归测量工具。
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from './lib/harness.mjs';
+import { splitPaper } from '../src/modules/importer/index.js';
+import { finalizeSplit } from '../src/modules/importer/coverage.js';
+import { diffHtml } from './lib/coverage-html.mjs';
+
+const FIX = (name) => join(process.cwd(), 'tools', 'fixtures', name);
+const redCount = (html) => (html.match(/#ffe0e0/g) ?? []).length;
+const sourceOf = (r, q) => (r.lines ?? []).slice(q.lineStart ?? 0, q.lineEnd ?? 0).join('\n');
+
+await test('语文真实卷：29 题、第 24 题的红底归零（整篇材料不再被误报丢失）', () => {
+  const r = splitPaper(readFileSync(FIX('语文春季高考2026.txt'), 'utf8'), { subject: 'chinese' });
+  assert.equal(r.questions.length, 29);
+  const q24 = r.questions.find((q) => Number(q.no) === 24);
+  assert.ok(q24, '应切出第 24 题');
+  assert.equal(redCount(diffHtml(sourceOf(r, q24), q24.ownedText)), 0);
+  assert.ok(q24.ownedText.includes('牡丹') || q24.ownedText.includes('九百余年前'), '材料正文须计入已收纳文本');
+  // 旧实现拿 stem 比，会把整篇材料标红
+  assert.ok(redCount(diffHtml(sourceOf(r, q24), q24.stem)) > 0);
+});
+
+await test('语文/数学真实卷：全卷红底为 0，题目数不变，每题都有 ownedText', () => {
+  for (const [file, subject, expected] of [
+    ['语文春季高考2026.txt', 'chinese', 29],
+    ['数学期末2026.txt', 'math', 30],
+  ]) {
+    if (!existsSync(FIX(file))) continue;
+    const r = splitPaper(readFileSync(FIX(file), 'utf8'), { subject });
+    assert.equal(r.questions.length, expected, file + ' 题数');
+    let red = 0;
+    for (const q of r.questions) {
+      assert.ok(q.ownedText, '每题都要有 ownedText');
+      red += redCount(diffHtml(sourceOf(r, q), q.ownedText));
+    }
+    assert.equal(red, 0, file + ' 不应再有误报红底');
+  }
+});
+
+await test('英语专用管线：有原文对照但不回收行、不把材料塞进题干、不误报红底', () => {
+  const file = FIX('英语春考2025-GLMOCR.txt');
+  if (!existsSync(file)) return;
+  const r = splitPaper(readFileSync(file, 'utf8'), { subject: 'english' });
+  assert.ok(r.questions.length > 0);
+  // P0-②：英语以前被 coverage.js 显式跳过，完全没有原文对照。现在按题号定位区间，
+  // 但**只推断不回收**（散行多是 passage 正文或答案区，回收会把整篇文章塞进题干）。
+  assert.equal((r.recoveredLines ?? []).length, 0, '英语不做散行回收');
+  let withSource = 0;
+  for (const q of r.questions) {
+    assert.ok(q.ownedText, '英语题也要有 ownedText');
+    assert.ok(!String(q.stem).includes('## 五、职场应用'), '不能把其它大题的内容并进题干');
+    const src = sourceOf(r, q);
+    if (src) withSource += 1;
+    assert.equal(redCount(diffHtml(src, q.ownedText)), 0, `第 ${q.no} 题不该有误报红底`);
+  }
+  assert.ok(withSource > 0, '英语题现在应该能看到原文对照');
+});
+
+await test('其它科目（物理/历史/通用）也走同一收口，题目带 ownedText', () => {
+  const raw = '1. 关于牛顿第三定律，下列说法正确的是（  ）\nA. 作用力大于反作用力\nB. 大小相等方向相反\n2. 简述能量守恒定律。\n';
+  for (const subject of ['physics', 'history', 'general', 'math']) {
+    const r = splitPaper(raw, { subject });
+    assert.ok(r.questions.length >= 1, subject + ' 应切出题');
+    for (const q of r.questions) assert.ok(q.ownedText, subject + ' 题缺 ownedText');
+  }
+});
+
+await test('真·无主行自动回收到相邻题目，不再留给老师手工补', () => {
+  const r = finalizeSplit({
+    questions: [
+      { no: '1', stem: '题干一', options: [], lineStart: 1, lineEnd: 2 },
+      { no: '2', stem: '题干二', options: [], lineStart: 4, lineEnd: 5 },
+    ],
+    lines: ['卷头说明', '1. 题干一', '这是一行被漏掉的原文内容', '2. 题干二', '结束'],
+    warnings: [],
+  }, 'math');
+  assert.equal(r.recoveredLines.length, 1);
+  assert.equal(r.recoveredLines[0].no, '1');
+  assert.ok(r.questions[0].stem.includes('这是一行被漏掉的原文内容'), '回收内容须进题干');
+  assert.ok(r.warnings.some((w) => w.includes('自动回收')));
+  assert.equal(redCount(diffHtml(sourceOf(r, r.questions[0]), r.questions[0].ownedText)), 0);
+});
+
+await test('答案/解析、选项、版式行不会被误回收进题干', () => {
+  const r = finalizeSplit({
+    questions: [{ no: '1', stem: '题干一', options: ['A. 甲'], answer: 'A', solution: '因为甲正确', lineStart: 1, lineEnd: 2 }],
+    lines: ['卷头', '1. 题干一', '【答案】A', '因为甲正确', 'A. 甲', '二、（本大题 5 分）', '立意：', '这是一行真丢的内容'],
+    warnings: [],
+  }, 'chinese');
+  const stem = r.questions[0].stem;
+  assert.ok(!stem.includes('【答案】'));
+  assert.ok(!stem.includes('因为甲正确'));
+  assert.ok(!stem.includes('A. 甲'));
+  assert.ok(!stem.includes('二、'));
+  assert.ok(!stem.includes('立意'));
+  assert.ok(stem.includes('这是一行真丢的内容'), '只有真正无主的内容才回收');
+});
+
+await test('diffHtml：材料/选项/版式行不标红，真丢内容仍标红', () => {
+  const owned = ['题干', 'A. 选项一', 'B. 选项二', '整段材料正文在这里', '答案A'].join('\n');
+  const okHtml = diffHtml('1. 题干\nA. 选项一\nB. 选项二\n整段材料正文在这里\n【答案】A\n2. 题号行', owned);
+  assert.equal(redCount(okHtml), 0, '已收纳与版式行都不该标红');
+  const badHtml = diffHtml('1. 题干\n这句话真的在切题时丢掉了没有收回来', owned);
+  assert.ok(redCount(badHtml) > 0, '真丢的内容仍要标红');
+});

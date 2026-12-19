@@ -1,0 +1,53 @@
+// 校对页左右双轨守卫：左侧原卷切图放大可看细节，右侧一张入库样式的题面、点字直接改，
+// 重裁只改呈现用的切图，绝不动题干文字、不绕过人工确认闸门。
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const proofSrc = readFileSync(new URL('../src/screens/proof.js', import.meta.url), 'utf8');
+const sourcePageSrc = readFileSync(new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8');
+const dialogsSrc = readFileSync(new URL('../src/screens/proof/dialogs.js', import.meta.url), 'utf8');
+const regionsSrc = readFileSync(new URL('../src/modules/ocr/regions.js', import.meta.url), 'utf8');
+const paperSrc = readFileSync(new URL('../src/screens/paper.js', import.meta.url), 'utf8');
+const cssSrc = readFileSync(new URL('../src/ui/app.css', import.meta.url), 'utf8');
+let pass = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); console.log('  ✓ ' + msg); pass += 1; };
+
+console.log('校对页左右双轨原卷切图守卫');
+
+ok(/class="proof-unified"/.test(proofSrc), '左右双轨在同一容器内');
+const start = proofSrc.indexOf('<div class="proof-unified">');
+const block = start >= 0 ? proofSrc.slice(start, start + 1200) : '';
+const cropAt = block.indexOf('class="pu-left" data-source-crop-slot');
+const rightAt = block.indexOf('class="pu-right"');
+ok(cropAt >= 0 && rightAt > cropAt, '左边是原卷切图栏，右边是可入库题目栏');
+ok(block.indexOf('class="pu-surface" data-preview') > cropAt, '右侧只有一张题面显示面，不再复制一份可改文字');
+ok(!/data-left|class="pu-text"|class="pu-sep"/.test(proofSrc), '旧的「可改文字 / 实时预览」两块与分隔条已移除');
+ok(!/class="proof-split"/.test(proofSrc), '旧的「切出文字 vs 入库预览」左右两栏已移除');
+ok(/\.proof-unified\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*44%\)/.test(cssSrc), '左右分栏按左窄右宽排布');
+ok(/\.proof-unified\.no-crop\s*\{[^}]*grid-template-columns:\s*1fr/.test(cssSrc), 'Word 等无原页切图的题不显示空左栏');
+ok(/\.pu-surface \.proof-field[^}]*cursor:\s*text/.test(cssSrc), '右侧题面直接点字就能改');
+
+ok(/data-source-crop-zoom-btn/.test(proofSrc) && /data-source-crop-zoom/.test(proofSrc), '切图有放大入口（点图 + 按钮）');
+ok(/zoomable:\s*true/.test(proofSrc), '切图放大走可缩放模式——能凑近看笔画细节');
+ok(/data-z="\+"|data-z='\+'/.test(dialogsSrc) && /Math\.min\(5, scale/.test(dialogsSrc), '放大对话框支持 5 级缩放与拖动');
+ok(/\.pu-crop-figure img[^}]*max-height:\s*560px/.test(cssSrc), '左栏切图放大显示（不再缩成 130px 缩略图）');
+
+ok(/function paintPreview\(\)/.test(proofSrc), '右侧题面只有一份渲染出口');
+ok(/pv\.querySelectorAll\('\[data-slot\]'\)/.test(proofSrc) && /startEdit\(fresh\)/.test(proofSrc), '题面上的题干/选项/答案/解析都能就地改');
+ok(/const commit = \(\) => \{ key\[field\] = readEditable\(ta\); paintPreview\(\); \}/.test(proofSrc), '改完失焦立刻按入库样子重画这一面');
+ok(/node\.appendChild\(hint\)/.test(proofSrc) && /toEditableHtml\(raw\)/.test(proofSrc), '编辑中就显示渲染后的样子，不露源码也不另开预览栏');
+
+ok(/data-source-crop-recrop/.test(proofSrc), '有「回原卷重新裁切」按钮');
+ok(/recropSourceForDraft\(d\)/.test(proofSrc), '按钮调到重裁函数');
+ok(/sourceCrop:\s*shot\.image/.test(proofSrc) && /bbox:\s*shot\.box/.test(proofSrc), '重裁结果写回草稿的切图与版面框');
+ok(/proof\.update\(d\.id/.test(proofSrc), '重裁走人工确认前的草稿更新，不直接写正式题库');
+ok(!/if \(!shot\) return;[\s\S]{0,40}approve/.test(proofSrc), '取消重裁不触发入库');
+
+ok(/export async function recropSourceForDraft/.test(sourcePageSrc), '重裁函数复用原文凭证通道');
+ok(/openCropImage\(pageSrc/.test(sourcePageSrc) && /initialBox:\s*box/.test(sourcePageSrc), '重裁沿用讲评页按图切题的框选组件与原框');
+ok(/cleanCrop\(r\.dataUrl\)/.test(sourcePageSrc), '重裁结果用讲评页同一套画质处理');
+ok(/export async function cleanCrop/.test(regionsSrc) && /cleanCrop/.test(paperSrc), 'cleanCrop 提取为公共函数，讲评页与校对页共用');
+
+ok(/只改这张呈现用的切图，题干文字不会被改动/.test(sourcePageSrc) && /只改呈现用的切图，不动题干文字/.test(proofSrc), '重裁明写只改图、不动文字轨');
+
+console.log(`\n${pass} 项通过`);

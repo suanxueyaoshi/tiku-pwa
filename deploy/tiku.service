@@ -1,0 +1,21 @@
+[Unit]
+Description=Tiku PWA sync backend
+After=network.target
+
+[Service]
+Type=simple
+User=tiku
+Group=tiku
+WorkingDirectory=/opt/tiku-pwa
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/tiku.env
+ExecStart=/usr/bin/node server/src/app.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/tiku-pwa/server/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,249 @@
+{
+  "meta": {
+    "project": "提库 PWA 新版",
+    "version": "14.0",
+    "build": "202612182140-279",
+    "updatedAt": "2026.12.18 19:11",
+    "step": "题目录入与校对链路改进已完成；完整测试套件 279 个脚本全部通过（0 失败）；覆盖批次完整度、异常导航、原页重试页码、修改撤销冲突保护、来源原件状态。",
+    "focus": "上线发布"
+  },
+  "rooms": [
+    {
+      "id": "data",
+      "label": "数据仓库",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "auth",
+      "label": "门卫（账号）",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "account",
+      "label": "账号后台",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "class",
+      "label": "班级",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "cloud",
+      "label": "云总机",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "render",
+      "label": "渲染",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "shell",
+      "label": "外壳",
+      "batch": 1,
+      "batchName": "地基与身份",
+      "state": "dev"
+    },
+    {
+      "id": "importer",
+      "label": "导入",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "parser",
+      "label": "解析",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "ocr",
+      "label": "识图",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "proof",
+      "label": "校对",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "bank",
+      "label": "题库",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "compose",
+      "label": "自动组卷",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "migrate",
+      "label": "搬家/备份",
+      "batch": 2,
+      "batchName": "出题闭环",
+      "state": "dev"
+    },
+    {
+      "id": "sync",
+      "label": "多设备同步",
+      "batch": 3,
+      "batchName": "多设备同步",
+      "state": "dev"
+    },
+    {
+      "id": "paper",
+      "label": "试卷微操",
+      "batch": 4,
+      "batchName": "教学与互动",
+      "state": "dev"
+    },
+    {
+      "id": "lecture",
+      "label": "讲义",
+      "batch": 4,
+      "batchName": "教学与互动",
+      "state": "dev"
+    },
+    {
+      "id": "textbook",
+      "label": "电子课本",
+      "batch": 4,
+      "batchName": "教学与互动",
+      "state": "dev"
+    },
+    {
+      "id": "board",
+      "label": "电子黑板",
+      "batch": 4,
+      "batchName": "教学与互动",
+      "state": "dev"
+    },
+    {
+      "id": "share",
+      "label": "分享",
+      "batch": 4,
+      "batchName": "教学与互动",
+      "state": "dev"
+    },
+    {
+      "id": "practice",
+      "label": "判分引擎",
+      "batch": 5,
+      "batchName": "学生侧",
+      "state": "dev"
+    },
+    {
+      "id": "student",
+      "label": "学生端",
+      "batch": 5,
+      "batchName": "学生侧",
+      "state": "dev"
+    },
+    {
+      "id": "pwa",
+      "label": "装桌面",
+      "batch": 6,
+      "batchName": "收尾",
+      "state": "dev"
+    },
+    {
+      "id": "assistant",
+      "label": "AI 助理",
+      "batch": 6,
+      "batchName": "收尾",
+      "state": "dev"
+    },
+    {
+      "id": "concept",
+      "label": "知识点",
+      "batch": 7,
+      "batchName": "二期·知识点与刷题",
+      "state": "dev"
+    },
+    {
+      "id": "drill",
+      "label": "刷题",
+      "batch": 7,
+      "batchName": "二期·知识点与刷题",
+      "state": "done"
+    },
+    {
+      "id": "assignment",
+      "label": "作业",
+      "batch": 8,
+      "batchName": "二期·作业与学情",
+      "state": "dev"
+    },
+    {
+      "id": "analytics",
+      "label": "学情看板",
+      "batch": 8,
+      "batchName": "二期·作业与学情",
+      "state": "dev"
+    }
+  ],
+  "stages": [
+    {
+      "name": "定方案",
+      "state": "done",
+      "detail": "30 间房、8 批、63 条决定，已冻结"
+    },
+    {
+      "name": "写合同",
+      "state": "done",
+      "detail": "合同与人话版均已落地，代码按合同实现"
+    },
+    {
+      "name": "写代码",
+      "state": "active",
+      "detail": "30/30 可用；核心闭环全通（录题→校对→组卷→讲评→黑板板书→学生端→云同步→AI），剩余为上线手续与体验打磨"
+    }
+  ],
+  "next": [
+    "闸门口径复核：文字层 PDF 有 sourceDocId 就不硬拦，只软提醒；若老师要更严（必须预切 sourceCrop），需先解决 sourceCrop 按需现切导致的全量误拦",
+    "MD 导入的图：外链图目前只警告不抓取，后续可consider让老师选本地图目录批量补图",
+    "补齐用户协议 / 隐私政策页面（后端已开放公开注册）",
+    "真机验收：手机 + 平板各一次，装桌面 → 断网打开 → 数位板写一笔 → 导出一份 Word",
+    "买域名/服务器、提交备案，按 deploy/README.md 部署；上线前跑 npm run deploy:preflight",
+    "PaddleOCR-VL 真卷准确率实测：需先在百度开通 appid 或 QPS，否则只有代码链路、无验收数字",
+    "两个飞轮 P1：诊断测（10–15 题冷启动）、Elo-lite 难度自适应、错因分流到计划、周报复测、来源/版式记忆",
+    "题量过万时再上倒排索引 + 游标分页（当前已加 search 检索快照）"
+  ],
+  "blockers": [
+    "公网部署尚未开始：域名、服务器、ICP 备案（7~20 工作日）、/etc/tiku.env、Caddy HTTPS；见 deploy/README.md",
+    "合规：后端 /api/teacher/register 已开放公开注册，但界面还没有用户协议 / 隐私政策；收费需营业执照 + 经营性备案",
+    "真机验收未做：现有测试全在本机无头环境，触屏 / 软键盘 / 竖屏 / 断网安装没验过",
+    "PaddleOCR-VL：服务端双端点/appid/探活都接好，但百度账号 appid/QPS 未开通，真实试卷准确率至今 0 实测",
+    "#6 Word 上下标与纯文字公式自动转：有单测，仍需拿真实卷子导一次 Word 人工确认",
+    "题库 list 仍是全表读取：已加 search 检索快照（v=1）降低过滤成本，题量过万再上倒排索引 + 游标分页",
+    "PDF 公式：分式/上下标/根号/矢量选项图都能还原了；仍可能漏「根号后面的系数」（2√3 偶发成 \\sqrt{2}3）和复杂嵌套，以及字体表坏掉的卷子（只能走页面图/OCR）",
+    "Word 卷子没有页面图：不装 LibreOffice，校对页「看原页」对 Word 无效；漏图已由「对象覆盖」在导入时就报出来，真要核版式请让老师顺手导一份 PDF",
+    "跨页只按页码判：Word 卷子没有页码，跨页合并与「看原页」对 Word 都无效（不装 LibreOffice 的代价）",
+    "AI 认公式要有原页：Word 卷没有页面图，按钮不出现；它只改题干公式，答案/解析暂不处理",
+    "Word 公式域：EQ 域已能完整还原；MathType 的 OLE（w:object）仍靠预览图，OMML（m:oMath）未专门解析",
+    "动图硬骨头未做：L1 矢量清晰化、L3 真 3D 渲染、Word 导出静态帧；入口已搬设置页，方案文档状态待更新"
+  ]
+}

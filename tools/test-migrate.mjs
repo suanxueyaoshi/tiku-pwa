@@ -1,0 +1,135 @@
+import { seedDemo } from './fixtures-demo.mjs';
+// migrate（备份/恢复）测试：导出 → 校验 → 抹掉 → 恢复，数据要一模一样
+// 用法：node tools/test-migrate.mjs
+import assert from 'node:assert/strict';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
+import * as data from '../src/modules/data/index.js';
+import * as auth from '../src/modules/auth/index.js';
+import * as bank from '../src/modules/bank/index.js';
+import * as compose from '../src/modules/compose/index.js';
+import * as klass from '../src/modules/class/index.js';
+import * as assignment from '../src/modules/assignment/index.js';
+import * as migrate from '../src/modules/migrate/index.js';
+
+let passed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log(`  ✓ ${name}`); }
+  catch (e) { console.error(`  ✗ ${name}\n    ${e.message}`); process.exitCode = 1; }
+}
+
+await data.open({ adapter: createMemoryAdapter() });
+await seedDemo(auth);
+await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+
+console.log('\nmigrate 模块测试\n');
+
+let backup;
+
+await test('准备：建 3 道题 + 1 张卷', async () => {
+  for (const s of ['集合运算', '函数单调性', '导数综合']) {
+    await bank.save({ type: 'fill', stem: s, difficulty: 'medium', parts: [{ answer: 'A', score: 5 }], subject: 'math' });
+  }
+  const { rows } = await bank.list({});
+  for (const q of rows) await bank.cartAdd(q.id);
+  await compose.fromCart({ title: '备份测试卷' });
+  assert.equal((await bank.list({})).total, 3);
+});
+
+let aid;
+await test('准备：布置一份作业（备份要带走作业链路）', async () => {
+  const cls = await klass.create({ name: '备份班', grade: '高一' });
+  aid = (await assignment.create({ title: '备份作业', paperId: (await compose.list())[0].id, classIds: [cls.id] })).id;
+  assert.ok(aid);
+});
+
+await test('导出：返回 zip 字节 + 清单', async () => {
+  backup = await migrate.exportBackup({ label: '第一次备份' });
+  assert.ok(backup.bytes.length > 1000);
+  assert.equal(backup.fileName.endsWith('.zip'), true);
+  assert.equal(backup.manifest.counts.question, 3);
+  assert.equal(backup.manifest.counts.paper, 1);
+  assert.equal(backup.manifest.counts.assignment, 1, '作业要进备份清单');
+  assert.ok(backup.manifest.checksum);
+});
+
+await test('包里四个文件都在', async () => {
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const zip = readZip(backup.bytes);
+  assert.ok(zip.has('db.json'));
+  assert.ok(zip.has('manifest.json'));
+  assert.ok(zip.has('查看备份.html'));
+  assert.ok(zip.has('说明书.txt'));
+  const html = await zip.text('查看备份.html');
+  assert.ok(html.includes('集合运算'), '人看的网页里应有题目');
+});
+
+await test('校验：合法包通过，字段齐全', async () => {
+  const r = await migrate.validateBackup(backup.bytes);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.manifest.schemaVersion >= 2, true);
+});
+
+await test('校验：随便一段字节 → E_BAD_ZIP', async () => {
+  await assert.rejects(() => migrate.validateBackup(new Uint8Array([1, 2, 3, 4])), (e) => e.code === 'E_BAD_ZIP');
+});
+
+await test('恢复：抹掉全部数据后能从备份还原', async () => {
+  // 模拟"清缓存"
+  for (const t of ['question', 'paper']) {
+    const rows = (await data.list(t, { limit: 1000, includeDeleted: true })).rows;
+    for (const r of rows) await data.hardDelete(t, r.id);
+  }
+  assert.equal((await bank.list({})).total, 0);
+
+  await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
+  const r = await migrate.restoreBackup(backup.bytes);
+  assert.equal(r.ok, true);
+  assert.equal(r.restored.question, 3);
+  assert.equal(r.restored.paper, 1);
+});
+
+await test('恢复后：题目内容一致（题干、答案都在）', async () => {
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+  const { rows } = await bank.list({});
+  assert.equal(rows.length, 3);
+  const stems = rows.map((q) => q.stem).sort();
+  assert.deepEqual(stems, ['函数单调性', '导数综合', '集合运算'].sort());
+  assert.equal(rows[0].parts[0].answer, 'A');
+});
+
+await test('恢复后：卷子还在，且指向的题能打开', async () => {
+  const papers = await compose.list();
+  assert.equal(papers.length, 1);
+  const p = await compose.get(papers[0].id);
+  assert.equal(p.items.length, 3);
+  const q = await bank.get(p.items[0].questionId);
+  assert.ok(q.stem);
+});
+
+await test('非管理员不能恢复', async () => {
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
+  await assert.rejects(() => migrate.restoreBackup(backup.bytes), (e) => e.code === 'E_FORBIDDEN');
+});
+
+await test('校验码被改动 → 校验不过', async () => {
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
+  const { makeZip } = await import('../src/modules/compose/zip.js');
+  const enc = new TextEncoder();
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const zip = readZip(backup.bytes);
+  const manifest = JSON.parse(await zip.text('manifest.json'));
+  const dbText = await zip.text('db.json');
+  manifest.checksum = 'deadbeef';
+  const tampered = makeZip([
+    { name: 'manifest.json', data: enc.encode(JSON.stringify(manifest)) },
+    { name: 'db.json', data: enc.encode(dbText) },
+  ]);
+  const r = await migrate.validateBackup(tampered);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('校验码')));
+});
+
+console.log(`\n通过 ${passed} 项\n`);

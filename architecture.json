@@ -1,0 +1,1176 @@
+﻿{
+  "meta": {
+    "project": "tiku-pwa",
+    "title": "提库 PWA 新版",
+    "version": "2.0",
+    "status": "frozen",
+    "frozen": true,
+    "frozenDate": "2026-10-20",
+    "sourceOfTruth": [
+      "docs/00-总方案-v1.md",
+      "docs/01-架构-v1.md",
+      "docs/02-数据格式-v1.md",
+      "docs/03-查重设计.md",
+      "docs/04-题型规划.md",
+      "docs/05-电子黑板.md",
+      "docs/06-账号与角色-v1.1.md",
+      "docs/07-板块与数据归属.md",
+      "docs/08-商业化与合规.md",
+      "docs/09-多设备同步.md"
+    ],
+    "changelog": "docs/CHANGELOG.md",
+    "modules": 30,
+    "phase1Modules": 26,
+    "phase2Modules": 4,
+    "note": "v1.4：30 间房（一期26+二期4）。sync 提前到一期第 3 批（用户每天换设备）；批 1 先做云端能力验证。"
+  },
+  "deployment": {
+    "model": "multi-tenant-single-url",
+    "tenancy": "onePWA-oneSchool",
+    "isolation": "ownerId + visibility",
+    "sharedBank": "opt-in submit, referencable, origin owner keeps edit rights"
+  },
+  "roles": [
+    {
+      "id": "admin",
+      "label": "主管理员",
+      "scope": "accounts, quota, backup, audit",
+      "cannot": [
+        "直接修改老师题目内容"
+      ]
+    },
+    {
+      "id": "teacher",
+      "label": "任课老师",
+      "scope": "own bank, classes, assignments, lectures, own-class analytics",
+      "cannot": [
+        "看见他人私有内容"
+      ]
+    },
+    {
+      "id": "student",
+      "label": "学生",
+      "scope": "own practice, drill, scores",
+      "cannot": [
+        "未交卷看答案",
+        "看他人成绩"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "infra",
+      "label": "基础设施",
+      "rule": "与业务无关，任何层可用"
+    },
+    {
+      "id": "service",
+      "label": "地基服务",
+      "rule": "跨模块通信的唯一合法通道"
+    },
+    {
+      "id": "util",
+      "label": "纯工具",
+      "rule": "无状态、无持久化"
+    },
+    {
+      "id": "tool",
+      "label": "工具栏",
+      "rule": "可被任何页面调起，自身不回调页面"
+    },
+    {
+      "id": "page",
+      "label": "页面模块",
+      "rule": "互不 import，只经 service 通信"
+    }
+  ],
+  "services": [
+    "data",
+    "cloud",
+    "auth",
+    "account",
+    "class",
+    "practice",
+    "concept",
+    "analytics"
+  ],
+  "whitelistDeps": [
+    {
+      "from": "proof",
+      "to": "bank",
+      "only": [
+        "similarity.check"
+      ],
+      "why": "入库前查重，单向不成环"
+    },
+    {
+      "from": "*page",
+      "to": "board",
+      "only": [
+        "open"
+      ],
+      "why": "讲课时调起黑板，黑板不回调页面"
+    }
+  ],
+  "phases": [
+    {
+      "id": 1,
+      "name": "一期：老师闭环 + 学生做题",
+      "batches": [
+        {
+          "n": 1,
+          "name": "地基与身份",
+          "gate": "云端能力验证(spike)：能否按版本号存取对象",
+          "modules": [
+            "data",
+            "cloud",
+            "auth",
+            "account",
+            "class",
+            "render",
+            "shell"
+          ]
+        },
+        {
+          "n": 2,
+          "name": "出题闭环",
+          "modules": [
+            "importer",
+            "parser",
+            "ocr",
+            "proof",
+            "bank",
+            "compose",
+            "migrate"
+          ]
+        },
+        {
+          "n": 3,
+          "name": "多设备同步",
+          "modules": [
+            "sync"
+          ]
+        },
+        {
+          "n": 4,
+          "name": "教学与互动",
+          "modules": [
+            "paper",
+            "lecture",
+            "textbook",
+            "board",
+            "share"
+          ]
+        },
+        {
+          "n": 5,
+          "name": "学生侧",
+          "modules": [
+            "practice",
+            "student"
+          ]
+        },
+        {
+          "n": 6,
+          "name": "收尾",
+          "modules": [
+            "pwa",
+            "assistant"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "二期：学生爱用",
+      "batches": [
+        {
+          "n": 7,
+          "name": "知识点与刷题",
+          "modules": [
+            "concept",
+            "drill"
+          ]
+        },
+        {
+          "n": 8,
+          "name": "作业与学情",
+          "modules": [
+            "assignment",
+            "analytics"
+          ]
+        }
+      ]
+    }
+  ],
+  "modules": [
+    {
+      "id": "data",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/data/",
+      "resp": "仓库；全站唯一存储出入口（IndexedDB）；按 ownerId/visibility 过滤",
+      "deps": [],
+      "owns": [
+        "idb.*"
+      ],
+      "legacy": [
+        "loadDb",
+        "saveDb",
+        "seedDb",
+        "Query"
+      ],
+      "status": "原+改"
+    },
+    {
+      "id": "cloud",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/cloud/",
+      "resp": "WorkBuddy SDK 封装与降级",
+      "deps": [],
+      "owns": [],
+      "legacy": [
+        "ensureCloud",
+        "sdkFailHint"
+      ],
+      "status": "原"
+    },
+    {
+      "id": "auth",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/auth/",
+      "resp": "三角色身份与会话；权限判定 can(action, resource)；学生班级口令+名单点选",
+      "deps": [
+        "cloud",
+        "data"
+      ],
+      "owns": [
+        "tables.user",
+        "settings.session"
+      ],
+      "legacy": [
+        "restoreAuth",
+        "pendingOtp"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "account",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/account/",
+      "resp": "账号后台：建/停/改角色/重置口令、配额、审计日志、系统设置",
+      "deps": [
+        "data",
+        "auth"
+      ],
+      "owns": [
+        "tables.audit",
+        "settings.quota",
+        "settings.system"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "class",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/class/",
+      "resp": "班级、名单、任课关系、入班口令、学生转班",
+      "deps": [
+        "data",
+        "auth"
+      ],
+      "owns": [
+        "tables.class"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "practice",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/practice/",
+      "resp": "判分引擎：发布题组、按小问判分（机器初判+人复核）、统计；供作业与刷题复用",
+      "deps": [
+        "data",
+        "render",
+        "share",
+        "auth"
+      ],
+      "owns": [
+        "tables.practice",
+        "tables.attempt"
+      ],
+      "legacy": [
+        "pracLoad",
+        "isCorrect"
+      ],
+      "status": "改(升服务)"
+    },
+    {
+      "id": "concept",
+      "layer": "service",
+      "phase": 2,
+      "path": "src/modules/concept/",
+      "resp": "知识点树、题目打标、知识点总结",
+      "deps": [
+        "data"
+      ],
+      "owns": [
+        "tables.concept"
+      ],
+      "legacy": [],
+      "status": "二期新增"
+    },
+    {
+      "id": "analytics",
+      "layer": "service",
+      "phase": 2,
+      "path": "src/modules/analytics/",
+      "resp": "只读聚合：学生/班级/知识点/题目正确率与进度",
+      "deps": [
+        "data",
+        "concept"
+      ],
+      "owns": [],
+      "legacy": [],
+      "status": "二期新增"
+    },
+    {
+      "id": "sync",
+      "layer": "service",
+      "phase": 1,
+      "path": "src/modules/sync/",
+      "resp": "多设备同步：推送本地改动、拉取他处改动、冲突提示；只增数据自动合并，可编辑数据同字段冲突需人工选；绝不静默丢弃",
+      "deps": [
+        "data",
+        "auth",
+        "cloud"
+      ],
+      "owns": [
+        "tables.syncState",
+        "tables.opQueue",
+        "tables.tombstone",
+        "tables.conflict"
+      ],
+      "legacy": [],
+      "status": "二期新增"
+    },
+    {
+      "id": "render",
+      "layer": "util",
+      "phase": 1,
+      "path": "src/modules/render/",
+      "resp": "KaTeX 公式渲染、图片展示与上传签名",
+      "deps": [
+        "cloud"
+      ],
+      "owns": [],
+      "legacy": [
+        "renderMath",
+        "qImgHtml"
+      ],
+      "status": "原"
+    },
+    {
+      "id": "migrate",
+      "layer": "infra",
+      "phase": 1,
+      "path": "src/modules/migrate/",
+      "resp": "旧库搬入、整库备份(zip)、恢复、格式升级",
+      "deps": [
+        "data"
+      ],
+      "owns": [
+        "backup.zip"
+      ],
+      "legacy": [
+        "tiku_demo_db_v1 升级"
+      ],
+      "status": "新增"
+    },
+    {
+      "id": "share",
+      "layer": "infra",
+      "phase": 1,
+      "path": "src/modules/share/",
+      "resp": "链接/二维码/口令生成与校验",
+      "deps": [
+        "data",
+        "cloud"
+      ],
+      "owns": [
+        "tables.shareToken"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "pwa",
+      "layer": "infra",
+      "phase": 1,
+      "path": "src/modules/pwa/",
+      "resp": "安装引导、离线缓存、版本更新提示",
+      "deps": [],
+      "owns": [
+        "settings.pwa"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "board",
+      "layer": "tool",
+      "phase": 1,
+      "path": "src/modules/board/",
+      "resp": "电子黑板：无限画布（页=书签）、笔迹与套索、贴题/图/课本页/公式、板书保存与导出 PNG；课堂互动 A/B/C；不回调页面",
+      "deps": [
+        "data",
+        "render",
+        "share",
+        "auth"
+      ],
+      "owns": [
+        "tables.board",
+        "tables.boardSession"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "shell",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/shell/",
+      "resp": "登录页、顶部导航、屏幕切换、菜单模式、toast",
+      "deps": [
+        "auth",
+        "data"
+      ],
+      "owns": [
+        "settings.ui"
+      ],
+      "legacy": [
+        "goScreen",
+        "enterApp",
+        "applyMenuMode"
+      ],
+      "status": "原"
+    },
+    {
+      "id": "importer",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/importer/",
+      "resp": "导入流程编排：上传、进度、断点续传、JSON 抢救、重试",
+      "deps": [
+        "data",
+        "cloud",
+        "llm",
+        "wallet",
+        "parser",
+        "ocr"
+      ],
+      "owns": [
+        "settings.importJob"
+      ],
+      "legacy": [
+        "aiSplitOnce",
+        "openZip"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "parser",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/parser/",
+      "resp": "docx/PDF 解析与公式(OMML)提取",
+      "deps": [],
+      "owns": [],
+      "legacy": [
+        "ommlText",
+        "pdfDoc"
+      ],
+      "status": "拆出"
+    },
+    {
+      "id": "ocr",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/ocr/",
+      "resp": "图片识别；腾讯/Mathpix 双供应商",
+      "deps": [
+        "cloud"
+      ],
+      "owns": [],
+      "legacy": [
+        "腾讯/Mathpix 双通道"
+      ],
+      "status": "拆出"
+    },
+    {
+      "id": "proof",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/proof/",
+      "resp": "草稿队列、逐题确认入库、入库前查重提示",
+      "deps": [
+        "data",
+        "render",
+        "bank:similarity.check"
+      ],
+      "owns": [],
+      "legacy": [
+        "loadProofQueue",
+        "proofSave"
+      ],
+      "status": "原+查重"
+    },
+    {
+      "id": "bank",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/bank/",
+      "resp": "题目列表/筛选/编辑；查重；提交到共享库与引用",
+      "deps": [
+        "data",
+        "render",
+        "auth"
+      ],
+      "owns": [
+        "settings.dedupe"
+      ],
+      "legacy": [
+        "loadBank",
+        "normStem",
+        "diceSim"
+      ],
+      "status": "原+改"
+    },
+    {
+      "id": "compose",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/compose/",
+      "resp": "自动组卷：抽题/通道/模板库；排版与导出 Word",
+      "deps": [
+        "data",
+        "render"
+      ],
+      "owns": [
+        "tables.paper",
+        "tables.template"
+      ],
+      "legacy": [
+        "runCompose",
+        "renderPaper",
+        "downloadDoc"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "textbook",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/textbook/",
+      "resp": "电子课本：册/章/节浏览，可被讲义引用、供题目标出处",
+      "deps": [
+        "data",
+        "render"
+      ],
+      "owns": [
+        "tables.textbook"
+      ],
+      "legacy": [],
+      "status": "新增"
+    },
+    {
+      "id": "paper",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/paper/",
+      "resp": "试卷微操：空白卷讲解 + 已做卷讲评；不导出试卷；可推进自动组卷",
+      "deps": [
+        "data",
+        "render"
+      ],
+      "owns": [
+        "tables.paperDraft"
+      ],
+      "legacy": [
+        "microLoad"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "lecture",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/lecture/",
+      "resp": "讲义编辑；引用题库/课本/试卷/练习；按块冻结",
+      "deps": [
+        "data",
+        "render"
+      ],
+      "owns": [
+        "tables.lecture"
+      ],
+      "legacy": [
+        "loadLecture",
+        "addBlock"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "student",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/student/",
+      "resp": "学生端：口令进班、点名单选自己、答题/答题卡/草稿纸、看自己成绩",
+      "deps": [
+        "data",
+        "render",
+        "auth",
+        "share",
+        "practice"
+      ],
+      "owns": [],
+      "legacy": [
+        "renderStu",
+        "makeScratch"
+      ],
+      "status": "改"
+    },
+    {
+      "id": "assistant",
+      "layer": "page",
+      "phase": 1,
+      "path": "src/modules/assistant/",
+      "resp": "右下角常驻 AI 面板",
+      "deps": [
+        "llm",
+        "wallet",
+        "data"
+      ],
+      "owns": [
+        "settings.assistant"
+      ],
+      "legacy": [
+        "aiFab",
+        "aiPanel"
+      ],
+      "status": "原"
+    },
+    {
+      "id": "drill",
+      "layer": "page",
+      "phase": 2,
+      "path": "src/modules/drill/",
+      "resp": "学生刷题：按知识点/难度选题、错题重练、限时训练",
+      "deps": [
+        "data",
+        "auth",
+        "bank",
+        "concept",
+        "practice"
+      ],
+      "owns": [],
+      "legacy": [],
+      "status": "已实现"
+    },
+    {
+      "id": "assignment",
+      "layer": "page",
+      "phase": 2,
+      "path": "src/modules/assignment/",
+      "resp": "作业：布置/截止/催交/批改/返还；引用试卷或题组",
+      "deps": [
+        "data",
+        "auth",
+        "class",
+        "practice"
+      ],
+      "owns": [
+        "tables.assignment"
+      ],
+      "legacy": [],
+      "status": "二期新增"
+    }
+  ],
+  "questionTypes": [
+    {
+      "id": "choice",
+      "name": "单选题",
+      "uses": [
+        "options"
+      ],
+      "answerRule": "single",
+      "judge": "exact"
+    },
+    {
+      "id": "multi",
+      "name": "多选题",
+      "uses": [
+        "options"
+      ],
+      "answerRule": "set",
+      "judge": "partial-credit",
+      "scoreRule": {
+        "full": 1,
+        "partial": 0.5,
+        "wrong": 0
+      }
+    },
+    {
+      "id": "judge",
+      "name": "判断题",
+      "uses": [],
+      "answerRule": "boolean",
+      "judge": "exact"
+    },
+    {
+      "id": "fill",
+      "name": "填空题",
+      "uses": [],
+      "answerRule": "text",
+      "judge": "assisted"
+    },
+    {
+      "id": "solve",
+      "name": "解答题",
+      "uses": [],
+      "answerRule": "text",
+      "judge": "manual-or-ai"
+    }
+  ],
+  "dataSchemas": [
+    {
+      "name": "user",
+      "keyFields": [
+        "id",
+        "role(admin|teacher|student)",
+        "name",
+        "phoneHash?",
+        "studentNo?",
+        "classIds[]",
+        "status",
+        "createdAt"
+      ]
+    },
+    {
+      "name": "class",
+      "keyFields": [
+        "id",
+        "name",
+        "grade",
+        "teacherIds[]",
+        "joinCode",
+        "members[]{studentId,name,studentNo}"
+      ]
+    },
+    {
+      "name": "material",
+      "status": "planned-P1",
+      "keyFields": [
+        "id",
+        "v",
+        "kind",
+        "title",
+        "body",
+        "assets[]",
+        "subKind"
+      ]
+    },
+    {
+      "name": "question",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "visibility(private|school)",
+        "license(private|school|commercial)",
+        "subject",
+        "type",
+        "typeVersion",
+        "stem",
+        "parts[]",
+        "answers[]",
+        "options",
+        "materialId?",
+        "difficulty",
+        "tags",
+        "conceptIds[]",
+        "sourceRef",
+        "links[]",
+        "rubric?"
+      ]
+    },
+    {
+      "name": "paper",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "title",
+        "origin",
+        "header",
+        "items[]",
+        "layout"
+      ]
+    },
+    {
+      "name": "template",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "name",
+        "sections[]",
+        "layout"
+      ]
+    },
+    {
+      "name": "lecture",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "title",
+        "blocks[]{kind,md,refId,frozen,src}"
+      ]
+    },
+    {
+      "name": "practice",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "title",
+        "questionIds[]",
+        "audience(link|class)",
+        "classId?"
+      ]
+    },
+    {
+      "name": "attempt",
+      "keyFields": [
+        "id",
+        "v",
+        "practiceId",
+        "studentId",
+        "items[]{questionId,partAnswers[]{partNo,myAnswer,correct,by},usedSeconds,scratches}",
+        "score",
+        "submittedAt"
+      ]
+    },
+    {
+      "name": "ledger",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "at",
+        "delta",
+        "balance",
+        "reason",
+        "ref",
+        "refunded"
+      ]
+    },
+    {
+      "name": "board",
+      "keyFields": [
+        "id",
+        "v",
+        "ownerId",
+        "title",
+        "pages[]",
+        "refs[]",
+        "strokes[]"
+      ]
+    },
+    {
+      "name": "boardSession",
+      "keyFields": [
+        "id",
+        "v",
+        "boardId",
+        "joinCode",
+        "mode",
+        "penHolders[]",
+        "areas[]"
+      ]
+    },
+    {
+      "name": "concept",
+      "phase": 2,
+      "keyFields": [
+        "id",
+        "parentId",
+        "name",
+        "subject",
+        "summaryBlockId?"
+      ]
+    },
+    {
+      "name": "assignment",
+      "phase": 2,
+      "keyFields": [
+        "id",
+        "v",
+        "classId",
+        "teacherId",
+        "title",
+        "sourceType(paper|questions)",
+        "dueAt",
+        "status",
+        "submissions[]"
+      ]
+    },
+    {
+      "name": "bookmark",
+      "phase": 2,
+      "keyFields": [
+        "id",
+        "userId",
+        "targetType(question|paper|lecture)",
+        "targetId",
+        "folderId",
+        "note",
+        "source(auto|manual)",
+        "createdAt"
+      ]
+    },
+    {
+      "name": "bookmarkFolder",
+      "phase": 2,
+      "keyFields": [
+        "id",
+        "userId",
+        "name",
+        "parentId?"
+      ]
+    },
+    {
+      "name": "backup",
+      "keyFields": [
+        "manifest.json",
+        "说明书.txt",
+        "查看备份.html",
+        "题库-简版.xlsx",
+        "db.json",
+        "images/"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D01",
+      "decision": "功能全保留，代码重写；旧版是标准答案"
+    },
+    {
+      "id": "D03",
+      "decision": "PWA 形态，不做小程序"
+    },
+    {
+      "id": "D04",
+      "decision": "试卷微操与自动组卷不合并；前者不出纸，后者出纸"
+    },
+    {
+      "id": "D07",
+      "decision": "导入拆 importer/parser/ocr"
+    },
+    {
+      "id": "D09",
+      "decision": "讲义默认引用 + 可按块冻结"
+    },
+    {
+      "id": "D10",
+      "decision": "电子课本主要看教材"
+    },
+    {
+      "id": "D11",
+      "decision": "查重：三档提示、不自动删、阈值 95/80"
+    },
+    {
+      "id": "D16",
+      "decision": "数学题型 5 种；题型走登记表 + 4 原语，P0~P3 分批"
+    },
+    {
+      "id": "D21",
+      "decision": "多选：全对满分/少选一半/错选 0"
+    },
+    {
+      "id": "D23",
+      "decision": "新增 material 材料 + 1拖N + 选做组"
+    },
+    {
+      "id": "D25",
+      "decision": "新增 board 电子黑板（tool 层）"
+    },
+    {
+      "id": "D26",
+      "decision": "学生互动白板 A/B/C 三级，不做 D"
+    },
+    {
+      "id": "D27",
+      "decision": "黑板底层无限画布，页=书签"
+    },
+    {
+      "id": "D29",
+      "decision": "板书发到课堂，PNG 作兜底"
+    },
+    {
+      "id": "D30",
+      "decision": "存储换 IndexedDB"
+    },
+    {
+      "id": "D31",
+      "decision": "三种账号：管理员/老师/学生；一个网址全校共用"
+    },
+    {
+      "id": "D32",
+      "decision": "学生登录：班级口令 + 名单点选（一期）"
+    },
+    {
+      "id": "D33",
+      "decision": "题库默认私有，可显式提交共享库，引用不复制"
+    },
+    {
+      "id": "D34",
+      "decision": "管理员不改老师内容，只能移交/接管并审计"
+    },
+    {
+      "id": "D35",
+      "decision": "分期：一期 5 批（老师闭环+学生做题），二期 2 批（刷题/作业/学情/知识点）"
+    },
+    {
+      "id": "D36",
+      "decision": "practice 升级为服务层判分引擎，供作业与刷题复用"
+    },
+    {
+      "id": "D37",
+      "decision": "所有业务对象带 ownerId/visibility/classId/conceptIds；ownerId 只由地基服务写"
+    },
+    {
+      "id": "D38",
+      "decision": "小测不单开房间：practice 的 mode=quiz（发班级+限时+即时出分）"
+    },
+    {
+      "id": "D39",
+      "decision": "老师可看本班学生刷题明细；学生端明示；不做实时推送"
+    },
+    {
+      "id": "D40",
+      "decision": "作答数据配冷归档、按学期分库、增量备份（保留年限见 D43）；学生可导出自己的记录"
+    },
+    {
+      "id": "D41",
+      "decision": "路线 C：先个人站(adminVisibility=metadata)后学校版(content-with-audit)"
+    },
+    {
+      "id": "D42",
+      "decision": "支持私有部署：cloud 可替换/可离线、遥测默认关闭、授权码不强制联网"
+    },
+    {
+      "id": "D43",
+      "decision": "保留：明细=毕业/离班后3年，汇总永久；到期前提醒导出归档"
+    },
+    {
+      "id": "D44",
+      "decision": "变现三层：基础永久免费 / AI 按真实用量计费（token/金额，不用点数）/ 学校版授权；绝不卖数据"
+    },
+    {
+      "id": "D45",
+      "decision": "做多设备同步，新增 sync 房间（**一期第 3 批**）"
+    },
+    {
+      "id": "D50",
+      "decision": "内容三层池：私有(admin不可见)/校本(可见不可卖)/授权(可见可卖分成)；商业化只从授权池取"
+    },
+    {
+      "id": "D51",
+      "decision": "内容加 license 字段 private|school|commercial；上传时三选一，可撤回；已售包不受撤回影响"
+    },
+    {
+      "id": "D52",
+      "decision": "管理员可见性：私有池不可见；校本池/授权池可看；看正文留审计"
+    },
+    {
+      "id": "D53",
+      "decision": "题库三视图（我的/公共/收藏）由三个维度各自实现：ownerId / license / bookmark 关系表，绝不合并成一个字段"
+    },
+    {
+      "id": "D54",
+      "decision": "收藏只存引用；原题改动跟着变；原题撤回或删除时收藏显示已失效但不消失"
+    },
+    {
+      "id": "D55",
+      "decision": "学生端错题本(自动)与收藏(手动)分开，共用 bookmarks 表以 source 字段区分"
+    },
+    {
+      "id": "D56",
+      "decision": "老师登录用手机号+密码，不接短信（短信需企业实名+报备）"
+    },
+    {
+      "id": "D57",
+      "decision": "会话 30 天/记住我 180 天；改密、停用、改角色立刻失效；密码只存加盐哈希"
+    },
+    {
+      "id": "D46",
+      "decision": "数据结构现在就按可同步设计：客户端生成 ID、rev 版本号、删除墓碑、服务器时间"
+    },
+    {
+      "id": "D47",
+      "decision": "冲突策略：不同对象/不同字段自动合并；同字段冲突弹窗让人选，绝不静默丢数据"
+    },
+    {
+      "id": "D48",
+      "decision": "用户每天换设备 → sync 提前到一期第 3 批（出题闭环之后、教学之前）"
+    }
+  ],
+  "retention": {
+    "question": "permanent",
+    "paper": "permanent",
+    "lecture": "permanent",
+    "board": "permanent",
+    "attemptDetail": "graduation+3y",
+    "assignmentSubmission": "graduation+3y",
+    "drillDetail": "graduation+3y",
+    "summaryStats": "permanent",
+    "class": "archive-on-dissolve",
+    "user": "disable-not-delete",
+    "ledger": "append-only-forever",
+    "policy": {
+      "coldArchiveAfterTerms": 2,
+      "shardBy": "term",
+      "backup": "full+incremental",
+      "studentExportOwnData": true,
+      "expiryReminder": true
+    }
+  },
+  "deploymentModes": {
+    "modes": [
+      "cloud-saas",
+      "onprem-school"
+    ],
+    "onprem": {
+      "telemetry": "off",
+      "cloudFallback": "degrade-to-local",
+      "license": "offline-code-with-expiry-notice",
+      "upgrade": "package + one-click"
+    },
+    "adminVisibility": {
+      "personalStage": "metadata",
+      "schoolStage": "content-with-audit"
+    }
+  },
+  "openQuestions": [],
+  "nextStep": "写一期 25 份契约骨架（批 1 的 9 份写透）→ 用户审 → 建代码骨架"
+}

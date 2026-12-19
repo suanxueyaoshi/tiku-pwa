@@ -1,0 +1,24 @@
+{
+  "name": "tiku-pwa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "提库 PWA 新版 —— 30 个模块，无第三方依赖（本机离线可跑）",
+  "scripts": {
+    "dev": "node tools/dev-server.mjs",
+    "build": "node tools/build-dist.mjs",
+    "build:lite": "node tools/build-dist.mjs --lite",
+    "build:installer": "node tools/build-installer.mjs",
+    "check": "node tools/check.mjs",
+    "test": "node tools/run-tests.mjs",
+    "test:list": "node tools/run-tests.mjs --list",
+    "corpus": "node tools/corpus.mjs --all",
+    "corpus:dev": "node tools/corpus.mjs",
+    "corpus:update": "node tools/corpus.mjs --all --update",
+    "eval": "node tools/eval/accuracy.mjs",
+    "eval:ai": "node tools/eval/accuracy.mjs --ai",
+    "lint": "node tools/lint.mjs",
+    "ai:proxy": "node tools/start-ai-proxy.mjs",
+    "deploy:preflight": "node tools/deploy-preflight.mjs"
+  }
+}

@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body data-test="running"><pre id="out"></pre><script type="module">
+import { createMemoryAdapter } from '/src/modules/data/adapters/memory.js';
+import * as data from '/src/modules/data/index.js';
+import * as auth from '/src/modules/auth/index.js';
+import { importDocx } from '/src/modules/importer/index.js';
+const out = document.getElementById('out');
+const doOcr = new URLSearchParams(location.search).get('ocr') !== '0';
+try {
+  await data.open({ adapter: createMemoryAdapter() });
+  await auth.createUser({ role: 'admin', name: '测试', account: '13900000001', password: 'pass1234', mustChangePassword: false });
+  await auth.loginTeacher({ account: '13900000001', password: 'pass1234' });
+  const buf = await (await fetch('/server/test-math.docx')).arrayBuffer();
+  const t0 = Date.now();
+  const r = await importDocx(new Uint8Array(buf), { source: 'test-math.docx', subject: 'math', ocrFormulas: doOcr });
+  const list = await data.list('draft', { limit: 100, order: 'createdAt', desc: false });
+  const rows = [6, 7, 10, 14, 20, 25, 30].map((no) => { const d = list.rows.find((x) => String(x.no) === String(no)); return { no, stem: d?.stem ?? null, images: d?.images?.length ?? 0 }; });
+  out.textContent = JSON.stringify({ ok: true, ms: Date.now() - t0, created: r.created, rows }, null, 2);
+  document.body.dataset.test = 'ok';
+} catch (e) {
+  out.textContent = e.stack || String(e);
+  document.body.dataset.test = 'fail';
+}
+</script></body></html>

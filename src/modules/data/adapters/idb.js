@@ -1,0 +1,129 @@
+// IndexedDB 适配器：浏览器里的真仓库
+// 取舍：主键 id 由客户端生成（离线也能建），只建 ownerId 一个索引；
+//       其余过滤条件在内存里筛。一期几千题够用，上万题再加索引。
+//
+// 关于版本演进（踩过的坑）：
+//   IndexedDB 的表（object store）只能在"升级"时创建。
+//   以前把版本写死成 1，后来代码里加了新表（draft），老库里没有这张表，
+//   一访问就报 "One of the specified object stores was not found"。
+//   现在改成**自愈**：打开后检查缺哪些表，缺就升一级补上，老数据不动。
+const DB_NAME = 'tiku';
+
+export function createIdbAdapter() {
+  let db = null;
+  let wanted = [];
+
+  const wrap = (request) => new Promise((res, rej) => {
+    request.onsuccess = () => res(request.result);
+    request.onerror = () => rej(request.error);
+  });
+
+  const store = (table, mode = 'readonly') => {
+    if (!db.objectStoreNames.contains(table)) {
+      const e = new Error(`本地库缺表「${table}」，请刷新页面让系统自动补建`);
+      e.code = 'E_NO_STORE';
+      throw e;
+    }
+    return db.transaction([table], mode).objectStore(table);
+  };
+
+  const createMissing = (d, tx) => {
+    for (const name of wanted) {
+      let os;
+      if (!d.objectStoreNames.contains(name)) {
+        os = d.createObjectStore(name, { keyPath: 'id' });
+        os.createIndex('ownerId', 'ownerId', { unique: false });
+      } else {
+        os = tx.objectStore(name);   // 自愈：老库里已存在的表也要补新索引
+      }
+      if (name === 'searchDoc') {
+        if (!os.indexNames.contains('terms')) os.createIndex('terms', 'terms', { unique: false, multiEntry: true });
+        if (!os.indexNames.contains('updatedAt')) os.createIndex('updatedAt', 'updatedAt', { unique: false });
+        if (!os.indexNames.contains('stage')) os.createIndex('stage', 'stage', { unique: false });
+        if (!os.indexNames.contains('conceptIds')) os.createIndex('conceptIds', 'conceptIds', { unique: false, multiEntry: true });
+        if (!os.indexNames.contains('buckets')) os.createIndex('buckets', 'buckets', { unique: false, multiEntry: true });
+        if (!os.indexNames.contains('formulas')) os.createIndex('formulas', 'formulas', { unique: false, multiEntry: true });
+        if (!os.indexNames.contains('formulaTokens')) os.createIndex('formulaTokens', 'formulaTokens', { unique: false, multiEntry: true });
+      }
+    }
+  };
+
+  const openAt = (version) => new Promise((res, rej) => {
+    const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
+    req.onupgradeneeded = () => createMissing(req.result, req.transaction);
+    req.onblocked = () => rej(new Error('本地库被另一个标签页占用，请关掉其它标签页再刷新'));
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+
+  const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
+  const missingIndexes = () => {
+    if (!db.objectStoreNames.contains('searchDoc')) return false;
+    try {
+      const os = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
+      return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !os.indexNames.contains(n));
+    } catch { return false; }
+  };
+
+  const indexOrNull = (table, name) => {
+    const os = store(table);
+    return os.indexNames.contains(name) ? os.index(name) : null;
+  };
+
+  return {
+    kind: 'idb',
+
+    async init(stores) {
+      wanted = stores;
+      db = await openAt(null);                       // 先按现有版本打开
+      if (missingStores().length || missingIndexes()) {
+        const nextVersion = (db.version || 1) + 1;   // 缺表/缺索引 → 升一级补建（老数据保留）
+        db.close();
+        db = await openAt(nextVersion);
+      }
+    },
+
+    get(table, id) { return wrap(store(table).get(id)); },
+    all(table) { return wrap(store(table).getAll()); },
+    hardDelete(table, id) { return wrap(store(table, 'readwrite').delete(id)); },
+    count(table) { return wrap(store(table).count()); },
+
+    async byIndex(table, name, value, limit = 10000) {
+      const idx = indexOrNull(table, name);
+      if (!idx) return null;                       // 老库没这个索引 → 交给 data 层等价兜底
+      return wrap(idx.getAll(IDBKeyRange.only(value), limit));
+    },
+
+    async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
+      const os = store(table);
+      const src = index && os.indexNames.contains(index) ? os.index(index) : os;
+      return new Promise((res, rej) => {
+        const out = [];
+        let first = true;
+        const req = src.openCursor(null, desc ? 'prev' : 'next');
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur || out.length >= limit) { res(out); return; }
+          if (first && offset > 0) { first = false; cur.advance(offset); return; }
+          first = false;
+          if (!cur.value?.deleted) out.push(cur.value);
+          cur.continue();
+        };
+        req.onerror = () => rej(req.error);
+      });
+    },
+
+    async put(table, row) {
+      await wrap(store(table, 'readwrite').put(row));
+      return row.id;
+    },
+
+    async estimate() {
+      if (navigator.storage?.estimate) {
+        const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+        return { usage, quota };
+      }
+      return { usage: 0, quota: 0 };
+    },
+  };
+}

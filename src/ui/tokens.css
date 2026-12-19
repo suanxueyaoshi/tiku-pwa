@@ -1,0 +1,56 @@
+/* 设计令牌 —— 界面重设计的地基。改这里，全站跟着变。 */
+
+:root {
+  /* 色 */
+  --brand: #2563eb;          /* 主色：学术蓝 */
+  --brand-ink: #1d4ed8;
+  --brand-soft: #eff6ff;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --bad: #dc2626;
+
+  --ink: #101828;            /* 正文 */
+  --ink-1: var(--ink);       /* 兼容旧名：app.css 早期用的是 --ink-1 */
+  --ink-2: #475467;          /* 次要文字 */
+  --ink-3: #98a2b3;          /* 提示文字 */
+  --line: #e4e7ec;
+  --line-soft: #f2f4f7;
+
+  --bg: #f7f8fa;             /* 页面底 */
+  --surface: #ffffff;        /* 卡片 */
+  --surface-2: #fbfcfd;
+
+  /* 尺寸 */
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  /* 字 */
+  --f-xs: 12px;
+  --f-sm: 13px;
+  --f: 15px;
+  --f-md: 17px;
+  --f-lg: 22px;
+  --f-xl: 28px;
+
+  /* 影 */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06);
+  --shadow-2: 0 4px 16px rgba(16, 24, 40, .08);
+
+  /* 布局 */
+  --side-w: 224px;
+  --top-h: 56px;
+  --content-max: 1120px;
+}
+
+/* 投影模式：字号整体放大一档（讲课时用） */
+:root[data-projection="on"] {
+  --f-xs: 14px; --f-sm: 15px; --f: 17px; --f-md: 19px; --f-lg: 25px; --f-xl: 32px;
+  --side-w: 248px;
+}

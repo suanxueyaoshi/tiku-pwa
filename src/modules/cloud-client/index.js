@@ -1,0 +1,322 @@
+// 提库云同步客户端：登录、班级码、push/pull、冲突、会话过期处理。
+import * as bank from '../bank/index.js';
+import * as data from '../data/index.js';
+import { applyPullChanges } from './apply.js';
+import { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
+export { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
+
+const KEY = 'tiku.cloud.config';
+// 旧版本在本地预览时把 server 写死成 8787，页面 CSP 的 connect-src 'self' 会直接拦掉。
+const LEGACY_LOCAL_SERVERS = new Set(['http://127.0.0.1:8787', 'http://localhost:8787']);
+
+/** 一律同源：本地由 dev-server 把 /api/* 转发到 8787，线上由 Caddy 反代，行为一致。 */
+export function defaultServer(loc = globalThis.location) {
+  try {
+    if (loc?.origin && /^https?:\/\//.test(loc.origin)) return loc.origin;
+  } catch { /* 非浏览器环境（自检脚本）走本地默认 */ }
+  return 'http://127.0.0.1:8787';
+}
+const DEFAULT_SERVER = defaultServer();
+
+const cfg = () => {
+  const base = { server: DEFAULT_SERVER, authExpired: false };
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return base; }
+  const merged = { ...base, ...saved };
+  // 老配置自动纠正为当前站点，不用老师手动去设置页点「恢复默认」。
+  try {
+    const loc = globalThis.location;
+    if (loc?.origin && LEGACY_LOCAL_SERVERS.has(String(merged.server))) merged.server = loc.origin;
+  } catch { /* 没有 location（Node 自检）时保留原值 */ }
+  return merged;
+};
+function notify(type) {
+  try {
+    if (typeof globalThis.dispatchEvent === 'function' && typeof globalThis.CustomEvent === 'function') {
+      globalThis.dispatchEvent(new globalThis.CustomEvent(type));
+    }
+  } catch { /* 非浏览器环境忽略 */ }
+}
+const saveCfg = (patch) => {
+  const prev = cfg();
+  const next = { ...prev, ...patch };
+  localStorage.setItem(KEY, JSON.stringify(next));
+  if (prev.authExpired && next.authExpired === false) notify(CLOUD_AUTH_RESTORED);
+  return next;
+};
+export async function raw(path, opts = {}) { return api(path, opts); }
+
+/** 会话过期的唯一出口：清凭据、留下持久标记、广播给外壳更新状态与重登入口。 */
+function expireAuth() {
+  saveCfg({ token: null, user: null, authExpired: true });
+  notify(CLOUD_AUTH_EXPIRED);
+}
+function authExpiredError() {
+  const e = new Error('云端登录已过期，请到云同步页重新登录');
+  e.status = 401;
+  e.code = 'login_required';
+  return e;
+}
+
+async function api(path, { method = 'GET', body, token, timeout = 15000, allowExpired = false } = {}) {
+  const c = cfg();
+  const sentToken = token || c.token;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeout);
+  let res;
+  try {
+    res = await fetch(c.server + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(sentToken ? { authorization: `Bearer ${sentToken}` } : {}) },
+    body: body == null ? undefined : JSON.stringify(body),
+    signal: ac.signal,
+    });
+  } catch (e) {
+    const msg = e.name === 'AbortError' ? `服务器无响应（${Math.round(timeout / 1000)} 秒超时）` : '连不上同步服务器';
+    const err = new Error(msg);
+    err.code = 'network_error';
+    throw err;
+  } finally { clearTimeout(timer); }
+  const data = await res.json().catch(() => ({}));
+  // 只有「带 token 且服务端明确说 login_required」才算会话过期；
+  // 登录接口的 bad_login 也是 401，不能误清凭据。
+  if (res.status === 401 && data.error === 'login_required' && sentToken && !allowExpired) {
+    expireAuth();
+    throw authExpiredError();
+  }
+  if (!res.ok) {
+    const e = new Error(data.error || `HTTP ${res.status}`);
+    e.status = res.status;
+    e.code = data.error;
+    throw e;
+  }
+  return data;
+}
+
+export function state() { return cfg(); }
+export function setServer(server) {
+  const url = String(server || '').replace(/\/$/, '');
+  if (!/^https?:\/\//.test(url)) throw new Error('服务器地址要以 http:// 或 https:// 开头');
+  saveCfg({ server: url, token: null, user: null, class: null, cursor: 0, authExpired: false });
+  return url;
+}
+export async function registerTeacher(name, username, password, inviteCode = '') {
+  const r = await api('/api/teacher/register', { method: 'POST', body: { name, username, password, inviteCode } });
+  saveCfg({ token: r.token, user: r.user, authExpired: false });
+  return r;
+}
+export async function bootstrapAdmin(name, username, password, code) {
+  const r = await api('/api/admin/bootstrap', { method: 'POST', body: { name, username, password, code } });
+  saveCfg({ token: r.token, user: r.user, authExpired: false });
+  return r;
+}
+export const admin = {
+  overview: () => api('/api/admin/overview'),
+  users: () => api('/api/admin/users'),
+  createUser: (body) => api('/api/admin/users', { method: 'POST', body }),
+  setStatus: (id, status) => api('/api/admin/users/' + globalThis.encodeURIComponent(id) + '/status', { method: 'POST', body: { status } }),
+  resetPassword: (id) => api('/api/admin/users/' + globalThis.encodeURIComponent(id) + '/reset-password', { method: 'POST', body: {} }),
+  classes: () => api('/api/admin/classes'),
+  createClass: (body) => api('/api/admin/classes', { method: 'POST', body }),
+  archiveClass: (id) => api('/api/admin/classes/' + globalThis.encodeURIComponent(id) + '/archive', { method: 'POST', body: {} }),
+  audit: (limit = 100) => api('/api/admin/audit?limit=' + limit),
+};
+export async function logout() {
+  try { await api('/api/logout', { method: 'POST', body: {}, allowExpired: true }); } catch { /* 已过期也算退出 */ }
+  saveCfg({ token: null, user: null, authExpired: false });
+}
+export async function loginTeacher(username, password) {
+  const r = await api('/api/teacher/login', { method: 'POST', body: { username, password } });
+  saveCfg({ token: r.token, user: r.user, authExpired: false });
+  return r;
+}
+const STUDENT_KEYS = 'tiku.student.keys.v1';
+function studentKeyId(code, name, studentNo) {
+  return [String(code || '').trim().toUpperCase(), String(name || '').trim(), String(studentNo || '').trim()].join('\u0001');
+}
+function readStudentKey(id) {
+  try { return JSON.parse(localStorage.getItem(STUDENT_KEYS) || '{}')[id] || ''; } catch { return ''; }
+}
+function saveStudentKey(id, key) {
+  if (!id || !key) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(STUDENT_KEYS) || '{}');
+    map[id] = key;
+    const keys = Object.keys(map).slice(-200);
+    const next = {}; for (const k of keys) next[k] = map[k];
+    localStorage.setItem(STUDENT_KEYS, JSON.stringify(next));
+  } catch { /* 隐私模式忽略 */ }
+}
+
+export async function joinStudent(code, name, studentNo = '', joinCode = '') {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  const id = studentKeyId(normalizedCode, name, studentNo);
+  const body = { code: normalizedCode, name, studentNo, joinCode: String(joinCode || '').trim().toUpperCase() };
+  const saved = readStudentKey(id);
+  if (saved) body.studentKey = saved;
+  const r = await api('/api/student/join', { method: 'POST', body });
+  if (r.studentKey) saveStudentKey(id, r.studentKey);
+  saveCfg({ token: r.token, user: r.user, class: r.class, authExpired: false });
+  return r;
+}
+export async function resetStudentCredential(name, studentNo = '') {
+  const c = cfg(); if (!c.class?.id) throw new Error('先建班级');
+  return api('/api/classes/' + c.class.id + '/roster/reset', { method: 'POST', body: { name, studentNo } });
+}
+export async function getRoster() {
+  const c = cfg(); if (!c.class?.id) return { roster: [] };
+  return api('/api/classes/' + c.class.id + '/roster');
+}
+export async function setRoster(students) {
+  const c = cfg(); if (!c.class?.id) throw new Error('先建班级');
+  return api('/api/classes/' + c.class.id + '/roster', { method: 'POST', body: { students } });
+}
+export async function createClass(name) {
+  const r = await api('/api/classes', { method: 'POST', body: { name } });
+  saveCfg({ class: r.class });
+  return r;
+}
+/** 本地表 ↔ 云端 entity：作业/作答/提交跟题目走同一条 push/pull 通道。 */
+const ENTITY_TABLE = {
+  question: 'question',
+  assignment: 'assignment',
+  attempt: 'attempt',
+  assignmentSubmission: 'assignmentSubmission',
+};
+
+/** 收集本地要推的作业数据。题目仍只推自己的；作答/提交只推本人的。 */
+async function collectAssignmentChanges() {
+  const c = cfg();
+  const classId = c.class?.id;
+  const meId = c.user?.id;
+  const changes = [];
+  const tables = [
+    ['assignment', 'assignment'],
+    ['attempt', 'attempt'],
+    ['assignmentSubmission', 'assignmentSubmission'],
+  ];
+  const isStudent = c.user?.role === 'student';
+  for (const [table, entity] of tables) {
+    // 学生只能写自己的作答/提交：不能推作业（布置是老师的事），也不能推别人的成绩
+    if (isStudent && entity === 'assignment') continue;
+    const { rows } = await data.list(table, { limit: 5000 }).catch(() => ({ rows: [] }));
+    for (const row of rows) {
+      if (row.deleted) continue;
+      // 作答/提交：只推本人写的，不把别人的成绩往自己账号下灌
+      if (meId && entity !== 'assignment' && row.ownerId && row.ownerId !== meId) continue;
+      changes.push({
+        entity, entityId: row.id, op: 'upsert', baseRev: Number(row.rev || 0),
+        classId: classId ?? (row.classIds?.[0] ?? null), payload: row,
+      });
+    }
+  }
+  return changes;
+}
+
+export async function pushMine() {
+  const { rows } = await bank.list({ scope: 'mine', limit: 5000 });
+  const changes = rows.map((q) => ({
+    entity: 'question', entityId: q.id, op: 'upsert', baseRev: Number(q.rev || 0),
+    classId: cfg().class?.id, payload: q,
+  }));
+  changes.push(...await collectAssignmentChanges());
+  const r = await api('/api/sync/push', { method: 'POST', body: { changes } });
+  for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
+  saveCfg({ lastPushAt: Date.now() });
+  return { ...r, pushed: changes.length };
+}
+
+/** 学生只推自己的作答与提交（题目/作业仍只读；服务端也有第二道闸） */
+export async function pushAssignments() {
+  const changes = await collectAssignmentChanges();
+  if (!changes.length) return { pushed: 0, accepted: [] };
+  const r = await api('/api/sync/push', { method: 'POST', body: { changes } });
+  for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
+  saveCfg({ lastPushAt: Date.now() });
+  return { ...r, pushed: changes.length };
+}
+
+/** 云端数据落本地：题目走 bank.save；作业三表用 hardPut 原样落库（保住 ownerId/visibility）。 */
+async function applyEntity(ch) {
+  const table = ENTITY_TABLE[ch.entity] ?? 'question';
+  const payload = ch.payload;
+  if (!payload?.id) return;
+  if (ch.entity === 'question') return bank.save(payload, { force: true });
+  // hardPut 不套当前登录人，也不改 rev —— 作业/作答要保住原作者的归属
+  return data.hardPut(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) });
+}
+
+export async function pull() {
+  const c = cfg();
+  const cursor = Number(c.cursor || 0);
+  const r = await api(`/api/sync/pull?cursor=${cursor}`);
+  const { lastOk, failed } = await applyPullChanges(r.changes, {
+    save: applyEntity,
+    softDelete: async (ch) => {
+      const table = ENTITY_TABLE[ch.entity] ?? 'question';
+      await data.hardPut(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Date.now(), rev: Number(ch.rev || 1) });
+    },
+    setRev: async (ch) => { await data.setSyncedRev(ENTITY_TABLE[ch.entity] ?? 'question', ch.entityId, ch.rev); },
+  });
+  saveCfg({ cursor: lastOk ?? cursor });
+  return { ...r, failed };
+}
+export async function resolveLocal(conflict) {
+  const r = await api('/api/sync/push', { method: 'POST', body: { changes: [{
+    entity: 'question', entityId: conflict.entityId, op: 'upsert',
+    baseRev: Number(conflict.cloudRev || 0), classId: cfg().class?.id, payload: conflict.local,
+  }] } });
+  for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
+  return r;
+}
+export async function resolveCloud(conflict) {
+  if (conflict.cloud?.id) {
+    const entity = String(conflict.entity || 'question');
+    if (entity === 'question') await bank.save(conflict.cloud, { force: true });
+    else {
+      const table = ENTITY_TABLE[entity];
+      if (table) await data.hardPut(table, { ...conflict.cloud, rev: Number(conflict.cloudRev || conflict.cloud.rev || 1) });
+    }
+    await data.setSyncedRev(ENTITY_TABLE[entity] ?? 'question', conflict.cloud.id, Number(conflict.cloudRev || conflict.cloud.rev || 0)).catch(() => {});
+  }
+  return { ok: true };
+}
+export async function uploadFile(file, { onProgress } = {}) {
+  const c = cfg();
+  const init = await api('/api/files/init', { method: 'POST', body: { name: file.name, size: file.size, mime: file.type || 'application/octet-stream', classId: c.class?.id } });
+  const chunkSize = init.chunkSize || 8 * 1024 * 1024;
+  let offset = 0;
+  while (offset < file.size) {
+    const end = Math.min(offset + chunkSize, file.size);
+    const res = await fetch(`${c.server}/api/files/${init.id}/chunk?offset=${offset}`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/octet-stream' },
+      body: file.slice(offset, end),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.error === 'login_required') { expireAuth(); throw authExpiredError(); }
+    if (!res.ok) {
+      const e = new Error(data.error || `HTTP ${res.status}`);
+      e.status = res.status;
+      throw e;
+    }
+    offset = data.received;
+    onProgress?.(offset, file.size);
+  }
+  await api(`/api/files/${init.id}/complete`, { method: 'POST', body: {} });
+  return { id: init.id, size: file.size, name: file.name };
+}
+
+export async function backup() {
+  return api('/api/backup', { method: 'POST', body: {} });
+}
+export async function listBackups() {
+  return api('/api/backups');
+}
+export async function restore(id) {
+  return api('/api/restore/' + String(id), { method: 'POST', body: {} });
+}
+
+export async function presence(deviceId = 'pc') {
+  return api('/api/presence', { method: 'POST', body: { deviceId } });
+}

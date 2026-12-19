@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手机 / 平板 · 横竖屏预览</title>
+<style>
+  :root{--bg:#f3f5fa;--card:#fff;--line:#e3e8f1;--soft:#eef2f8;--ink:#101828;--sub:#667085;--muted:#98a2b3;--brand:#2563eb;--brand-soft:#eef4ff;--ok:#0f9d58;--warn:#d97706;--bad:#dc2626}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  button{font:inherit;cursor:pointer}
+  .wrap{max-width:1320px;margin:0 auto;padding:22px 20px 60px}
+  .head{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+  .logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-weight:800;box-shadow:0 10px 20px -10px rgba(37,99,235,.7)}
+  h1{font-size:20px;margin:0}.sub{color:var(--sub);font-size:12px;margin-top:4px}
+  .spacer{flex:1}
+  .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 10px}
+  .tabs button{border:1px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:8px 14px;font-size:12.5px}
+  .tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:650}
+  .banner{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:12.5px;color:var(--sub);margin-bottom:12px}
+  .banner b{color:var(--ink)}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+  @media(max-width:1000px){.layout{grid-template-columns:1fr}}
+  .stage{background:#e9edf5;border:1px solid var(--line);border-radius:14px;min-height:780px;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;position:relative}
+  .device{position:relative;flex:none}
+  .frame{background:#111827;border-radius:26px;padding:8px;box-shadow:0 30px 50px -30px rgba(16,24,40,.65);position:relative}
+  .screen{position:relative;background:#fff;overflow:hidden;border-radius:18px;width:var(--w);height:var(--h);transform:scale(var(--s));transform-origin:top left}
+  .screen iframe{width:var(--w);height:var(--h);border:0;display:block;background:#fff}
+  .frame{width:calc((var(--w) + 16px) * var(--s));height:calc((var(--h) + 16px) * var(--s));overflow:hidden}
+  .notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:90px;height:18px;background:#111827;border-radius:0 0 10px 10px;z-index:3;pointer-events:none}
+  .home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:100px;height:4px;background:#cbd5e1;border-radius:9px;z-index:3;pointer-events:none}
+  .badge-dim{position:absolute;right:14px;top:12px;background:rgba(16,24,40,.8);color:#fff;padding:5px 9px;border-radius:7px;font-size:11px}
+  .toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:8px;color:var(--muted);font-size:11px}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 9px;font-size:11px}
+  .info{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 18px 40px -28px rgba(16,24,40,.35)}
+  .info h2{font-size:15px;margin:0}
+  .tag{display:inline-block;font-size:10px;border-radius:999px;padding:2px 7px;background:#f2f4f8;color:var(--sub);margin:4px 0 8px}
+  .tag.ok{background:#f2fbf5;color:#0f7a43;border:1px solid #bfe6cc}.tag.warn{background:#fffaf0;color:#b54708;border:1px solid #fde4b5}.tag.bad{background:#fff6f5;color:#b42318;border:1px solid #f6c9c5}
+  .info p{font-size:12px;color:var(--sub);margin:7px 0}
+  .info ul{padding-left:17px;margin:6px 0;color:var(--sub);font-size:12px}
+  .info li{margin:3px 0}
+  .line{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--soft);font-size:11.5px}
+  .line:last-child{border:0}
+  .k{color:var(--muted)}
+  .foot{color:var(--muted);font-size:11px;text-align:center;margin-top:16px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:6px 0 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="logo">提</div>
+    <div><h1>手机 / 平板 · 横竖屏预览</h1><div class="sub">下面是真实 PWA 在对应尺寸 iframe 里的效果，不是画图。切标签即可换设备。</div></div>
+    <div class="spacer"></div>
+    <a class="btn" href="/src/dynamic-graph-demo.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">▶ 动态图象讲题演示</a>
+    <button class="btn" id="reload">重新加载</button>
+  </div>
+
+  <div class="banner"><b>先说结论：</b>手机端不用重做整体，现有底部 5 栏 + 抽屉够用；<b>平板竖屏（768～900）目前被当成手机</b>，需要一次中等适配；平板横屏（1024～1180）已经用桌面紧凑栏，但字和点击目标偏小，也需要同一轮轻量适配。</div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="legend"><span>真实断点：≤900 手机布局</span><span>901–1100 紧凑栏</span><span>≥1101 桌面</span><span>·</span><span>点标签切换设备；iframe 内可正常操作</span>
+    <label id="proposal-wrap" style="display:none;margin-left:auto;gap:5px;align-items:center;color:var(--ink);font-size:11.5px"><input type="checkbox" id="proposal"> 平板建议布局（示意）</label>
+  </div>
+
+  <div class="layout">
+    <div class="stage">
+      <div class="device" id="device">
+        <div class="frame"><div class="screen"><iframe id="app" src="/?preview=1#workbench" title="题库 PWA 预览"></iframe></div><div class="notch"></div><div class="home"></div></div>
+        <div class="badge-dim" id="dim"></div>
+      </div>
+    </div>
+    <aside class="info" id="info"></aside>
+  </div>
+
+  <div class="foot">预览页本身在 127.0.0.1:5177 下打开；iframe 与应用同源，所以登录状态和真实数据共用。</div>
+</div>
+
+<script>
+const DEVICES = [
+  { id:'phone-p', label:'手机竖屏', w:390, h:844, s:0.78, tag:'可用，不重做', cls:'ok', name:'手机竖屏 · 390×844', breakpoint:'≤900 → 手机布局',
+    desc:'底部 5 栏 + 抽屉，工作台两列卡片；单列内容可读。',
+    good:['底部 5 栏，主路径不用打开抽屉','工作台卡片两列，不用横向滚动','录题/题库/组卷入口都在第一屏'],
+    bad:['校对工具栏在没有题目时仍然偏空','录题/校对的长表单在手机上偏密','横屏时高度不够，需要全屏化'],
+    next:'不重做；只把校对/录题做成全屏单题，等真实手机使用再说。' },
+  { id:'phone-l', label:'手机横屏', w:844, h:390, s:0.78, tag:'能用，不专门做', cls:'warn', name:'手机横屏 · 844×390', breakpoint:'≤900 → 手机布局',
+    desc:'宽度够但高度只有 390，顶栏 + 底栏占掉约 96px，内容区很矮。',
+    good:['宽度足够，题库列表不挤','底部导航仍在，不用找菜单'],
+    bad:['竖向空间被顶栏/底栏吃掉','校对/组卷需要频繁滚动','不是老师真实使用姿势'],
+    next:'不专门做横屏手机；保证不崩即可，重点放平板。' },
+  { id:'tablet-p', label:'平板竖屏', w:820, h:1180, s:0.56, tag:'需要适配', cls:'bad', name:'平板竖屏 · 820×1180', breakpoint:'≤900 → 被当成手机',
+    desc:'目前走手机布局：320px 抽屉 + 底部 5 栏，平板的大屏空间被浪费。',
+    good:['内容能正常显示，不会崩','底部导航对触控友好'],
+    bad:['820px 宽仍被当成手机','侧栏默认是抽屉，不是常驻导航','底部 5 栏占掉平板本来够用的高度'],
+    next:'加平板断点：常驻 150 紧凑栏，不要底部栏；内容两栏。' },
+  { id:'tablet-l', label:'平板横屏', w:1180, h:820, s:0.72, tag:'轻量适配', cls:'warn', name:'平板横屏 · 1180×820', breakpoint:'>900 → 桌面紧凑栏',
+    desc:'已经用桌面布局和 150 紧凑栏；题库三栏、工作台四列都能放下。',
+    good:['三栏题库/组卷在横屏可用','侧栏常驻，不需要抽屉','内容宽度足够'],
+    bad:['桌面字号/点击目标对平板触控偏小','平板竖屏和横屏是两套完全不同的布局','键盘弹出时校对表单会被压缩'],
+    next:'同一轮平板适配：横屏保留紧凑栏，竖屏也常驻侧栏，触控目标加大。' },
+];
+
+const tabs=document.getElementById('tabs');
+const app=document.getElementById('app');
+const device=document.getElementById('device');
+const info=document.getElementById('info');
+const dim=document.getElementById('dim');
+let current='phone-p';
+let n=0;
+let proposal=false;
+
+const TABLET_CSS = `@media (min-width: 768px) and (max-width: 1100px) {
+  .app[data-rail="closed"] {
+    --side-w: 150px;
+    grid-template-columns: 150px 1fr !important;
+    grid-template-rows: var(--top-h) 1fr !important;
+    grid-template-areas: "brand top" "side content" !important;
+  }
+  .app[data-rail="closed"] .brandbar { display: flex !important; justify-content: flex-start !important; padding: 0 12px !important; }
+  .app[data-rail="closed"] .brand-sub { display: block !important; }
+  .app[data-rail="closed"] .side {
+    position: static !important; transform: none !important; width: auto !important;
+    display: block !important; box-shadow: none !important;
+  }
+  .app[data-rail="closed"] .nav { justify-content: flex-start !important; padding: 8px 10px !important; gap: 8px !important; }
+  .app[data-rail="closed"] .nav .nav-ico { display: grid !important; }
+  .app[data-rail="closed"] .nav-label { display: inline !important; }
+  .app[data-rail="closed"] .nav-group { display: block !important; }
+  .mobile-quick { display: none !important; }
+  .content { padding: var(--sp-4) !important; }
+}`;
+
+function applyProposal(){
+  const doc=app.contentDocument;
+  if(!doc) return;
+  let s=doc.getElementById('preview-tablet-proposal');
+  if(!s){s=doc.createElement('style');s.id='preview-tablet-proposal';doc.head.appendChild(s);}
+  s.textContent=(proposal && current.startsWith('tablet')) ? TABLET_CSS : '';
+  let hide=doc.getElementById('preview-hide-toasts');
+  if(!hide){hide=doc.createElement('style');hide.id='preview-hide-toasts';hide.textContent='.toast-wrap{display:none!important}';doc.head.appendChild(hide);}
+}
+
+function renderTabs(){
+  tabs.innerHTML=DEVICES.map(d=>`<button data-id="${d.id}" class="${d.id===current?'on':''}">${d.label}</button>`).join('');
+  tabs.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{current=b.dataset.id;paint();}));
+}
+function paint(){
+  const d=DEVICES.find(x=>x.id===current);
+  renderTabs();
+  device.style.setProperty('--w',d.w+'px');
+  device.style.setProperty('--h',d.h+'px');
+  device.style.setProperty('--s',d.s);
+  dim.textContent=`${d.w}×${d.h} · ${Math.round(d.s*100)}%`;
+  const pw=document.getElementById('proposal-wrap');
+  if(pw) pw.style.display=current.startsWith('tablet')?'flex':'none';
+  info.innerHTML=`<h2>${d.name}</h2><div class="tag ${d.cls}">${d.tag}</div>
+    <div class="line"><span class="k">当前断点</span><b>${d.breakpoint}</b></div>
+    <p>${d.desc}</p>
+    <b style="font-size:11.5px">现在能用的</b><ul>${d.good.map(x=>`<li>${x}</li>`).join('')}</ul>
+    <b style="font-size:11.5px">现在的问题</b><ul>${d.bad.map(x=>`<li>${x}</li>`).join('')}</ul>
+    <div class="line"><span class="k">建议</span><b style="text-align:right;max-width:200px">${d.next}</b></div>`;
+  applyProposal();
+}
+document.getElementById('reload').addEventListener('click',()=>{
+  n+=1; app.src='/?preview=1&r='+n+'#workbench';
+});
+document.getElementById('proposal').addEventListener('change',(e)=>{proposal=e.target.checked;applyProposal();});
+app.addEventListener('load',()=>{applyProposal();});
+paint();
+</script>
+</body>
+</html>

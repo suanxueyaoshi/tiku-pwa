@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>左侧栏隐藏方案 · 可演示</title>
+<style>
+  :root{
+    --bg:#f3f5fa;--card:#fff;--line:#e3e8f1;--soft:#eef2f8;--ink:#101828;--sub:#667085;--muted:#98a2b3;
+    --brand:#2563eb;--brand-soft:#eef4ff;--ok:#0f9d58;--warn:#d97706;--bad:#dc2626;
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 18px 40px -28px rgba(16,24,40,.35);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  button{font:inherit;cursor:pointer}
+  .wrap{max-width:1320px;margin:0 auto;padding:22px 20px 60px}
+  .head{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
+  .logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-weight:800;box-shadow:0 10px 20px -10px rgba(37,99,235,.7)}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--sub);font-size:12px;margin-top:4px}
+  .banner{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:12.5px;color:var(--sub);margin:12px 0}
+  .banner b{color:var(--ink)}
+  .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 10px}
+  .tabs button{border:1px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:8px 14px;font-size:12.5px}
+  .tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:650}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:14px;align-items:start}
+  @media(max-width:1000px){.layout{grid-template-columns:1fr}}
+  .stage{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;box-shadow:var(--shadow)}
+  .chrome{display:flex;align-items:center;gap:7px;padding:8px 11px;border-bottom:1px solid var(--line);background:#fbfcfe}
+  .dots{display:flex;gap:4px}.dots i{width:7px;height:7px;border-radius:50%;background:#d6dce7}
+  .addr{flex:1;background:#f2f5fa;border-radius:6px;color:var(--muted);font-size:10.5px;padding:3px 8px}
+  .demo{position:relative;height:620px;background:#f7f9fd;overflow:hidden}
+  .app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%;transition:grid-template-columns .18s ease}
+  .side{position:relative;background:#fff;border-right:1px solid var(--line);padding:12px 9px;overflow:hidden;z-index:20;transition:width .18s ease,transform .18s ease}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:750;font-size:14px;padding:0 7px 11px;white-space:nowrap}
+  .brand i{width:27px;height:27px;border-radius:8px;background:linear-gradient(135deg,#2563eb,#7c3aed);display:grid;place-items:center;color:#fff;font-size:12px;font-style:normal;flex:none}
+  .ng{font-size:10px;color:var(--muted);margin:9px 7px 4px;letter-spacing:.4px;white-space:nowrap}
+  .ni{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:7px;color:var(--sub);font-size:12px;margin:1px 0;white-space:nowrap}
+  .ni.on{background:var(--brand-soft);color:var(--brand);font-weight:650}
+  .ni .ic{width:17px;height:17px;border-radius:4px;background:var(--soft);display:grid;place-items:center;font-size:10px;flex:none;color:var(--sub)}
+  .ni.on .ic{background:#cfe0ff;color:var(--brand)}
+  .side-foot{position:absolute;left:9px;right:9px;bottom:11px;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fbfdff;font-size:10px;color:var(--muted)}
+  .side-foot b{display:block;color:var(--ink);font-size:14px}
+  .main{min-width:0;display:flex;flex-direction:column}
+  .top{height:48px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 13px;flex:none}
+  .search{flex:0 1 260px;border:1px solid var(--line);background:#f8fafc;border-radius:8px;padding:6px 9px;color:var(--muted);font-size:11px}
+  .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 9px;font-size:11px;white-space:nowrap}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn.icon{padding:5px 7px}
+  .content{padding:16px;overflow:auto;flex:1}
+  h2.page{font-size:22px;margin:0}
+  .psub{color:var(--sub);font-size:11.5px;margin:4px 0 13px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:11px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+  .stat .k{font-size:10px;color:var(--muted)}.stat .v{font-size:23px;font-weight:750;margin-top:3px}.stat .s{font-size:9.5px;color:var(--muted)}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:11px}
+  .quick{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 11px;font-size:11px}
+  .quick b{display:block;margin-bottom:2px;font-size:12px}
+  .box{background:#fff;border:1px solid var(--line);border-radius:11px;padding:11px 13px;margin-bottom:10px}
+  .box h3{font-size:12px;margin:0 0 6px}
+  .row{display:flex;gap:7px;align-items:center}
+  .line{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--soft);font-size:11px}
+  .line:last-child{border:0}
+  .bar{height:6px;border-radius:99px;background:var(--soft);overflow:hidden;margin:7px 0}.bar i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#60a5fa)}
+  .edge{position:absolute;left:0;top:0;bottom:0;width:12px;z-index:30;display:none}
+  .edge::after{content:'';position:absolute;left:3px;top:50%;width:4px;height:52px;transform:translateY(-50%);border-radius:99px;background:#c7d3e6}
+  .pin{position:absolute;right:8px;top:8px;z-index:35;display:none}
+  .topnav{display:none;gap:2px;align-items:center}
+  .topnav button{border:0;background:transparent;color:var(--sub);padding:6px 8px;border-radius:6px;font-size:11px}
+  .topnav button.on{background:var(--brand-soft);color:var(--brand);font-weight:650}
+  .restore{position:absolute;left:10px;top:10px;z-index:50;display:none}
+
+  /* 图标窄栏 */
+  .demo[data-mode="rail"] .app{grid-template-columns:64px minmax(0,1fr)}
+  .demo[data-mode="rail"] .side{width:64px;padding-left:6px;padding-right:6px}
+  .demo[data-mode="rail"] .brand span,.demo[data-mode="rail"] .ng,.demo[data-mode="rail"] .ni span:not(.ic),.demo[data-mode="rail"] .side-foot{display:none}
+  .demo[data-mode="rail"] .brand{padding-left:8px}
+  .demo[data-mode="rail"] .ni{justify-content:center;padding:8px 0}
+  .demo[data-mode="rail"] .ni .ic{width:22px;height:22px}
+  /* 自动隐藏 */
+  .demo[data-mode="auto"] .app{grid-template-columns:1fr}
+  .demo[data-mode="auto"] .side{position:absolute;left:0;top:0;bottom:0;width:220px;transform:translateX(-100%);box-shadow:12px 0 30px -20px rgba(16,24,40,.5)}
+  .demo[data-mode="auto"] .side.open{transform:translateX(0)}
+  .demo[data-mode="auto"] .edge{display:block}
+  .demo[data-mode="auto"] .main{margin-left:0}
+  .demo[data-mode="auto"] .pin{display:inline-flex}
+  /* 顶部导航 */
+  .demo[data-mode="top"] .app{grid-template-columns:1fr}
+  .demo[data-mode="top"] .side{display:none}
+  .demo[data-mode="top"] #toggle{display:none}
+  .demo[data-mode="top"] .topnav{display:flex}
+  /* 专注 */
+  .demo[data-mode="focus"] .app{grid-template-columns:1fr}
+  .demo[data-mode="focus"] .side,.demo[data-mode="focus"] .top{display:none}
+  .demo[data-mode="focus"] .restore{display:inline-flex}
+  .demo[data-mode="focus"] .content{padding-top:52px}
+
+  .info{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow)}
+  .info h3{font-size:15px;margin:0 0 4px}
+  .info .tag{display:inline-block;font-size:10px;border-radius:999px;padding:2px 7px;background:#f2f4f8;color:var(--sub);margin-bottom:8px}
+  .info .tag.rec{background:#f2fbf5;color:#0f7a43;border:1px solid #bfe6cc}
+  .info p{font-size:11.5px;color:var(--sub);margin:7px 0}
+  .info ul{margin:6px 0 10px;padding-left:17px;color:var(--sub);font-size:11.5px}
+  .info li{margin:3px 0}
+  .info .good{color:#0f7a43}.info .bad{color:#b42318}
+  .kbd{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:10px;color:var(--sub);background:#fafbfc}
+  .src{font-size:10.5px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .src a{color:var(--brand);text-decoration:none}
+  .foot{color:var(--muted);font-size:11px;text-align:center;margin-top:16px}
+  @media(max-width:760px){.stats,.cards{grid-template-columns:1fr 1fr}.demo{height:560px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="logo">提</div>
+    <div><h1>左侧栏：5 种显示 / 隐藏方案</h1><div class="sub">点上面的模式切换；自动隐藏模式把鼠标移到最左边。</div></div>
+  </div>
+
+  <div class="banner"><b>先给结论：</b>你现在的侧栏已经支持 <span class="kbd">Ctrl+B</span> 收成 68px 图标栏（很多人不知道）。如果你“不想一直看到”，最稳的是 <b>图标栏 + 悬停临时展开</b>；想更干净再开 <b>自动隐藏到左边缘</b>。两种都不影响现有功能。</div>
+
+  <div class="tabs" id="tabs">
+    <button data-mode="expanded">A 常驻展开（现状）</button>
+    <button data-mode="rail" class="on">B 图标窄栏（推荐）</button>
+    <button data-mode="auto">C 自动隐藏到左边缘</button>
+    <button data-mode="top">D 顶部导航（无侧栏）</button>
+    <button data-mode="focus">E 专注模式（临时）</button>
+  </div>
+
+  <div class="layout">
+    <div class="stage">
+      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="addr">tiku.local/#workbench · 结构演示</div><span class="kbd">Ctrl+B</span></div>
+      <div class="demo" id="demo" data-mode="rail">
+        <div class="edge" id="edge" title="鼠标移到这里展开"></div>
+        <button class="btn pin" id="pin" title="钉住/取消钉住">📌 钉住</button>
+        <button class="btn restore" id="restore">☰ 显示菜单</button>
+        <div class="app">
+          <aside class="side" id="side">
+            <div class="brand"><i>提</i><span>题库 PWA</span></div>
+            <div class="ng">工作</div>
+            <div class="ni on"><span class="ic">⌂</span><span>工作台</span></div>
+            <div class="ni"><span class="ic">＋</span><span>录题</span></div>
+            <div class="ni"><span class="ic">✓</span><span>待校对</span></div>
+            <div class="ni"><span class="ic">▤</span><span>题库</span></div>
+            <div class="ni"><span class="ic">▦</span><span>组卷</span></div>
+            <div class="ng">教学</div>
+            <div class="ni"><span class="ic">▣</span><span>课堂</span></div>
+            <div class="ni"><span class="ic">◇</span><span>班级</span></div>
+            <div class="ng">系统</div>
+            <div class="ni"><span class="ic">⚙</span><span>设置</span></div>
+            <div class="side-foot">本月 AI 花费<b>¥3.29</b><div class="bar"><i style="width:16%"></i></div></div>
+          </aside>
+          <section class="main">
+            <div class="top">
+              <button class="btn icon" id="toggle" title="收起/展开">☰</button>
+              <div class="topnav" id="topnav">
+                <button class="on">工作台</button><button>录题</button><button>题库</button><button>组卷</button><button>课堂</button><button>班级</button>
+              </div>
+              <div class="search">⌕ 搜题号 / 题干 / 知识点</div><span class="sp"></span>
+              <button class="btn primary">＋ 录题</button><button class="btn">待校对 12</button><button class="btn">张老师</button>
+            </div>
+            <div class="content">
+              <h2 class="page">早上好，张老师</h2><div class="psub">侧栏收起后，内容区多出 156px；题目、试卷、校对都更宽。</div>
+              <div class="stats"><div class="stat"><div class="k">待校对</div><div class="v">12</div><div class="s">草稿不会直接进题库</div></div><div class="stat"><div class="k">我的试卷</div><div class="v">8</div><div class="s">已组好的卷子</div></div><div class="stat"><div class="k">题库题目</div><div class="v">2,184</div><div class="s">全部科目</div></div><div class="stat"><div class="k">本月 AI 花费</div><div class="v">¥3.29</div><div class="s">预算 ¥20 · 剩 ¥16.71</div></div></div>
+              <div class="cards"><div class="quick"><b>＋ 导入一套卷</b><span class="muted">Word / PDF / 拍照</span></div><div class="quick"><b>继续校对</b><span class="muted">还有 12 道</span></div><div class="quick"><b>从试题篮组卷</b><span class="muted">选题 → 排版</span></div><div class="quick"><b>看 AI 花费</b><span class="muted">按功能/试卷分账</span></div></div>
+              <div class="box"><h3>最近待校对</h3><div class="line"><span>2025 全国Ⅱ卷 · 集合</span><span>数学 · 09:44</span></div><div class="line"><span>2025 全国Ⅰ卷 · 函数</span><span>数学 · 09:42</span></div></div>
+              <div class="box"><h3>最近试卷</h3><div class="line"><span>高二数学十月月考（一）</span><span>22 题 · 已导出</span></div><div class="line"><span>2025 春考英语 · 讲评</span><span>54 题 · 讲评中</span></div></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <aside class="info" id="info"></aside>
+  </div>
+
+  <div class="foot">参考：Notion / Linear / VS Code / Figma / 飞书 的侧栏交互；这是结构演示，不是最终像素稿。</div>
+</div>
+
+<script>
+const INFO = {
+  expanded:{ title:'A 常驻展开（现状）', tag:'最稳，但占地方', rec:false, desc:'侧栏一直显示完整分组和文字。新用户最容易理解，所有入口都在。', good:['不需要记图标','分组和页面名一眼看清','不会误触隐藏'], bad:['固定占 220px','工作台/题库内容变窄','视觉上一直有“第二列”'], fit:'大屏、第一次使用、演示给别的老师看。', cost:'已有，0 改动' },
+  rail:{ title:'B 图标窄栏（推荐）', tag:'推荐 · 已有基础', rec:true, desc:'只留 64~68px 图标，悬停显示名称，点顶部按钮展开。当前应用按 Ctrl+B 已经能收成这样。', good:['内容区多出约 150px','入口仍在，不用打开抽屉','和 VS Code / Linear 同一套心智'], bad:['第一次要认图标','分组文字会消失'], fit:'每天用、屏幕 13~15 寸、想安静一点。', cost:'已有 Ctrl+B；只需补“悬停临时展开 + 提示更明显”' },
+  auto:{ title:'C 自动隐藏到左边缘', tag:'最干净 · 推荐可选', rec:false, desc:'平时完全不占位，鼠标移到最左边缘才滑出；移开 500ms 自动收回，也可点「钉住」常驻。', good:['内容区 100% 宽','适合校对/组卷/看长题','不操作时没有侧栏干扰'], bad:['新用户可能不知道左边有菜单','鼠标误碰边缘会滑出','要加边缘触发和钉住状态'], fit:'老板/熟手、经常看长材料、想要最大内容区。', cost:'低：CSS + 一个 500ms 定时器 + 钉住开关' },
+  top:{ title:'D 顶部导航（无侧栏）', tag:'不适合现在的 13 个入口', rec:false, desc:'完全去掉左侧栏，把一级入口放到顶栏。内容区最宽，但入口一多就挤。', good:['没有左侧占位','页面看起来更像内容产品'], bad:['13 个入口塞顶栏会挤','二级分组（课堂/班级）不好表达','搜索/操作按钮会抢位置'], fit:'入口很少的产品，或学生端。', cost:'中：要重做导航和响应式' },
+  focus:{ title:'E 专注模式（临时）', tag:'适合校对/黑板', rec:false, desc:'进入校对或黑板时自动隐藏侧栏和顶栏，只留一个「显示菜单」小按钮；Esc 退出。', good:['零干扰','校对/授课时内容最大化','不改变日常导航'], bad:['只适合特定页面','误入会找不到菜单'], fit:'校对、电子黑板、试卷讲评。', cost:'低：页面级开关 + Esc' }
+};
+const demo=document.getElementById('demo');
+const side=document.getElementById('side');
+const info=document.getElementById('info');
+const tabs=document.getElementById('tabs');
+let mode=(INFO[location.hash.slice(1)] ? location.hash.slice(1) : 'rail'), pinned=false, hideTimer=null;
+
+function paintInfo(){
+  const x=INFO[mode];
+  info.innerHTML=`<h3>${x.title}</h3><div class="tag ${x.rec?'rec':''}">${x.rec?'推荐':'可选'}</div><p>${x.desc}</p>
+    <b style="font-size:11px">适合</b><p>${x.fit}</p>
+    <b style="font-size:11px">好处</b><ul>${x.good.map(v=>`<li class="good">${v}</li>`).join('')}</ul>
+    <b style="font-size:11px">代价</b><ul>${x.bad.map(v=>`<li class="bad">${v}</li>`).join('')}</ul>
+    <div class="line"><span>实现成本</span><b>${x.cost}</b></div>
+    <div class="src">参考：<a href="https://linear.app/changelog/unpublished-collapsible-sidebar" target="_blank">Linear 侧栏折叠</a> · <a href="https://screenk9.com/blog/hide-notion-sidebar-screen-sharing-mac" target="_blank">Notion 悬停显示</a> · <a href="https://stackoverflow.com/revisions/43206060/5" target="_blank">VS Code Ctrl+B</a> · <a href="https://help.figma.com/hc/en-us/articles/41414918021271-Hide-or-minimize-the-UI" target="_blank">Figma 隐藏 UI</a> · <a href="https://www.feishu.cn/content/introducing-the-new-and-improved-lark" target="_blank">飞书侧栏</a></div>`;
+}
+function apply(){
+  demo.dataset.mode=mode;
+  side.classList.remove('open');
+  tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
+  paintInfo();
+}
+tabs.addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;mode=b.dataset.mode;apply();});
+document.getElementById('toggle').addEventListener('click',()=>{mode=mode==='rail'?'expanded':'rail';apply();});
+document.getElementById('pin').addEventListener('click',()=>{pinned=!pinned;document.getElementById('pin').textContent=pinned?'📌 已钉住':'📌 钉住';if(pinned)side.classList.add('open');else side.classList.remove('open');});
+const edge=document.getElementById('edge');
+edge.addEventListener('mouseenter',()=>{clearTimeout(hideTimer);side.classList.add('open');});
+side.addEventListener('mouseenter',()=>clearTimeout(hideTimer));
+side.addEventListener('mouseleave',()=>{if(mode!=='auto'||pinned)return;hideTimer=setTimeout(()=>side.classList.remove('open'),500);});
+demo.addEventListener('mouseleave',()=>{if(mode==='auto'&&!pinned)side.classList.remove('open');});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(INFO[h]){mode=h;apply();}});
+window.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();mode=mode==='rail'?'expanded':'rail';apply();}
+  if(e.key==='Escape'&&mode==='focus'){mode='rail';apply();}
+});
+document.getElementById('restore')?.addEventListener('click',()=>{mode='rail';apply();});
+apply();
+</script>
+</body>
+</html>

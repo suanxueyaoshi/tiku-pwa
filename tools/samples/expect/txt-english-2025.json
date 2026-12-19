@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 9077,
+    "questions": 48,
+    "unique": 48,
+    "answers": 0,
+    "formulas": 0,
+    "decoded": 0,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 0,
+    "tables": 0
+  },
+  "includes": [],
+  "excludes": [],
+  "note": "留出集：英语夹具本身缺 1/23~25/36~39 号，48 题是现状基线，不是「应该如此」"
+}

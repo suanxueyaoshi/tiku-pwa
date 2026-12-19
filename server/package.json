@@ -1,0 +1,25 @@
+{
+  "name": "tiku-sync-server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "提库 PWA 云同步后端（测试版）",
+  "scripts": {
+    "start": "node src/app.js",
+    "check": "node --check src/app.js",
+    "test:schema": "node test-schema.mjs",
+    "test:smoke": "node test-smoke.mjs",
+    "test:300mb": "node test-file-300mb.mjs",
+    "test:ai": "node test-ai-proxy.mjs",
+    "test:pg-export": "node scripts/export-pg.mjs",
+    "test:security": "node test-security.mjs",
+    "test:sync": "node test-sync.mjs",
+    "test:pglite": "node test-pglite.mjs",
+    "test:e2e-edge": "node test-e2e-edge.mjs",
+    "test:ui-flow": "node test-ui-flow-edge.mjs",
+    "test:all": "node test-all.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.5.15"
+  }
+}

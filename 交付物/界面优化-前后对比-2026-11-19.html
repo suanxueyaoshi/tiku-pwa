@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>题库 PWA · 界面优化前后对比</title>
+<style>
+  :root{
+    --bg:#f4f6fb;--card:#fff;--line:#e4e9f2;--soft:#eef2f8;
+    --ink:#101828;--sub:#667085;--muted:#98a2b3;--brand:#2563eb;--brand-soft:#eff4ff;
+    --ok:#0f9d58;--warn:#d97706;--bad:#dc2626;--violet:#7c3aed;
+    --r:12px;--shadow:0 1px 2px rgba(16,24,40,.04),0 12px 26px -20px rgba(16,24,40,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  button{font:inherit;cursor:pointer}
+  .wrap{max-width:1320px;margin:0 auto;padding:22px 20px 60px}
+  .head{display:flex;align-items:flex-start;gap:14px;margin-bottom:14px}
+  .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-weight:800;box-shadow:0 10px 20px -10px rgba(37,99,235,.7)}
+  .head h1{font-size:20px;margin:0}
+  .head p{margin:4px 0 0;color:var(--sub);font-size:12.5px}
+  .spacer{flex:1}
+  .mode{display:flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+  .mode button{border:0;background:transparent;color:var(--sub);padding:6px 11px;border-radius:7px;font-size:12px}
+  .mode button.on{background:var(--brand);color:#fff;font-weight:600}
+  .scenarios{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 14px}
+  .scenarios button{border:1px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:7px 14px;font-size:12.5px}
+  .scenarios button.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft);font-weight:600}
+  .banner{display:flex;gap:9px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;border-radius:10px;padding:10px 12px;font-size:12px;margin-bottom:14px}
+  .stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  body[data-mode="before"] .stage,body[data-mode="after"] .stage{grid-template-columns:minmax(0,1fr);max-width:1040px;margin:0 auto}
+  body[data-mode="before"] .frame.after,body[data-mode="after"] .frame.before{display:none}
+  .frame{border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:var(--shadow);overflow:hidden;min-width:0}
+  .frame-top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:#fbfcfe}
+  .dots{display:flex;gap:4px}.dots i{width:7px;height:7px;border-radius:50%;background:#d5dbe6}
+  .addr{flex:1;background:#f1f4f9;border-radius:6px;color:var(--muted);font-size:10.5px;padding:3px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag{font-size:10px;border-radius:999px;padding:2px 7px;white-space:nowrap}
+  .tag.before{background:#fff1f0;color:#b42318;border:1px solid #f6c9c5}
+  .tag.after{background:#f2fbf5;color:#0f7a43;border:1px solid #bfe6cc}
+  .frame.before .mock-top{gap:2px}
+  .frame.before .mock-top .mock-btn{font-size:8.5px;padding:2px 3px;gap:2px}
+  .frame.before .mock-top .mock-chip{font-size:8px;padding:1px 3px}
+  .frame.after .mock-app{grid-template-columns:168px minmax(0,1fr)}
+  .frame.after .mock-side{padding:11px 7px}
+  .frame-body{height:560px;overflow:auto;background:#f7f9fd}
+  .mock-app{display:grid;grid-template-columns:190px minmax(0,1fr);min-height:560px;background:#f7f9fd}
+  .mock-side{background:#fff;border-right:1px solid var(--line);padding:12px 9px}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;padding:0 6px 10px}
+  .brand i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#2563eb,#7c3aed);display:grid;place-items:center;color:#fff;font-size:12px;font-style:normal}
+  .nav-g{font-size:10px;color:var(--muted);margin:9px 7px 4px;letter-spacing:.4px}
+  .nav-i{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:7px;color:var(--sub);font-size:11.5px;margin:1px 0}
+  .nav-i.on{background:var(--brand-soft);color:var(--brand);font-weight:650}
+  .nav-i s{width:15px;height:15px;border-radius:4px;background:var(--soft);display:inline-block;flex:0 0 15px;text-decoration:none}
+  .nav-i.on s{background:#c7dbff}
+  .nav-i .cnt{margin-left:auto;font-size:9px;background:#f2f4f8;border-radius:99px;padding:1px 5px}
+  .mock-main{min-width:0;display:flex;flex-direction:column}
+  .mock-top{height:44px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 10px;flex:0 0 44px;overflow:auto;scrollbar-width:none}
+  .mock-top::-webkit-scrollbar{display:none}
+  .mock-top .mock-btn,.mock-top .mock-chip{flex:0 0 auto;white-space:nowrap}
+  .mock-top .sp{flex:1}
+  .mock-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 8px;font-size:10.5px;color:var(--ink);white-space:nowrap}
+  .mock-btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .mock-btn.icon{padding:4px 6px}
+  .mock-btn.danger{color:var(--bad);border-color:#f3c1bd}
+  .mock-search{flex:0 1 220px;border:1px solid var(--line);background:#f8fafc;border-radius:7px;padding:5px 8px;font-size:10.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+  .mock-content{padding:12px;overflow:auto}
+  .mock-h1{font-size:16px;font-weight:750;margin:0 0 3px}
+  .mock-sub{color:var(--sub);font-size:10.5px;margin:0 0 10px}
+  .mock-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:9px}
+  .mock-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .mock-chip{border:1px solid var(--line);border-radius:99px;padding:3px 8px;font-size:10px;color:var(--sub);background:#fff}
+  .mock-chip.on{border-color:#bcd0fb;background:var(--brand-soft);color:var(--brand)}
+  .mock-sel{border:1px solid var(--line);border-radius:7px;padding:5px 7px;font-size:10px;color:var(--sub);background:#fff;min-width:70px}
+  .mock-input{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:10.5px;color:var(--muted);background:#fff}
+  .muted{color:var(--muted)}
+  .tiny{font-size:9.5px}
+  .mock-table{width:100%;border-collapse:collapse;font-size:10.5px}
+  .mock-table th{text-align:left;color:var(--muted);font-weight:500;padding:5px 4px;border-bottom:1px solid var(--soft);font-size:9.5px}
+  .mock-table td{padding:6px 4px;border-bottom:1px solid var(--soft)}
+  .kpi-row{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:9px}
+  .kpi{background:#fff;border:1px solid var(--line);border-radius:9px;padding:8px 9px}
+  .kpi .k{font-size:9.5px;color:var(--muted)}
+  .kpi .v{font-size:17px;font-weight:750;margin-top:3px}
+  .kpi .s{font-size:9px;color:var(--muted);margin-top:2px}
+  .basket{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px;position:sticky;top:0}
+  .basket h4{margin:0 0 6px;font-size:11px;display:flex;align-items:center;gap:6px}
+  .basket .line{display:flex;justify-content:space-between;font-size:10px;padding:4px 0;border-bottom:1px dashed var(--soft)}
+  .basket .foot{margin-top:8px;display:grid;gap:5px}
+  .cols3{display:grid;grid-template-columns:108px minmax(0,1fr) 126px;gap:7px}
+  .f-group{font-size:9.5px;color:var(--muted);margin:7px 0 3px}
+  .f-item{font-size:9.5px;padding:4px 6px;border-radius:5px;color:var(--sub);display:flex;justify-content:space-between}
+  .f-item.on{background:var(--brand-soft);color:var(--brand)}
+  .q-row{background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 8px;margin-bottom:5px;font-size:10.5px;line-height:1.45}
+  .q-row .meta{display:flex;gap:5px;margin-top:4px;flex-wrap:wrap}
+  .q-row .meta span{font-size:8.5px;border-radius:4px;background:#f5f7fb;color:var(--muted);padding:1px 5px}
+  .step{display:flex;gap:5px;align-items:center;margin-bottom:10px}
+  .step i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:9px;background:#e9eef7;color:var(--muted)}
+  .step i.on{background:var(--brand);color:#fff}
+  .step b{font-size:10px;color:var(--sub);font-weight:500}
+  .step b.on{color:var(--ink);font-weight:700}
+  .drop{border:1.5px dashed #c7d3e6;border-radius:9px;background:#fbfcff;padding:18px 10px;text-align:center;font-size:10px;color:var(--sub)}
+  .drop b{display:block;color:var(--ink);font-size:11px;margin-bottom:3px}
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:9px;padding:8px}
+  .stat .n{font-size:18px;font-weight:750}.stat .l{font-size:9px;color:var(--muted)}
+  .action-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .action{background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:10px;min-height:54px}
+  .action b{display:block;font-size:11px;margin-bottom:2px}
+  .bar{height:6px;border-radius:99px;background:#eef2f8;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2563eb,#60a5fa)}
+  .toolbar-before{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:7px}
+  .toolbar-before .mock-btn{font-size:9px;padding:3px 6px}
+  .proof-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .proof-box{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:10px;min-height:180px}
+  .proof-box h5{margin:0 0 5px;font-size:9.5px;color:var(--muted);font-weight:500}
+  .proof-q{background:#f8fafc;border:1px solid var(--soft);border-radius:6px;padding:6px;margin-bottom:4px;font-size:9.5px}
+  .phone-wrap{display:flex;gap:14px;justify-content:center;padding:14px 8px;background:#eef2f8;min-height:560px}
+  .phone{width:270px;height:520px;border-radius:26px;background:#fff;border:7px solid #1f2937;box-shadow:0 16px 30px -18px rgba(16,24,40,.5);overflow:hidden;display:flex;flex-direction:column}
+  .phone .status{height:22px;background:#1f2937;color:#fff;font-size:8px;display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+  .phone .pcontent{flex:1;overflow:auto;background:#f7f9fd;padding:9px}
+  .phone .pnav{height:48px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-around;font-size:8px;color:var(--muted);background:#fff}
+  .phone .pnav b{display:block;font-size:12px;text-align:center;color:var(--sub)}
+  .phone .pnav .on{color:var(--brand)}
+  .phone .pnav .on b{color:var(--brand)}
+  .fab{position:absolute;right:18px;bottom:66px;width:42px;height:42px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:20px;box-shadow:0 10px 20px -8px rgba(37,99,235,.7)}
+  .phone{position:relative}
+  .notes{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:900px){.notes{grid-template-columns:1fr}.stage{grid-template-columns:1fr}}
+  .note{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;transition:.15s}
+  .note:hover{border-color:#bcd0fb;box-shadow:0 6px 16px -12px rgba(37,99,235,.4)}
+  .note .t{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650}
+  .note .n{width:19px;height:19px;border-radius:50%;background:#eef2f8;color:var(--sub);display:grid;place-items:center;font-size:10px;font-weight:700}
+  .note .sev{font-size:9px;border-radius:4px;padding:1px 5px;margin-left:auto}
+  .sev.P0{background:#fff1f0;color:#b42318}.sev.P1{background:#fffaf0;color:#b54708}.sev.P2{background:#f2f4f8;color:#667085}
+  .note .d{color:var(--sub);font-size:11px;margin-top:4px;line-height:1.5}
+  .note.on{border-color:var(--brand);background:#fbfdff}
+  .hot-outline{outline:2px solid #2563eb !important;outline-offset:2px;border-radius:6px;animation:pulse 1.2s ease}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.35)}70%{box-shadow:0 0 0 8px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+  .foot{color:var(--muted);font-size:11px;text-align:center;margin-top:18px}
+  .explain{display:flex;gap:8px;align-items:flex-start;background:#f8faff;border:1px solid #dbe7ff;color:#1e40af;border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px}
+</style>
+</head>
+<body data-mode="split">
+<div class="wrap">
+  <div class="head">
+    <div class="logo">提</div>
+    <div><h1>题库 PWA · 界面优化前后对比</h1><p>结构示意：点场景切换，点编号定位问题。真实页面在 127.0.0.1:5177。</p></div>
+    <div class="spacer"></div>
+    <div class="mode" id="mode">
+      <button data-mode="split" class="on">并排</button>
+      <button data-mode="before">只看现状</button>
+      <button data-mode="after">只看优化后</button>
+    </div>
+  </div>
+
+  <div class="scenarios" id="scenarios"></div>
+  <div class="banner"><b>先看结论：</b>不是功能不够，是入口太多、主次不分。优化目标：老师每天少找 3～5 次入口，录题/组卷路径缩短一半。</div>
+
+  <div class="stage" id="stage"></div>
+  <div class="notes" id="notes"></div>
+  <div class="foot">题库 PWA · UI/UX 优化对比 · 2026-11-19 · 结构示意</div>
+</div>
+
+<script>
+const SIDEBAR_BEFORE = `
+  <div class="brand"><i>提</i>题库 PWA</div>
+  <div class="nav-g">备课</div>
+  ${['录题','待校对','题库','题库盘点','组卷','试卷讲评','讲义','知识体系','AI 助理'].map((x,i)=>`<div class="nav-i ${i===2?'on':''}"><s></s>${x}${i===1?'<span class="cnt">12</span>':''}</div>`).join('')}
+  <div class="nav-g">上课</div>
+  ${['电子黑板','电子课本','分享'].map(x=>`<div class="nav-i"><s></s>${x}</div>`).join('')}
+  <div class="nav-g">班级</div>
+  ${['班级管理','作业','班级学情'].map(x=>`<div class="nav-i"><s></s>${x}</div>`).join('')}
+  <div class="nav-g">学习</div>
+  ${['我的学习','我的学情','做作业','刷题'].map(x=>`<div class="nav-i"><s></s>${x}</div>`).join('')}
+  <div class="nav-g">设置</div>
+  ${['设置','云同步','AI 用量','备份','存储','回收站','装桌面'].map(x=>`<div class="nav-i"><s></s>${x}</div>`).join('')}
+`;
+const SIDEBAR_AFTER = `
+  <div class="brand"><i>提</i>题库 PWA</div>
+  <div class="nav-g">工作</div>
+  <div class="nav-i on"><s></s>工作台</div>
+  <div class="nav-i"><s></s>录题</div>
+  <div class="nav-i"><s></s>题库<span class="cnt">12</span></div>
+  <div class="nav-i"><s></s>组卷</div>
+  <div class="nav-g">教学</div>
+  <div class="nav-i"><s></s>课堂</div>
+  <div class="nav-i"><s></s>班级</div>
+  <div class="nav-g">系统</div>
+  <div class="nav-i"><s></s>设置</div>
+  <div style="margin:10px 6px 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fbfdff">
+    <div class="tiny muted">本月 AI 花费</div>
+    <div style="font-size:14px;font-weight:750">¥3.29 <span class="tiny muted">/ ¥20</span></div>
+    <div class="bar" style="margin-top:5px"><i style="width:16%"></i></div>
+  </div>
+`;
+const TOP_BEFORE = `
+  <button class="mock-btn icon">☰</button><button class="mock-btn icon">⇤</button>
+  <span class="mock-chip">本机可用</span><span class="mock-chip">v2026.11.19-8</span>
+  <span class="sp"></span>
+  <button class="mock-btn">＋ 录题</button><button class="mock-btn">待校对 <b>12</b></button>
+  <button class="mock-btn">选题篮</button><button class="mock-btn icon">⇔</button><button class="mock-btn icon">Aa</button><button class="mock-btn icon">⛶</button><button class="mock-btn">张老师</button>
+`;
+const TOP_AFTER = `
+  <div class="mock-search">⌕ 搜题号 / 题干 / 知识点 <span style="margin-left:auto" class="tiny">Ctrl K</span></div>
+  <span class="sp"></span>
+  <button class="mock-btn primary">＋ 录题</button>
+  <button class="mock-btn">待校对 <b>12</b></button>
+  <button class="mock-btn">AI 花费</button>
+  <button class="mock-btn">张老师</button>
+  <button class="mock-btn icon">⋯</button>
+`;
+function shell(content, before) {
+  return `<div class="mock-app"><aside class="mock-side" data-hot="nav">${before?SIDEBAR_BEFORE:SIDEBAR_AFTER}</aside><div class="mock-main"><div class="mock-top" data-hot="top">${before?TOP_BEFORE:TOP_AFTER}</div><div class="mock-content">${content}</div></div></div>`;
+}
+function frame(kind, content, phone=false) {
+  return `<div class="frame ${kind}"><div class="frame-top"><div class="dots"><i></i><i></i><i></i></div><div class="addr">${kind==='before'?'现状':'优化后'} · tiku.local/#/</div><span class="tag ${kind}">${kind==='before'?'BEFORE':'AFTER'}</span></div><div class="frame-body">${phone?content:shell(content,kind==='before')}</div></div>`;
+}
+
+const homeBefore = `
+  <h1 class="mock-h1">题库</h1><p class="mock-sub">打开应用后直接落在这里；没有“今天要做什么”。</p>
+  <div class="mock-card"><div class="mock-row">${Array.from({length:12},(_,i)=>`<span class="mock-sel">${['全部学科','全部章节','全部知识点','全部题型','全部难度','全部年份','全部地区','全部来源','全部批次','全部考试','标签','含停用'][i]}</span>`).join('')}</div></div>
+  <div class="mock-card"><div class="mock-row"><span class="mock-h1" style="font-size:13px">题目</span><span class="mock-chip">2,184 道</span><span class="sp"></span><span class="mock-chip" data-hot="basket">选题篮 12</span><button class="mock-btn" data-hot="basket">查看选题篮</button></div>
+    ${[1,2,3,4,5].map(i=>`<div class="q-row" style="margin-top:5px"><b>${i}.</b> 已知集合 A={x|x²-3x+2<0}，B={x|x>1}，则 A∩B= <span class="muted">……</span><div class="meta"><span>数学</span><span>单选</span><span>中</span><span>2025·全国卷</span></div></div>`).join('')}
+  </div>`;
+const homeAfter = `
+  <h1 class="mock-h1">早上好，张老师</h1><p class="mock-sub">今天有 12 道待校对、3 份草稿；本周已组 2 套卷。</p>
+  <div class="stat-grid" style="margin-bottom:9px"><div class="stat"><div class="n">12</div><div class="l">待校对</div></div><div class="stat"><div class="n">3</div><div class="l">草稿</div></div><div class="stat"><div class="n">2</div><div class="l">本周组卷</div></div></div>
+  <div class="action-grid" style="margin-bottom:9px"><div class="action" data-hot="home"><b>＋ 导入一套卷</b><span class="muted">Word/PDF/拍照</span></div><div class="action"><b>继续校对</b><span class="muted">从第 12 题接着</span></div><div class="action"><b>从试题篮组卷</b><span class="muted">12 道 · 约 45 分</span></div></div>
+  <div class="mock-card"><div class="mock-row"><b style="font-size:11px">最近试卷</b><span class="sp"></span><span class="mock-btn">全部</span></div><table class="mock-table"><tr><th>试卷</th><th>状态</th><th>题数</th><th></th></tr><tr><td>高二数学十月月考（一）</td><td><span class="mock-chip on">已导出</span></td><td>22</td><td>打开</td></tr><tr><td>2025 春考英语 · 讲评</td><td><span class="mock-chip">讲评中</span></td><td>54</td><td>继续</td></tr></table></div>
+  <div class="mock-card" data-hot="ai"><div class="mock-row"><b style="font-size:11px">本月 AI 花费</b><span class="sp"></span><span class="tiny muted">预算 ¥20</span></div><div style="font-size:18px;font-weight:750;margin:3px 0">¥3.29 <span class="tiny muted">/ 16%</span></div><div class="bar"><i style="width:16%"></i></div><div class="tiny muted" style="margin-top:4px">整页识别 ¥0.39 · 补答案 ¥0.31 · 讲评 ¥1.28</div></div>`;
+
+const bankBefore = `
+  <h1 class="mock-h1">题库</h1><p class="mock-sub">筛选、选题篮、批量操作分散在页面不同位置。</p>
+  <div class="mock-card" data-hot="filters"><div class="mock-row">${['全部学科','全部章节','全部知识点','全部题型','全部难度','全部年份','全部地区','全部来源','全部批次','全部考试','标签','含停用'].map(x=>`<span class="mock-sel">${x}</span>`).join('')}</div></div>
+  <div class="mock-card"><div class="mock-row"><b style="font-size:11px">题目</b><span class="mock-chip">2,184</span><span class="sp"></span><span class="mock-chip">选题篮 12</span><button class="mock-btn">查看选题篮</button></div>
+    <div class="mock-row" data-hot="batch" style="margin-top:6px"><span class="mock-chip">已选 0 道</span><button class="mock-btn">加入选题篮</button><button class="mock-btn">停用</button><button class="mock-btn">共享</button><button class="mock-btn">设章节</button><button class="mock-btn danger">删除</button></div>
+    ${[1,2,3,4].map(i=>`<div class="q-row" style="margin-top:5px"><b>${i}.</b> 已知函数 f(x)=x²-3x+2，求单调区间。 <div class="meta"><span>数学</span><span>解答</span><span>中</span><span>2025·模拟</span></div></div>`).join('')}
+  </div>`;
+const bankAfter = `
+  <h1 class="mock-h1">题库</h1><p class="mock-sub">左筛选中列表右试题篮；条件记住，题目随时加入。</p>
+  <div class="cols3">
+    <div class="mock-card" data-hot="filters" style="margin:0"><div class="f-group">学科</div><div class="f-item on">数学</div><div class="f-group">章节</div><div class="f-item on">函数与导数</div><div class="f-item">集合</div><div class="f-group">题型</div><div class="f-item on">单选题</div><div class="f-item">解答题</div><div class="f-group">难度</div><div class="f-item on">中</div><div class="f-item">难</div><button class="mock-btn" style="width:100%;margin-top:7px">+ 保存为常用筛选</button></div>
+    <div>
+      <div class="mock-row" style="margin-bottom:6px"><div class="mock-search" style="flex:1">⌕ 搜题号 / 题干 / 知识点</div><button class="mock-btn">筛选 3</button></div>
+      <div class="mock-row" style="margin-bottom:6px"><span class="mock-chip on">数学 ×</span><span class="mock-chip on">函数 ×</span><span class="mock-chip on">单选 ×</span><span class="tiny muted">已选 3 个条件</span></div>
+      ${[1,2,3,4,5].map(i=>`<div class="q-row"><div class="mock-row"><b>${i}.</b><span class="sp"></span><button class="mock-btn primary">+ 试题篮</button></div>已知函数 f(x)=x²-3x+2，求单调区间。<div class="meta"><span>数学</span><span>单选</span><span>中</span><span>2025·模拟</span></div></div>`).join('')}
+    </div>
+    <div class="basket" data-hot="basket"><h4>试题篮 <span class="mock-chip on">12</span></h4><div class="line"><span>单选题</span><b>8</b></div><div class="line"><span>填空题</span><b>3</b></div><div class="line"><span>解答题</span><b>1</b></div><div class="line"><span>预估总分</span><b>45 分</b></div><div class="foot"><button class="mock-btn primary">去组卷 →</button><button class="mock-btn">预览试卷</button><button class="mock-btn">清空</button></div></div>
+  </div>`;
+
+const importBefore = `
+  <h1 class="mock-h1">题目录入</h1><p class="mock-sub">学科、文件、说明、其他导入方式全在同一屏。</p>
+  <div class="mock-card" data-hot="subject"><div class="mock-row"><b style="font-size:10px">学科</b><span class="mock-chip on">数学</span><span class="mock-chip">语文</span><span class="mock-chip">英语</span><span class="mock-chip">自动判定</span><span class="tiny muted">当前：数学</span></div></div>
+  <div class="mock-card"><div class="drop" data-hot="drop"><b>把整卷拖到这里</b>Word / PDF / 图片 · 也可以直接拖到页面任何位置<div class="mock-row" style="justify-content:center;margin-top:7px"><button class="mock-btn primary">选择文件</button><button class="mock-btn">手机拍照</button></div></div>
+    <details style="margin-top:8px;font-size:9.5px;color:var(--muted)"><summary>第一次用？看这几条</summary>Word 最好；PDF 先抽文字；扫描件转图片识别……</details></div>
+  <div class="mock-card"><b style="font-size:10px">其他导入方式</b><div class="mock-row" style="margin-top:5px"><span class="mock-chip">粘贴文本</span><span class="mock-chip">Excel 批量</span><span class="mock-chip">手动新建题目</span></div></div>`;
+const importAfter = `
+  <h1 class="mock-h1">录题</h1><p class="mock-sub">三步走完：选文件 → 确认范围 → 看结果。</p>
+  <div class="step"><i class="on">1</i><b class="on">选文件</b><span class="muted">→</span><i>2</i><b>确认学科</b><span class="muted">→</span><i>3</i><b>识别结果</b></div>
+  <div class="mock-card"><div class="drop" data-hot="drop"><b>拖入整卷，或拍照</b>Word / PDF / 图片 · 会自动识别学科与页数<div class="mock-row" style="justify-content:center;margin-top:7px"><button class="mock-btn primary">选择文件</button><button class="mock-btn">手机拍照</button><button class="mock-btn">粘贴文本</button></div></div>
+    <div class="mock-row" style="margin-top:8px"><span class="mock-chip">预计 20 页 · 约 ¥0.02</span><span class="mock-chip">自动判定：数学</span><span class="sp"></span><span class="mock-btn">高级选项 ▾</span></div></div>
+  <div class="mock-card" data-hot="recent"><b style="font-size:10px">最近导入</b><table class="mock-table"><tr><th>文件</th><th>状态</th><th>题数</th></tr><tr><td>高二数学十月月考.docx</td><td><span class="mock-chip on">待校对 22</span></td><td>22</td></tr><tr><td>春考英语.pdf</td><td><span class="mock-chip">已入库 54</span></td><td>54</td></tr></table></div>`;
+
+const proofBefore = `
+  <h1 class="mock-h1">校对</h1><p class="mock-sub">10 个按钮同权重；老师不知道下一步点哪个。</p>
+  <div class="toolbar-before" data-hot="toolbar">${['一键通过没问题','批量快速过','批量填答案','按题号重排','跨页合并','智能指数','去导入更多','清空待校对','清理已处理'].map(x=>`<button class="mock-btn">${x}</button>`).join('')}</div>
+  <div class="proof-grid"><div class="proof-box"><h5>原文 / 可编辑</h5><div class="proof-q">1. 已知集合 A={x|x²-3x+2<0}，B={x|x>1}，则 A∩B=</div><div class="proof-q">A. {1} B. {1,2} C. {2} D. ∅</div><div class="proof-q">答案：B</div></div><div class="proof-box"><h5>入库预览</h5><div class="proof-q">1. 已知集合……</div></div></div>`;
+const proofAfter = `
+  <div class="mock-row" style="margin-bottom:8px"><div><h1 class="mock-h1" style="font-size:15px">第 12 / 48 题</h1><p class="mock-sub" style="margin:0">可信度 68% · 已自动保存</p></div><span class="sp"></span><button class="mock-btn">跳过</button><button class="mock-btn">标记问题</button><button class="mock-btn primary" data-hot="primary">确认并下一题 →</button></div>
+  <div class="mock-row" style="margin-bottom:7px"><div class="bar" style="flex:1"><i style="width:25%"></i></div><span class="tiny muted">25%</span><span class="mock-btn">批量工具 ▾</span><span class="mock-btn">更多 ▾</span></div>
+  <div class="proof-grid"><div class="proof-box" data-hot="edit"><h5>原文</h5><div class="proof-q">1. 已知集合 A={x|x²-3x+2<0}，B={x|x>1}，则 A∩B=</div><div class="proof-q">A. {1} B. {1,2} C. {2} D. ∅</div><div class="proof-q">答案：B</div></div><div class="proof-box"><h5>入库预览</h5><div class="proof-q">1. 已知集合……</div><div class="tiny muted" style="margin-top:6px">Ctrl+Enter 确认 · J/K 上下题</div></div></div>`;
+
+const usageBefore = `
+  <h1 class="mock-h1">AI 用量与花费</h1><p class="mock-sub">总览不错，但缺“按试卷/按题”的成本下钻。</p>
+  <div class="kpi-row"><div class="kpi"><div class="k">本月花费</div><div class="v">¥3.29</div><div class="s">697 次调用</div></div><div class="kpi"><div class="k">预算剩余</div><div class="v">¥16.71</div><div class="s">/ ¥20</div></div><div class="kpi"><div class="k">每页试卷</div><div class="v">¥0.0007</div><div class="s">361 页</div></div></div>
+  <div class="mock-card"><div class="mock-row"><b style="font-size:11px">花费趋势</b><span class="sp"></span><span class="tiny muted">按天</span></div><div style="display:flex;align-items:flex-end;gap:3px;height:70px;margin-top:6px">${Array.from({length:18},(_,i)=>`<div style="flex:1;height:${20+Math.random()*70}%;background:${i%3?'#2563eb':'#d97706'};border-radius:2px"></div>`).join('')}</div></div>
+  <div class="mock-card"><table class="mock-table"><tr><th>功能</th><th>调用</th><th>金额</th></tr><tr><td>讲评建议</td><td>50</td><td>¥1.28</td></tr><tr><td>整页识别</td><td>361</td><td>¥0.26</td></tr></table></div>`;
+const usageAfter = `
+  <h1 class="mock-h1">AI 用量与花费</h1><p class="mock-sub">从“总账”下钻到“哪套卷、哪道题最贵”。</p>
+  <div class="kpi-row"><div class="kpi"><div class="k">本月花费</div><div class="v">¥3.29</div><div class="s">￥20 预算 · 16%</div></div><div class="kpi"><div class="k">月末预测</div><div class="v">¥5.19</div><div class="s">按当前速度</div></div><div class="kpi"><div class="k">缓存省下</div><div class="v">¥0.12</div><div class="s">命中 31%</div></div></div>
+  <div class="mock-card" data-hot="paper"><div class="mock-row"><b style="font-size:11px">按试卷成本</b><span class="sp"></span><span class="mock-btn">导出 CSV</span></div><table class="mock-table"><tr><th>试卷</th><th>页数</th><th>金额</th><th>每题成本</th></tr><tr><td>高二数学十月月考（一）</td><td>20</td><td>¥0.02</td><td>¥0.0009</td></tr><tr><td>2025 春考英语</td><td>12</td><td>¥0.01</td><td>¥0.0002</td></tr></table></div>
+  <div class="mock-card"><div class="mock-row"><b style="font-size:10.5px">最近调用</b><span class="sp"></span><span class="tiny muted">按时间</span></div><table class="mock-table"><tr><th>时间</th><th>功能</th><th>模型</th><th>金额</th></tr><tr><td>09:44</td><td>整页识别</td><td>glm-ocr</td><td>¥0.00098</td></tr><tr><td>09:43</td><td>补答案</td><td>deepseek-flash</td><td>¥0.0021</td></tr><tr><td>09:41</td><td>讲评建议</td><td>glm-4-flash</td><td>¥0</td></tr></table></div>
+  <div class="mock-card" data-hot="budget"><div class="mock-row"><b style="font-size:11px">预算与建议</b><span class="sp"></span><span class="mock-chip on">只提醒</span></div><div class="bar"><i style="width:16%"></i></div><div class="tiny muted" style="margin-top:4px">按当前速度月末约 ¥5.19，低于预算；讲评建议占 39%，可对比 Flash 档。</div></div>`;
+
+const mobileBefore = `<div class="phone-wrap"><div class="phone" data-hot="mobile"><div class="status"><span>9:41</span><span>提库</span><span>100%</span></div><div class="pcontent"><div class="mock-row"><button class="mock-btn icon">☰</button><b style="font-size:12px">题库</b><span class="sp"></span><button class="mock-btn">＋</button></div><div class="mock-card" style="margin-top:7px"><div class="mock-row">${['学科','章节','题型','难度','年份','地区'].map(x=>`<span class="mock-sel" style="min-width:52px">${x}</span>`).join('')}</div></div>${[1,2,3].map(i=>`<div class="q-row">${i}. 已知函数……<div class="meta"><span>数学</span><span>单选</span></div></div>`).join('')}</div><div class="pnav"><span><b>☰</b>菜单</span><span><b>▤</b>题库</span><span><b>＋</b>录题</span><span><b>⋯</b>更多</span></div></div></div>`;
+const mobileAfter = `<div class="phone-wrap"><div class="phone"><div class="status"><span>9:41</span><span>提库</span><span>100%</span></div><div class="pcontent"><div class="mock-row"><b style="font-size:12px">工作台</b><span class="sp"></span><span class="mock-chip">12 待校对</span></div><div class="stat-grid" style="margin:7px 0"><div class="stat"><div class="n">12</div><div class="l">待校对</div></div><div class="stat"><div class="n">3</div><div class="l">草稿</div></div></div><div class="action" style="margin-bottom:6px"><b>＋ 拍照录题</b><span class="muted">整页识别 / 自动切题</span></div>${[1,2].map(i=>`<div class="q-row">最近试卷 ${i}<div class="meta"><span>已导出</span><span>22 题</span></div></div>`).join('')}<div class="fab">📷</div></div><div class="pnav"><span class="on"><b>⌂</b>工作台</span><span><b>▤</b>题库</span><span><b>＋</b>录题</span><span><b>▦</b>组卷</span><span><b>◯</b>我的</span></div></div></div>`;
+
+const SCENARIOS = [
+  { id:'home', label:'首页 / 导航', title:'首页与导航', notes:[
+    {n:1,sev:'P0',t:'侧栏“备课”9 个入口',d:'录题、题库、校对、组卷、讲评、讲义、知识体系、盘点、助理挤在一组，老师每次都要找。',hot:'nav'},
+    {n:2,sev:'P0',t:'顶栏 10 个控件',d:'本机状态、版本、宽度、投影、全屏与主操作并列，主次不清。',hot:'top'},
+    {n:3,sev:'P1',t:'没有工作台',d:'打开就落在题库；待校对、草稿、最近试卷没有统一入口。',hot:'home'},
+    {n:4,sev:'P1',t:'AI 花费不可见',d:'要进设置才看到用量，日常没有成本感。',hot:'ai'},
+  ]},
+  { id:'bank', label:'题库 / 组卷', title:'题库与试题篮', notes:[
+    {n:1,sev:'P0',t:'12 个筛选下拉挤一行',d:'学科/章节/知识点/题型/难度/年份/地区/来源/批次/考试/标签/停用，扫一遍就累。',hot:'filters'},
+    {n:2,sev:'P0',t:'试题篮不在工作区',d:'篮子是独立面板，选题时看不到题型/题量/总分，容易来回切。',hot:'basket'},
+    {n:3,sev:'P1',t:'批量操作条常驻',d:'没勾选也占一行，7 个按钮抢注意力。',hot:'batch'},
+    {n:4,sev:'P1',t:'筛选记不住',d:'每次进来重新选；没有“保存为常用筛选”。',hot:'filters'},
+  ]},
+  { id:'import', label:'录题', title:'录题向导', notes:[
+    {n:1,sev:'P0',t:'学科在文件之前',d:'老师还没选文件，先要做一次学科选择；自动判定藏在最右边。',hot:'subject'},
+    {n:2,sev:'P1',t:'没有预计费用/页数',d:'扫描件要等识别完才知道花多少、多少页。',hot:'drop'},
+    {n:3,sev:'P1',t:'高级选项摊开',d:'PDF 当图片、去答案、增强等和主流程同屏。',hot:'recent'},
+  ]},
+  { id:'proof', label:'校对', title:'校对专注模式', notes:[
+    {n:1,sev:'P0',t:'10 个同权重按钮',d:'一键通过、批量、重排、跨页、指数、清空……老师不知道先点哪个。',hot:'toolbar'},
+    {n:2,sev:'P0',t:'没有进度与主操作',d:'看不到第几题、还剩多少；没有固定“确认并下一题”。',hot:'primary'},
+    {n:3,sev:'P1',t:'原文与编辑区不突出',d:'左右两栏信息密度接近，校对时眼睛要来回找。',hot:'edit'},
+  ]},
+  { id:'usage', label:'AI 用量', title:'AI 花费下钻', notes:[
+    {n:1,sev:'P1',t:'缺按试卷/按题成本',d:'只能看总账和功能账单，老师最关心的“这套卷多少钱”看不到。',hot:'paper'},
+    {n:2,sev:'P1',t:'预算预测不显眼',d:'月预算、剩余、月末预测分散，缺一个明确的“会不会超”。',hot:'budget'},
+    {n:3,sev:'P2',t:'模型降档建议弱',d:'高价模型占比有了，但没有“哪类任务可以换便宜档”的动作。',hot:'paper'},
+  ]},
+  { id:'mobile', label:'手机端', title:'手机端主路径', notes:[
+    {n:1,sev:'P0',t:'主入口藏在汉堡菜单',d:'手机上要先打开侧栏才能换页，录题/题库/组卷路径长。',hot:'mobile'},
+    {n:2,sev:'P1',t:'录题不是第一动作',d:'拍照录题是老师最高频动作，却没有 FAB/固定入口。',hot:'mobile'},
+    {n:3,sev:'P1',t:'筛选与表格照搬桌面',d:'手机上 6 个下拉横排，题目卡片信息过密。',hot:'mobile'},
+  ]},
+];
+const CONTENT = {
+  home:[homeBefore,homeAfter], bank:[bankBefore,bankAfter], import:[importBefore,importAfter],
+  proof:[proofBefore,proofAfter], usage:[usageBefore,usageAfter], mobile:[mobileBefore,mobileAfter]
+};
+let current=(location.hash||'#home').slice(1), mode='split', activeNote=null;
+if(!SCENARIOS.some(x=>x.id===current)) current='home';
+
+function paint(){
+  const s=SCENARIOS.find(x=>x.id===current);
+  document.getElementById('scenarios').innerHTML = SCENARIOS.map(x=>`<button data-s="${x.id}" class="${x.id===current?'on':''}">${x.label}</button>`).join('');
+  const [b,a]=CONTENT[current];
+  const isPhone = current==='mobile';
+  document.getElementById('stage').innerHTML = frame('before', b, isPhone)+frame('after', a, isPhone);
+  document.getElementById('notes').innerHTML = s.notes.map(n=>`<div class="note ${activeNote===n.n?'on':''}" data-note="${n.n}"><div class="t"><span class="n">${n.n}</span>${n.t}<span class="sev ${n.sev}">${n.sev}</span></div><div class="d">${n.d}</div></div>`).join('');
+  document.querySelectorAll('[data-s]').forEach(el=>el.addEventListener('click',()=>{current=el.dataset.s;activeNote=null;paint();}));
+  document.querySelectorAll('[data-note]').forEach(el=>el.addEventListener('click',()=>{
+    activeNote=activeNote===Number(el.dataset.note)?null:Number(el.dataset.note);
+    document.querySelectorAll('.hot-outline').forEach(x=>x.classList.remove('hot-outline'));
+    if(activeNote!==null){
+      const note=s.notes.find(n=>n.n===activeNote);
+      document.querySelectorAll(`[data-hot="${note.hot}"]`).forEach(x=>x.classList.add('hot-outline'));
+      document.querySelectorAll('[data-note]').forEach(x=>x.classList.toggle('on',Number(x.dataset.note)===activeNote));
+    } else document.querySelectorAll('[data-note]').forEach(x=>x.classList.remove('on'));
+  }));
+  applyMode();
+}
+function applyMode(){ document.body.dataset.mode=mode; document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode)); }
+document.getElementById('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.mode;applyMode();});
+paint();
+window.addEventListener('hashchange',()=>{const id=(location.hash||'#home').slice(1); if(SCENARIOS.some(x=>x.id===id)){current=id;activeNote=null;paint();}});
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+// 安全回归：退出后 token 失效、未登录写接口 401
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const port = 8803;
+const base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), 'tiku-sec-'));
+const root = join(import.meta.dirname, '..');
+const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
+  cwd: root, env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const assert = (c, m) => { if (!c) throw new Error(m); };
+async function waitUp() { for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) return; } catch {} await sleep(100); } throw new Error('server did not start'); }
+async function call(path, { method = 'GET', body, token } = {}) {
+  const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body == null ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+try {
+  await waitUp();
+  const suffix = Date.now().toString(36);
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: 'sec_' + suffix, password: 'pass123' } });
+  assert(t.status === 201 && t.data.token, '注册应成功');
+  const me1 = await call('/api/me', { token: t.data.token });
+  assert(me1.status === 200, '登录后 /api/me 应 200');
+  const out = await call('/api/logout', { method: 'POST', token: t.data.token, body: {} });
+  assert(out.status === 200, '退出应成功');
+  const me2 = await call('/api/me', { token: t.data.token });
+  assert(me2.status === 401, '退出后 token 必须失效');
+  const write = await call('/api/sync/push', { method: 'POST', body: { changes: [] } });
+  assert(write.status === 401, '未登录写接口必须 401');
+  console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status }, null, 2));
+} finally {
+  child.kill();
+  await new Promise((r) => setTimeout(r, 300));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

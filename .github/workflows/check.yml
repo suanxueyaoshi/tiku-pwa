@@ -1,0 +1,22 @@
+﻿name: check
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/lint.mjs
+      - run: node tools/check.mjs
+      - run: node tools/build-dist.mjs
+      - run: node tools/test-sw-version.mjs
+      - run: node --check server/src/app.js
+      - run: node --check server/src/store.js
+      - run: cd server && npm ci && npm run test:schema
+      - run: cd server && npm run test:smoke
+      - run: cd server && npm run test:security
+      - run: cd server && npm run test:pglite
+      - run: cd server && npm run test:ai
+      - run: cd server && npm run test:pg-export

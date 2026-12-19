@@ -1,0 +1,17 @@
+{
+  "metrics": {
+    "chars": 2787,
+    "questions": 31,
+    "unique": 31,
+    "answers": 2,
+    "formulas": 0,
+    "decoded": 0,
+    "eqFields": 0,
+    "failed": 0,
+    "images": 0,
+    "tables": 0
+  },
+  "includes": [],
+  "excludes": [],
+  "note": "留出集：PDF 文字层。Node 下 CMap 警告不影响结构断言；chars 只记不改判（见运行器容差）"
+}

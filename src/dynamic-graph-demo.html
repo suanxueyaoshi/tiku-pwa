@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>一题一动态图 · 讲题演示</title>
+<style>
+  :root{
+    --bg:#eef2f8;--card:#fff;--line:#e2e8f2;--soft:#f1f5fb;--ink:#101828;--sub:#667085;--muted:#98a2b3;
+    --brand:#2563eb;--brand-soft:#eef4ff;--ok:#0f9d58;--warn:#d97706;--bad:#dc2626;
+    --axis:#475569;--grid:#edf1f7;--curve:#2563eb;--curve2:#e0632c;--fill:#dbeafe;
+    --shadow:0 12px 30px -24px rgba(16,24,40,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+  button{font:inherit;cursor:pointer}
+  .app{height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:env(safe-area-inset-bottom)}
+  .top{flex:none;min-height:56px;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line);overflow:hidden}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:750;white-space:nowrap}
+  .brand i{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px;flex:none}
+  .brand small{display:block;font-size:10px;color:var(--muted);font-weight:400}
+  .crumb{color:var(--muted);font-size:11px;white-space:nowrap}
+  .sp{flex:1}
+  .sample-tabs{display:flex;gap:4px;overflow:auto;scrollbar-width:none;max-width:60%}
+  .sample-tabs::-webkit-scrollbar{display:none}
+  .sample-tabs button{border:1px solid var(--line);background:#fff;color:var(--sub);border-radius:999px;padding:5px 10px;font-size:11px;white-space:nowrap}
+  .sample-tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:650}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:11.5px;white-space:nowrap}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .main{flex:1;min-height:0;display:grid;grid-template-columns:290px minmax(0,1fr) 286px;gap:10px;padding:10px;overflow:hidden}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:13px;min-height:0;box-shadow:var(--shadow)}
+  .qpanel{padding:13px;display:flex;flex-direction:column;overflow:auto}
+  .tagrow{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+  .tag{font-size:10px;border-radius:5px;padding:2px 6px;background:#f2f5fa;color:var(--sub);white-space:nowrap}
+  .tag.b{background:var(--brand-soft);color:var(--brand)}
+  .qpanel h1{font-size:15px;line-height:1.65;margin:0 0 7px}
+  .qpanel p{font-size:12px;color:var(--sub);line-height:1.7;margin:0 0 9px}
+  .qpanel .answer{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 9px;font-size:11.5px;color:var(--sub);margin-top:auto}
+  .qpanel .answer b{color:var(--ink)}
+  .qpanel .confirm{margin-top:8px;width:100%}
+  .qbody{display:block}
+  .steps{margin-top:8px;border-top:1px dashed var(--line);padding-top:7px;display:grid;gap:3px}
+  .step{display:flex;gap:6px;align-items:flex-start;text-align:left;border:0;background:transparent;color:var(--sub);font-size:11px;line-height:1.45;padding:5px 6px;border-radius:6px}
+  .step:hover{background:var(--soft)}
+  .step.on{background:var(--brand-soft);color:var(--brand)}
+  .step i{width:16px;height:16px;border-radius:50%;background:var(--soft);color:var(--muted);display:grid;place-items:center;font-style:normal;font-size:9px;flex:none;margin-top:1px}
+  .step.on i{background:var(--brand);color:#fff}
+  .stepbar{flex:none;display:flex;align-items:center;gap:6px;padding:5px 0 1px}
+  .stepbar .sp{flex:1}
+  .stepbar .btn{padding:4px 8px;font-size:10.5px}
+  #stepLabel{font-size:10.5px;color:var(--muted);min-width:54px;text-align:center}
+  .plotwrap{display:flex;flex-direction:column;overflow:hidden;padding:10px}
+  .plot-head{display:flex;align-items:center;gap:6px;flex:none;margin-bottom:6px}
+  .plot-head b{font-size:12.5px}
+  .plot-head .sp{flex:1}
+  .plot-head .tag{font-size:9px}
+  .plotbox{flex:1;min-height:0;border:1px solid var(--soft);border-radius:10px;overflow:hidden;background:#fff}
+  .plotbox svg{display:block;width:100%;height:100%}
+  .plot-foot{flex:none;padding-top:6px;color:var(--muted);font-size:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .controls{padding:12px;overflow:auto;display:flex;flex-direction:column}
+  .eq{background:#f6f8fc;border:1px solid var(--line);border-radius:8px;padding:9px 8px;text-align:center;font:12px/1.4 Consolas,monospace;color:var(--ink);margin-bottom:9px;word-break:break-all}
+  .slider{margin-bottom:9px}
+  .slider label{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-bottom:3px}
+  .slider .val{color:var(--brand);font-family:Consolas,monospace;font-weight:700}
+  .slider input{width:100%;accent-color:var(--brand);height:18px}
+  .btns{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:9px}
+  .kpi{background:#f8fafc;border:1px solid var(--soft);border-radius:7px;padding:6px 7px;min-width:0}
+  .kpi b{display:block;font-size:13px;color:#0f766e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi span{font-size:9.5px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .q-toggle{display:none}
+  .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#101828;color:#fff;padding:8px 14px;border-radius:9px;font-size:12px;z-index:50;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;text-align:center}
+  .toast.on{opacity:1}
+  @media(max-width:1100px){
+    .main{grid-template-columns:250px minmax(0,1fr) 250px}
+  }
+  @media(max-width:900px){
+    .main{grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"q q" "plot controls"}
+    .qpanel{grid-area:q;flex-direction:row;align-items:center;gap:10px;padding:9px 11px;overflow:hidden}
+    .qpanel .tagrow{margin:0;flex:none}
+    .qpanel h1{font-size:13px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .qpanel p,.qpanel .answer,.qpanel .confirm,.qpanel .steps{display:none}
+    .plotwrap{grid-area:plot}
+    .controls{grid-area:controls}
+    .crumb{display:none}
+  }
+  @media(max-width:620px){
+    .top{min-height:50px;padding:6px 9px;gap:7px}
+    .brand small{display:none}
+    .brand span{font-size:13px}
+    .sample-tabs{max-width:none;order:5;width:100%;padding-bottom:2px}
+    .top{flex-wrap:wrap}
+    .main{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"q" "plot" "controls";gap:6px;padding:6px}
+    .qpanel{display:block;padding:8px 10px}
+    .qpanel h1{white-space:normal;font-size:12.5px;line-height:1.45}
+    .qbody{display:none}
+    .qpanel.open .qbody{display:block}
+    .q-toggle{display:inline-flex;margin-left:auto}
+    .plotwrap{padding:7px}
+    .plot-head{margin-bottom:4px}
+    .plot-foot{display:none}
+    .controls{max-height:34dvh;padding:9px 10px}
+    .controls .eq{margin-bottom:6px;padding:6px;font-size:11px}
+    .sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+    .slider{margin-bottom:2px}
+    .slider label{font-size:10px;margin-bottom:1px}
+    .slider input{height:16px}
+    .kpis{display:none}
+    .btns{margin-top:4px}
+  }
+  @media(orientation:landscape) and (max-height:520px){
+    .top{min-height:42px;padding:4px 10px}
+    .brand small,.crumb,.sample-tabs{display:none}
+    .main{grid-template-columns:minmax(0,1fr) 230px;grid-template-rows:1fr;grid-template-areas:"plot controls";gap:7px;padding:7px}
+    .qpanel{display:none}
+    .plotwrap{padding:7px}
+    .plot-foot{display:none}
+    .controls{padding:8px;overflow:auto}
+    .controls .eq{margin-bottom:5px;padding:6px;font-size:11px}
+    .sliders{display:grid;grid-template-columns:1fr 1fr;gap:3px 9px}
+    .slider{margin-bottom:2px}
+    .kpis{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><i>提</i><div><span>动态图象讲题</span><small>一题一图 · 老师确认后才用</small></div></div>
+    <div class="crumb">题库 / 看题 / 第 7 题</div>
+    <div class="sp"></div>
+    <div class="sample-tabs" id="sampleTabs">
+      <button data-s="quad" class="on">数学·二次函数</button>
+      <button data-s="line">数学·直线与圆</button>
+      <button data-s="trig">数学·三角函数</button>
+      <button data-s="proj">物理·抛体</button>
+      <button data-s="pend">物理·单摆</button>
+    </div>
+    <button class="btn" id="fullScreen">⛶ 全屏</button>
+  </header>
+
+  <main class="main">
+    <section class="panel qpanel" id="qpanel">
+      <div style="min-width:0;flex:1">
+        <div class="tagrow" id="qtags"></div>
+        <h1 id="qtitle"></h1>
+        <div class="qbody" id="qbody">
+          <p id="qdesc"></p>
+          <p style="font-size:11px;color:var(--muted)">AI 只负责抽条件、配模板；图是候选，老师确认后才进入讲题/讲义。</p>
+        </div>
+        <div class="steps" id="steps"></div>
+      </div>
+      <div class="answer" id="qanswer"></div>
+      <button class="btn primary confirm" id="confirm">✓ 确认用于讲题</button>
+      <button class="btn q-toggle" id="qToggle">题目 ▾</button>
+    </section>
+
+    <section class="panel plotwrap">
+      <div class="plot-head"><b id="plotTitle"></b><span class="sp"></span><span class="tag b">实时</span><span class="tag">SVG</span><span class="tag">可交互</span><span class="tag" id="aiBadge">AI 建议</span></div>
+      <div class="plotbox"><svg id="plot" viewBox="0 0 600 380" preserveAspectRatio="xMidYMid meet" aria-label="动态图象"></svg></div>
+      <div class="stepbar"><button class="btn" id="prevStep">‹ 上一步</button><span id="stepLabel">1 / 3</span><button class="btn" id="nextStep">下一步 ›</button><span class="sp"></span><span id="stepNote" style="font-size:10px;color:var(--muted)"></span></div>
+      <div class="plot-foot"><span id="plotHint">拖动右侧滑块，图象实时重绘</span><span class="sp"></span><span>导出 Word 时自动降级为当前帧静态图</span></div>
+    </section>
+
+    <aside class="panel controls">
+      <div class="eq" id="eq"></div>
+      <div class="sliders" id="sliders"></div>
+      <div class="btns" id="btns"></div>
+      <div class="kpis" id="kpis"></div>
+    </aside>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  const NS='http://www.w3.org/2000/svg';
+  const $=(s)=>document.querySelector(s);
+  const svg=$('#plot'), sliders=$('#sliders'), eq=$('#eq'), kpis=$('#kpis'), btns=$('#btns');
+  let current='quad', state={}, anim=null, animTime=0, toastTimer=null;
+
+  function el(tag,attrs,txt){const n=document.createElementNS(NS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(txt!=null)n.textContent=txt;return n;}
+  function f(n){const v=Number(n);return (Math.round(v*100)/100).toString();}
+  function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),2400);}
+
+  function grid(g, s){
+    const x0=300,y0=200,sx=(s&&s.sx)||40,sy=(s&&s.sy)||40;
+    for(let i=-12;i<=12;i++)g.appendChild(el('line',{x1:x0+i*sx,y1:18,x2:x0+i*sx,y2:362,stroke:'#edf1f7','stroke-width':1}));
+    for(let j=-8;j<=8;j++)g.appendChild(el('line',{x1:18,y1:y0+j*sy,x2:582,y2:y0+j*sy,stroke:'#edf1f7','stroke-width':1}));
+    g.appendChild(el('line',{x1:18,y1:y0,x2:584,y2:y0,stroke:'#475569','stroke-width':1.5}));
+    g.appendChild(el('line',{x1:x0,y1:16,x2:x0,y2:364,stroke:'#475569','stroke-width':1.5}));
+    g.appendChild(el('path',{d:`M584 ${y0} l-8 -4 l0 8 z`,fill:'#475569'}));
+    g.appendChild(el('path',{d:`M${x0} 16 l-4 8 l8 0 z`,fill:'#475569'}));
+    g.appendChild(el('text',{x:576,y:y0-8,'font-size':12,fill:'#475569'},'x'));
+    g.appendChild(el('text',{x:x0+8,y:24,'font-size':12,fill:'#475569'},'y'));
+    g.appendChild(el('text',{x:x0-6,y:y0+15,'font-size':10,fill:'#94a3b8'},'O'));
+    for(let i2=-7;i2<=7;i2++){if(i2===0)continue;g.appendChild(el('text',{x:x0+i2*sx-4,y:y0+14,'font-size':9,fill:'#94a3b8'},String(i2)));}
+    for(let j2=-4;j2<=4;j2++){if(j2===0)continue;g.appendChild(el('text',{x:x0-15,y:y0-j2*sy+3,'font-size':9,fill:'#94a3b8'},String(j2)));}
+    return {x0,y0,sx,sy};
+  }
+
+  const SAMPLES={
+    quad:{
+      title:'二次函数 y = ax² + bx + c',
+      meta:['数学','二次函数','2025·全国Ⅱ卷'],
+      stem:'已知二次函数 y=ax²+bx+c。拖动 a、b、c，观察开口方向、对称轴和顶点如何变化。',
+      desc:'把“a 变负开口翻转”从结论变成看得见的过程。',
+      answer:'答案：开口由 a 的符号决定；对称轴 x=-b/2a；顶点在该处取得。',
+      params:[{k:'a',label:'系数 a',min:-2,max:2,step:0.1,val:1},{k:'b',label:'系数 b',min:-3,max:3,step:0.1,val:0},{k:'c',label:'常数 c',min:-3,max:3,step:0.5,val:0}],
+      eq:s=>`y = ${f(s.a)}x² ${s.b<0?'-':'+'} ${f(Math.abs(s.b))}x ${s.c<0?'-':'+'} ${f(Math.abs(s.c))}`,
+      draw(g,s){const ax=grid(g),X=x=>ax.x0+x*ax.sx,Y=x=>ax.y0-(s.a*x*x+s.b*x+s.c)*ax.sy;
+        let pts=[];for(let x=-8;x<=8;x+=0.08)pts.push(X(x)+','+Y(x));
+        g.appendChild(el('polyline',{points:pts.join(' '),fill:'none',stroke:'#2563eb','stroke-width':2.5}));
+        if(Math.abs(s.a)>0.05){const vx=-s.b/(2*s.a);if(Math.abs(vx)<=8){g.appendChild(el('line',{x1:X(vx),y1:ax.y0,x2:X(vx),y2:Y(vx),stroke:'#e0632c','stroke-width':1,'stroke-dasharray':'4 3'}));g.appendChild(el('circle',{cx:X(vx),cy:Y(vx),r:4.5,fill:'#e0632c'}));g.appendChild(el('text',{x:X(vx)+8,y:Y(vx)-6,'font-size':11,fill:'#e0632c'},'顶点'));}}
+      },
+      kpi(s){const vx=-s.b/(2*(s.a||0.0001)),vy=s.a*vx*vx+s.b*vx+s.c,d=s.b*s.b-4*s.a*s.c;return [['开口',s.a>0?'向上':s.a<0?'向下':'—'],['对称轴',`x = ${f(vx)}`],['顶点 y',f(vy)],['Δ',f(d)]];}
+    },
+    line:{
+      title:'直线与圆的位置关系',
+      meta:['数学','解析几何','直线与圆'],
+      stem:'圆 O: x²+y²=r²，直线 l: y=x+k。拖动 r、k，观察相交 / 相切 / 相离。',
+      desc:'把圆心到直线的距离 d 与半径 r 的关系直接画出来。',
+      answer:'答案：d<r 相交，d=r 相切，d>r 相离；d=|k|/√2。',
+      params:[{k:'r',label:'半径 r',min:1,max:5,step:0.1,val:3},{k:'k',label:'截距 k',min:-4,max:4,step:0.1,val:1}],
+      eq:s=>`x²+y²=${f(s.r)}²   ·   y = x ${s.k<0?'-':'+'} ${f(Math.abs(s.k))}`,
+      draw(g,s){const ax=grid(g);g.appendChild(el('circle',{cx:ax.x0,cy:ax.y0,r:s.r*ax.sx,fill:'#dbeafe','fill-opacity':0.4,stroke:'#2563eb','stroke-width':2.2}));
+        let pts=[];for(let x=-9;x<=9;x+=0.2)pts.push((ax.x0+x*ax.sx)+','+(ax.y0-(x+s.k)*ax.sy));
+        g.appendChild(el('polyline',{points:pts.join(' '),fill:'none',stroke:'#e0632c','stroke-width':2.2}));g.appendChild(el('circle',{cx:ax.x0,cy:ax.y0,r:3,fill:'#475569'}));
+      },
+      kpi(s){const d=Math.abs(s.k)/Math.SQRT2,rel=d<s.r-0.05?'相交':Math.abs(d-s.r)<=0.05?'相切':'相离';return [['d',f(d)],['r',f(s.r)],['关系',rel],['交点',d<s.r-0.05?'2':Math.abs(d-s.r)<=0.05?'1':'0']];}
+    },
+    trig:{
+      title:'三角函数 y = A·sin(ωx + φ)',
+      meta:['数学','三角函数','图象变换'],
+      stem:'函数 y=A sin(ωx+φ)。拖动 A、ω、φ，分别看振幅、周期、相位平移。',
+      desc:'三个参数分开拖，学生能直接对应“谁管什么”。',
+      answer:'答案：振幅 |A|；周期 2π/|ω|；φ 决定左右平移。',
+      params:[{k:'A',label:'振幅 A',min:0.5,max:3,step:0.1,val:2},{k:'w',label:'角频率 ω',min:0.5,max:3,step:0.1,val:1},{k:'p',label:'初相 φ',min:-3.14,max:3.14,step:0.1,val:0}],
+      eq:s=>`y = ${f(s.A)} sin(${f(s.w)}x ${s.p<0?'-':'+'} ${f(Math.abs(s.p))})`,
+      draw(g,s){const ax=grid(g);let pts=[];for(let x=-9;x<=9;x+=0.05)pts.push((ax.x0+x*ax.sx)+','+(ax.y0-s.A*Math.sin(s.w*x+s.p)*ax.sy));g.appendChild(el('polyline',{points:pts.join(' '),fill:'none',stroke:'#2563eb','stroke-width':2.5}));
+        for(const y of [s.A,-s.A])g.appendChild(el('line',{x1:18,y1:ax.y0-y*ax.sy,x2:582,y2:ax.y0-y*ax.sy,stroke:'#e0632c','stroke-width':1,'stroke-dasharray':'4 3'}));},
+      kpi(s){return [['A',f(s.A)],['周期 T',f(2*Math.PI/s.w)],['频率',f(s.w/(2*Math.PI))],['φ',f(s.p)]];}
+    },
+    proj:{
+      title:'物理 · 斜抛运动轨迹',
+      meta:['物理','运动学','抛体运动'],
+      stem:'以初速度 v₀、抛射角 θ 斜向上抛出（g=9.8 m/s²）。拖动参数，观察射程、最高点、飞行时间。',
+      desc:'轨迹、速度分解、落点一起动，比静态图直观。',
+      answer:'答案：射程 R=v₀²sin2θ/g；最高点 H=v₀²sin²θ/2g；飞行时间 T=2v₀sinθ/g。',
+      params:[{k:'v',label:'初速度 v₀ (m/s)',min:5,max:30,step:0.5,val:20},{k:'th',label:'抛射角 θ (°)',min:10,max:80,step:1,val:45}],
+      eq:s=>`v₀=${f(s.v)} m/s   θ=${f(s.th)}°`,
+      anim:true,
+      draw(g,s){const ax=grid(g);const r=s.v*s.v*Math.sin(2*s.th*Math.PI/180)/9.8,H=s.v*s.v*Math.pow(Math.sin(s.th*Math.PI/180),2)/(2*9.8);const scale=Math.min(8/Math.max(r,.1),6/Math.max(H,.1));const T=2*s.v*Math.sin(s.th*Math.PI/180)/9.8;
+        let pts=[];for(let t=0;t<=T+0.001;t+=0.04){const x=s.v*Math.cos(s.th*Math.PI/180)*t,y=s.v*Math.sin(s.th*Math.PI/180)*t-0.5*9.8*t*t;pts.push((ax.x0+x*scale*ax.sx)+','+(ax.y0-y*scale*ax.sy));}
+        g.appendChild(el('polyline',{points:pts.join(' '),fill:'none',stroke:'#2563eb','stroke-width':2.5}));g.appendChild(el('circle',{cx:ax.x0+r*scale*ax.sx,cy:ax.y0,r:4,fill:'#e0632c'}));
+        const t=Math.min(s.__time||0,T);const x=s.v*Math.cos(s.th*Math.PI/180)*t,y=s.v*Math.sin(s.th*Math.PI/180)*t-0.5*9.8*t*t;g.appendChild(el('circle',{cx:ax.x0+x*scale*ax.sx,cy:ax.y0-y*scale*ax.sy,r:6,fill:'#e0632c',stroke:'#fff','stroke-width':2}));
+      },
+      kpi(s){const R=s.v*s.v*Math.sin(2*s.th*Math.PI/180)/9.8,H=s.v*s.v*Math.pow(Math.sin(s.th*Math.PI/180),2)/(2*9.8),T=2*s.v*Math.sin(s.th*Math.PI/180)/9.8;return [['射程',f(R)+' m'],['最高点',f(H)+' m'],['飞行时间',f(T)+' s'],['最佳角','45°']];}
+    },
+    pend:{
+      title:'物理 · 单摆周期与摆长',
+      meta:['物理','振动','单摆'],
+      stem:'单摆摆长 L，小角度摆动周期 T=2π√(L/g)。拖动摆长，看摆动快慢和周期变化。',
+      desc:'摆球真的会动；拖摆长时周期立刻变。',
+      answer:'答案：T=2π√(L/g)，与摆球质量、小角度下的振幅无关。',
+      params:[{k:'L',label:'摆长 L (m)',min:0.2,max:2,step:0.05,val:1},{k:'a',label:'摆角 (°)',min:5,max:30,step:1,val:15}],
+      eq:s=>`T = 2π√(L/g)   ·   L=${f(s.L)} m`,
+      anim:true,
+      draw(g,s){const ax=grid(g);const cx=ax.x0,cy=58,L=Math.min(s.L*70,235),T=2*Math.PI*Math.sqrt(s.L/9.8);const phase=(s.__time||0)*(2*Math.PI/T);const ang=s.a*Math.PI/180*Math.cos(phase);const bx=cx+L*Math.sin(ang),by=cy+L*Math.cos(ang);
+        g.appendChild(el('line',{x1:cx,y1:cy,x2:bx,y2:by,stroke:'#475569','stroke-width':2}));g.appendChild(el('circle',{cx:bx,cy:by,r:12,fill:'#2563eb'}));g.appendChild(el('circle',{cx,cy,r:4,fill:'#475569'}));
+        g.appendChild(el('line',{x1:cx,y1:cy,x2:cx,y2:cy+L,stroke:'#cbd5e1','stroke-width':1,'stroke-dasharray':'4 3'}));
+      },
+      kpi(s){const T=2*Math.PI*Math.sqrt(s.L/9.8);return [['周期 T',f(T)+' s'],['频率',f(1/T)+' Hz'],['摆长',f(s.L)+' m'],['1 秒',f(1/T)+' 次']];}
+    }
+  };
+
+  const STEPS={
+    quad:[
+      {name:'看开口',params:{a:1,b:0,c:0},note:'a>0，开口向上；a<0 会翻转'},
+      {name:'翻开口',params:{a:-1,b:0,c:0},note:'只把 a 从 1 拖到 -1，开口立刻向下'},
+      {name:'看顶点',params:{a:2,b:-2,c:-1},note:'a 越大越窄；顶点跟着对称轴移动'},
+    ],
+    line:[
+      {name:'相离',params:{r:3,k:5},note:'d>r：直线在圆外'},
+      {name:'相交',params:{r:3,k:2},note:'d<r：直线穿圆，两个交点'},
+      {name:'过圆心',params:{r:3,k:0},note:'直线过圆心，d=0'},
+    ],
+    trig:[
+      {name:'基准',params:{A:1,w:1,p:0},note:'先看 y=sin x 的基准波形'},
+      {name:'改振幅',params:{A:2,w:1,p:0},note:'A 只改上下高度，周期不变'},
+      {name:'改周期/相位',params:{A:2,w:2,p:0.8},note:'ω 压缩周期，φ 左右平移'},
+    ],
+    proj:[
+      {name:'45°',params:{v:20,th:45},note:'45° 在无阻力时射程最大'},
+      {name:'60°',params:{v:20,th:60},note:'更高更慢，射程变短'},
+      {name:'30°',params:{v:20,th:30},note:'更低更快，落点更近'},
+    ],
+    pend:[
+      {name:'L=1m',params:{L:1,a:15},note:'基准周期约 2.0s'},
+      {name:'L=0.5m',params:{L:0.5,a:15},note:'摆长减半，周期变短'},
+      {name:'L=2m',params:{L:2,a:15},note:'摆长加倍，周期变长'},
+    ],
+  };
+  let stepIndex=0;
+
+  function sample(){return SAMPLES[current];}
+  function paintSteps(){
+    const st=STEPS[current]||[];
+    $('#steps').innerHTML=st.map((x,i)=>`<button class="step" data-step="${i}"><i>${i+1}</i><span>${x.name}</span></button>`).join('');
+    $('#steps').querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>setStep(Number(b.dataset.step))));
+    updateStepUI();
+  }
+  function updateStepUI(){
+    const st=STEPS[current]||[];
+    $('#steps').querySelectorAll('[data-step]').forEach((b,i)=>b.classList.toggle('on',i===stepIndex));
+    $('#stepLabel').textContent=stepIndex>=0?`${stepIndex+1} / ${st.length}`:'手动';
+    $('#prevStep').disabled=stepIndex<=0;
+    $('#nextStep').disabled=stepIndex<0||stepIndex>=st.length-1;
+    $('#stepNote').textContent=stepIndex>=0?(st[stepIndex]?.note||''):'已手动调整参数';
+    $('#aiBadge').textContent=current==='proj'||current==='pend'?'AI 抽条件 · 模板':'AI 建议 · 模板';
+  }
+  function applyParams(params){
+    Object.assign(state,params);
+    document.querySelectorAll('#sliders input[data-k]').forEach(inp=>{
+      if(params[inp.dataset.k]!=null){inp.value=params[inp.dataset.k];const v=document.getElementById('v_'+inp.dataset.k);if(v)v.textContent=f(params[inp.dataset.k]);}
+    });
+    render();
+  }
+  function setStep(i){
+    const st=STEPS[current]||[];
+    if(!st.length)return;
+    stepIndex=Math.max(0,Math.min(st.length-1,i));
+    stopAnim();applyParams(st[stepIndex].params);updateStepUI();
+  }
+  function stopAnim(){if(anim){cancelAnimationFrame(anim);anim=null;animTime=0;state.__time=0;}}
+  function buildControls(){
+    sliders.innerHTML='';btns.innerHTML='';kpis.innerHTML='';
+    const s=sample();state={};s.params.forEach(p=>{state[p.k]=p.val});
+    s.params.forEach(p=>{
+      const row=document.createElement('div');row.className='slider';
+      const lab=document.createElement('label');lab.innerHTML=`<span>${p.label}</span><span class="val" id="v_${p.k}">${f(p.val)}</span>`;
+      const inp=document.createElement('input');inp.type='range';inp.min=p.min;inp.max=p.max;inp.step=p.step;inp.value=p.val;inp.dataset.k=p.k;
+      inp.addEventListener('input',()=>{stepIndex=-1;state[p.k]=parseFloat(inp.value);document.getElementById('v_'+p.k).textContent=f(state[p.k]);updateStepUI();render();});
+      row.append(lab,inp);sliders.appendChild(row);
+    });
+    if(s.anim){const play=document.createElement('button');play.className='btn primary';play.textContent='▶ 播放';play.onclick=()=>{if(anim){stopAnim();play.textContent='▶ 播放';return;}play.textContent='⏸ 暂停';const t0=performance.now();const loop=(now)=>{state.__time=(now-t0)/1000;render();anim=requestAnimationFrame(loop);};anim=requestAnimationFrame(loop);};btns.appendChild(play);}
+    const reset=document.createElement('button');reset.className='btn';reset.textContent='↺ 重置';reset.onclick=()=>{stopAnim();buildControls();setStep(0);};btns.appendChild(reset);
+    render();
+  }
+  function render(){
+    const s=sample();svg.innerHTML='';s.draw(svg,state);
+    eq.textContent=s.eq(state);
+    const ks=s.kpi(state);kpis.innerHTML=ks.map(x=>`<div class="kpi"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
+  }
+  function load(key){
+    stopAnim();current=key;
+    const s=sample();
+    $('#qtitle').textContent=s.stem;
+    $('#qdesc').textContent=s.desc;
+    $('#qanswer').innerHTML=`<b>${s.answer.replace(/^答案：/,'')}</b>`;
+    $('#qtags').innerHTML=s.meta.map((x,i)=>`<span class="tag ${i===0?'b':''}">${x}</span>`).join('');
+    $('#plotTitle').textContent=s.title;
+    $('#plotHint').textContent=s.anim?'拖滑块改参数，点播放看运动':'拖滑块改参数，图象实时重绘';
+    $('#qpanel').classList.remove('open');
+    paintSteps();
+    buildControls();
+    stepIndex=0;
+    setStep(0);
+  }
+
+  $('#sampleTabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#sampleTabs button').forEach(x=>x.classList.toggle('on',x===b));load(b.dataset.s);});
+  $('#prevStep').addEventListener('click',()=>setStep(stepIndex-1));
+  $('#nextStep').addEventListener('click',()=>setStep(stepIndex+1));
+  $('#confirm').addEventListener('click',()=>toast('已确认：这张图已加入本题讲题卡（演示）'));
+  $('#qToggle').addEventListener('click',()=>$('#qpanel').classList.toggle('open'));
+  $('#fullScreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>toast('当前浏览器不支持全屏'));});
+  load('quad');
+})();
+</script>
+</body>
+</html>

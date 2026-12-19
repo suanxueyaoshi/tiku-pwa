@@ -1,0 +1,83 @@
+# 提库 PWA · 干净副本 .gitignore 最终建议
+# 说明：本文件只是建议稿，未修改原项目任何文件。
+# 使用方式：在 D:/提库PWA-GitHub发布副本/ 初始化新仓库时，把下面内容作为 .gitignore。
+# 重要：本轮采用「干净副本、不继承历史」，所以下列规则的重点是防止新文件误入；
+#       原项目 master 的历史里已有真题 PDF/DOCX 和部分 Key 片段，
+#       .gitignore 不能删除已提交的历史对象，只能靠不复制历史来规避。
+
+# ---------- 环境变量（不误伤示例模板） ----------
+.env*
+!.env.example
+!deploy/tiku.env.example
+
+# ---------- 依赖与构建产物 ----------
+node_modules/
+server/node_modules/
+dist/
+dist-lite/
+dist.prev/
+_发布/
+*.zip
+*.whl
+*.exe
+*.dll
+*.msi
+*.7z
+*.rar
+*.ort
+
+# ---------- 服务端数据 / 数据库 / 密钥 ----------
+server/data/
+*.db
+*.sqlite
+*.sqlite3
+*.mdb
+*.accdb
+*.pglite
+.ai-kek
+.key-history.jsonl
+ai-setup.json
+ai-setup.json.bak-*
+tools/.ai-key.local
+
+# ---------- 真实试卷与 OCR 原文 / 缓存 ----------
+*.pdf
+*.docx
+tools/eval/batch/
+tools/eval/regression/
+tools/eval/truth/
+tools/fixtures/*layout.json
+tools/eval-set.json
+tools/samples/manifest.json
+docs/验收-真实试卷.json
+docs/PaddleOCR-VL接入说明.md
+_产出/
+
+# ---------- 未确认的测试脚本 / 报告 / 临时产物 ----------
+tools/eval/_*.mjs
+tools/_tmp_*/
+ocr-eval/
+PP公式测试/
+edge-profile-*/
+work/
+logs/
+*.log
+*.tmp
+_f*.png
+_img*.png
+_f_ups.json
+
+# ---------- 本机工具目录与系统杂项 ----------
+_tools/
+_备份/
+__pycache__/
+.venv*/
+.DS_Store
+Thumbs.db
+
+# ---------- 明确保留（不要误伤） ----------
+# src/**、server/src/**、tools/*.mjs（已确认的安全测试脚本）、
+# docs/** 中不含真题原文的方案/交接文档、deploy/tiku.env.example、
+# manifest.webmanifest、package.json、README.md、AGENTS.md 均不受上述规则影响。
+# 注意：tools/eval/_*.mjs 只挡住下划线开头的未确认专项脚本，
+# 已跟踪且审查通过的 tools/eval/*.mjs（无下划线）不受影响。

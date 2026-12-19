@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>tiku cloud flow test</title>
+<body data-test="running"><div id="out"></div>
+<script type="module">
+import * as screen from '/src/screens/cloud.js';
+const out = document.getElementById('out');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(sel, ms = 4000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const el = out.querySelector(sel); if (el) return el; await sleep(100); }
+  return null;
+}
+try {
+  await screen.render(out);
+  const server = await waitFor('[data-server]');
+  server.value = 'http://127.0.0.1:8787';
+  out.querySelector('[data-save-server]').click();
+  await sleep(200);
+  const suffix = Date.now().toString(36);
+  out.querySelector('[data-name]').value = 'E2E老师';
+  out.querySelector('[data-user]').value = 'ui_' + suffix;
+  out.querySelector('[data-pass]').value = 'pass123';
+  out.querySelector('[data-reg]').click();
+  await waitFor('[data-who]', 8000);
+  await sleep(400);
+  const who = out.querySelector('[data-who]');
+  if (!who || !who.textContent.includes('E2E老师')) throw new Error('注册后未显示老师');
+  const cname = await waitFor('[data-cname]');
+  cname.value = '按钮E2E班';
+  out.querySelector('[data-create]').click();
+  await sleep(500);
+  const classLine = out.querySelector('[data-class]')?.textContent || '';
+  // 当前界面展示为「班级码 AB12-CD34」，取码时去掉横杠还原成 8 位十六进制
+  const code = (classLine.replace(/-/g, '').match(/([0-9A-F]{8})/) || [])[1];
+  if (!/班级码/.test(classLine) || !code) throw new Error('未生成班级码: ' + classLine);
+  const roster = out.querySelector('[data-roster]');
+  roster.value = '学生甲,E2E1';
+  out.querySelector('[data-save-roster]').click();
+  await sleep(500);
+  if (!out.querySelector('[data-roster]').value.includes('学生甲,E2E1')) throw new Error('名单未保存');
+  if (!code) throw new Error('拿不到班级码');
+  out.querySelector('[data-logout]').click();
+  await sleep(400);
+  out.querySelector('[data-code]').value = code;
+  out.querySelector('[data-sname]').value = '学生甲';
+  out.querySelector('[data-sno]').value = 'E2E1';
+  out.querySelector('[data-join]').click();
+  await waitFor('[data-who]', 8000);
+  await sleep(400);
+  if (!out.querySelector('[data-who]')?.textContent.includes('学生甲')) throw new Error('学生加入后未显示');
+  document.body.dataset.test = 'flow-ok';
+} catch (e) {
+  document.body.dataset.test = 'flow-fail:' + e.message;
+  const pre = document.createElement('pre'); pre.id = 'err'; pre.textContent = e.stack; out.append(pre);
+}
+</script>
+</body></html>
