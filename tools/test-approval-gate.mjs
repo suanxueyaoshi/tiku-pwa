@@ -134,14 +134,27 @@ assert.ok(lowByFields.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
 assert.equal(lowByFields.needsConfirm, true);
 ok('字段完整度低 → 即使识别器分数高也必须人工确认');
 
-const sourceMismatch = evaluateApproval({
+const numericDrift = evaluateApproval({
   source: '粘贴导入', no: '9',
   stem: '已知一个数，求它的值。',
-  sourceText: '已知 12、24、36、48 四个数，求它们的平均数。',
+  sourceText: '第 9 题（14 分）：已知 12、24、36、48 四个数，求它们的平均数。',
 });
-assert.ok(sourceMismatch.warnings.some((w) => w.code === 'CONTENT_AUDIT'),
-  '原文中多个数字未进入题干时必须进入人工确认闸门');
-assert.equal(sourceMismatch.needsConfirm, true);
-ok('原文数字丢失 → 必须对照原卷确认后才能入库');
+assert.ok(!numericDrift.warnings.some((w) => w.code === 'CONTENT_AUDIT'),
+  '原文数字漂移可能混入题号/分值，不能单凭数字数量拦截入库');
+
+const formulaRisk = evaluateApproval({
+  source: '粘贴导入', no: '10', stem: '求\\left( x+1 的值。',
+});
+assert.ok(formulaRisk.warnings.some((w) => w.code === 'CONTENT_AUDIT'),
+  '明确的公式异常必须进入人工确认闸门');
+assert.equal(formulaRisk.needsConfirm, true);
+ok('明确公式异常 → 必须对照原卷确认后才能入库');
+
+const answerPending = evaluateApproval({
+  source: '粘贴导入', no: '11', type: 'fill', stem: '求函数的定义域。', answer: '',
+});
+assert.ok(!answerPending.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
+  '答案可能后续单独导入，缺答案不能伪装成识别置信度为零');
+ok('答案待补 → 不伪装成低识别置信度');
 
 console.log('全部通过');
