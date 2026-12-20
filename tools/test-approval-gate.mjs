@@ -108,4 +108,28 @@ assert.equal(forced.forced, true);
 assert.equal(forced.reason, '老师确认原题就没有题号');
 ok('强制入库必须填原因');
 
+
+
+// ---- 手动批量答案：重复题号绝不跨批次误写 ----
+const parsedAnswers = parseBatchAnswerText('1 A\n2 B\n');
+assert.equal(parsedAnswers.get('1'), 'A');
+const answerPlan = matchPendingBatchAnswers(parsedAnswers, [
+  { id: 'a1', no: '1', batchId: 'paper-a' },
+  { id: 'a2', no: '1', batchId: 'paper-b' },
+  { id: 'a3', no: '2', batchId: 'paper-a' },
+]);
+assert.deepEqual(answerPlan.matched.map((x) => x.draft.id), ['a3']);
+assert.deepEqual(answerPlan.ambiguous.map((x) => x.no), ['1']);
+assert.deepEqual(answerPlan.unmatched, []);
+ok('重复题号跨批次 → 标记歧义并跳过；唯一题号才写入');
+
+const lowByFields = evaluateApproval({
+  source: '粘贴导入', no: '1', type: 'choice', confidence: 99,
+  stem: '已知函数 f(x)=x+1，求 f(2) 的值。', options: [],
+});
+assert.ok(lowByFields.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
+  '识别器分数高不能掩盖选择题缺选项');
+assert.equal(lowByFields.needsConfirm, true);
+ok('字段完整度低 → 即使识别器分数高也必须人工确认');
+
 console.log('全部通过');
