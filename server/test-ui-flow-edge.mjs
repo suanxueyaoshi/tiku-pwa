@@ -180,6 +180,9 @@ try {
   await cdp.send('Runtime.enable');
   await cdp.send('Log.enable');
   await cdp.send('Page.enable');
+  // dev-server 的 CSP 是 script-src 'self'，而测试夹具用的是内联 module；
+  // 只在这个测试浏览器里放开 CSP，避免测试页脚本被浏览器拦截。
+  await cdp.send('Page.setBypassCSP', { enabled: true });
   // 测试夹具保存名单后没有把个人加入码填进 [data-scode]；由浏览器控制端
   // 从页面展示的名单加入码取值并填入，等价于真实用户按提示输入。
   const injectJoinCode = `(() => {
