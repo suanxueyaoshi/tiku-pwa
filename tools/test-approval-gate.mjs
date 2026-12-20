@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   evaluateApproval, sourceKindOf, sourceRefOf, riskScoreOf, forcedApproval,
 } from '../src/modules/proof/approval.js';
+import { parseBatchAnswerText, matchPendingBatchAnswers } from '../src/modules/proof/batch-answers.js';
 
 const ok = (name) => console.log(`  ✓ ${name}`);
 console.log('P0-1 入库闸门 / P1-1 原页证据');
@@ -69,10 +70,11 @@ const codes = suspicious.warnings.map((w) => w.code);
 for (const c of ['FORMULA_UNCLOSED', 'MATH_FAILED', 'CROSS_QUESTION']) {
   assert.ok(codes.includes(c), `应给出 ${c} 软提醒`);
 }
-assert.ok(!codes.includes('LOW_CONFIDENCE') && !codes.includes('NO_NUMBER'), '低置信/缺题号不该当入库闸门');
-assert.equal(suspicious.blockers.length, 0, '软提醒不该硬拦');
+assert.ok(codes.includes('LOW_CONFIDENCE'), '低置信度必须进入人工确认闸门');
+assert.ok(!codes.includes('NO_NUMBER'), '缺题号仍只影响风险排序');
+assert.equal(suspicious.blockers.length, 0, '低置信是软提醒，不应硬阻断');
 assert.equal(suspicious.needsConfirm, true);
-ok('公式/串题 → 软提醒；低置信/缺题号只进风险分');
+ok('低置信度 → 必须人工二次确认；缺题号仍只排序');
 
 const mediaPending = evaluateApproval({
   source: 'Word 导入', no: '8', formulaPending: true, imagePending: true,
