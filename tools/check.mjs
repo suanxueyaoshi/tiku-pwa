@@ -3,7 +3,7 @@
 // 默认层级是 all；cloud 只跑确定性测试，local 项逐项 SKIP 且不计 PASS。
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { resolve, isAbsolute, relative, sep } from 'node:path';
+import { resolve, isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCheckLatex, formatSummary } from './check-latex.mjs';
 
@@ -38,25 +38,36 @@ for (let i = 0; i < argv.length; i += 1) {
   else if (a === '--list-layers') listOnly = true;
   else fail('BAD_ARG', `未知参数 ${a}`);
 }
-if (failures.length) {
-  console.log(`MODE=${layer} VALIDATION=FAIL`);
+const describe = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+const exitValidation = (extra = '') => {
+  console.log(`\nMODE=${layer} VALIDATION=FAIL${extra}`);
   process.exit(1);
-}
+};
+
+if (failures.length) exitValidation();
 
 let manifest;
 try {
   manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 } catch (e) {
   fail('MANIFEST_READ', e.message);
-}
-if (manifest && (!manifest || manifest.version !== 1 || !Array.isArray(manifest.items))) {
-  fail('SCHEMA_ROOT', 'test-layers.json 必须包含 version=1 与 items 数组');
+  exitValidation();
 }
 
+if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) {
+  fail('SCHEMA_ROOT', `清单根必须是对象（实际：${describe(manifest)}）`);
+  exitValidation();
+}
+if (manifest.version !== 1 || !Array.isArray(manifest.items)) {
+  fail('SCHEMA_ROOT', 'test-layers.json 必须包含 version=1 与 items 数组');
+  exitValidation();
+}
+
+const items = manifest.items;
 const seen = new Set();
-for (const it of manifest && manifest.items ? manifest.items : []) {
-  if (!it || typeof it !== 'object') {
-    fail('SCHEMA_ITEM', '清单项必须是对象');
+for (const it of items) {
+  if (!it || typeof it !== 'object' || Array.isArray(it)) {
+    fail('SCHEMA_ITEM', `清单项必须是对象（实际：${describe(it)}）`);
     continue;
   }
   if (typeof it.id !== 'string' || !it.id) fail('SCHEMA_ID', `无效 id: ${JSON.stringify(it.id)}`);
@@ -87,25 +98,24 @@ for (const it of manifest && manifest.items ? manifest.items : []) {
   }
 }
 
+if (failures.length) exitValidation();
+
 const discoveredTests = readdirSync(resolve(ROOT, 'tools')).filter((f) => /^test-.*\.mjs$/.test(f)).sort();
 const discoveredIds = [...NAMED_STEPS.map((s) => s.id), ...discoveredTests];
 const unregistered = discoveredIds.filter((x) => !seen.has(x));
-const declaredMissing = manifest && manifest.items ? manifest.items.filter((x) => x && typeof x.id === 'string').map((x) => x.id).filter((x) => !discoveredIds.includes(x)) : [];
+const declaredMissing = items.filter((x) => x && typeof x.id === 'string').map((x) => x.id).filter((x) => !discoveredIds.includes(x));
 const duplicateDiscovered = discoveredIds.filter((x, i) => discoveredIds.indexOf(x) !== i);
 if (unregistered.length) fail('UNREGISTERED', `发现集合中存在未登记项（必须为 FAIL，不自动归 cloud）: ${unregistered.join(', ')}`);
 if (declaredMissing.length) fail('DECLARED_MISSING', `清单声明但不存在: ${declaredMissing.join(', ')}`);
 if (duplicateDiscovered.length) fail('DUPLICATE_DISCOVERED', `发现集合重复: ${duplicateDiscovered.join(', ')}`);
 
-const cloudCount = manifest && manifest.items ? manifest.items.filter((x) => x.layer === 'cloud').length : 0;
-const localCount = manifest && manifest.items ? manifest.items.filter((x) => x.layer === 'local').length : 0;
-if (failures.length) {
-  console.log(`\nMODE=${layer} VALIDATION=FAIL TOTAL=${discoveredIds.length} CLOUD=${cloudCount} LOCAL=${localCount}`);
-  process.exit(1);
-}
+const cloudCount = items.filter((x) => x.layer === 'cloud').length;
+const localCount = items.filter((x) => x.layer === 'local').length;
+if (failures.length) exitValidation(` TOTAL=${discoveredIds.length} CLOUD=${cloudCount} LOCAL=${localCount}`);
 
-const byId = new Map(manifest.items.map((x) => [x.id, x]));
+const byId = new Map(items.map((x) => [x.id, x]));
 if (listOnly) {
-  for (const it of manifest.items) {
+  for (const it of items) {
     const assets = it.required_assets ? ` | assets=${it.required_assets.join(' | ')}` : '';
     console.log(`LAYER ${it.id} | layer=${it.layer} | reason=${it.reason}${assets}`);
   }
@@ -114,8 +124,16 @@ if (listOnly) {
 }
 
 const tally = { PASS: 0, FAIL: 0, SKIP: 0 };
+const failedNames = [];
 const run = (id, name, cmd, args = []) => {
   const it = byId.get(id);
+  if (!it) {
+    tally.FAIL += 1;
+    failedNames.push(name);
+    console.log(`\n=== ${name} ===`);
+    console.log(`✗ UNREGISTERED_AT_RUN ${name}: 清单里没有这一项`);
+    return false;
+  }
   if (layer === 'cloud' && it.layer === 'local') {
     tally.SKIP += 1;
     console.log(`\n=== SKIP ${name} ===`);
@@ -126,17 +144,20 @@ const run = (id, name, cmd, args = []) => {
     const missing = it.required_assets.filter((a) => !existsSync(resolve(ROOT, a)));
     if (missing.length) {
       tally.FAIL += 1;
+      failedNames.push(name);
       console.log(`\n=== ${name} ===`);
       console.log(`✗ ASSET_MISSING ${name}: ${missing.join(' | ')}`);
       return;
     }
   }
   console.log(`\n=== ${name} ===`);
-  const t0 = Date.now();
   const r = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', shell: false });
   const ok = r.status === 0;
   tally[ok ? 'PASS' : 'FAIL'] += 1;
-  if (!ok) console.log(`✗ ${name} 失败（退出码 ${r.status ?? 'null'}）`);
+  if (!ok) {
+    failedNames.push(name);
+    console.log(`✗ ${name} 失败（退出码 ${r.status ?? 'null'}）`);
+  }
   return ok;
 };
 
@@ -155,10 +176,13 @@ for (const w of latex.warnings) console.log(`   ! ${w.file}:${w.line}  ${w.reaso
 
 const total = discoveredIds.length;
 const countOk = tally.PASS + tally.FAIL + tally.SKIP === total;
+const listOk = failedNames.length === tally.FAIL;
 if (!countOk) fail('COUNT_MISMATCH', `PASS+FAIL+SKIP=${tally.PASS + tally.FAIL + tally.SKIP} 与 TOTAL=${total} 不符`);
+if (!listOk) fail('FAIL_LIST_MISMATCH', `失败清单 ${failedNames.length} 项与 FAIL=${tally.FAIL} 不符`);
 console.log('\n──────── 汇总 ────────');
 console.log(`MODE=${layer} TOTAL=${total} CLOUD=${cloudCount} LOCAL=${localCount} PASS=${tally.PASS} FAIL=${tally.FAIL} SKIP=${tally.SKIP}`);
+for (const n of failedNames) console.log(`✗ ${n}`);
 console.log(`${latex.errors.length ? '✗' : '✓'} 公式全量渲染校验：${formatSummary(latex)}`);
 console.log(`\n共 ${total} 项：通过 ${tally.PASS}，失败 ${tally.FAIL}，跳过 ${tally.SKIP}`);
-console.log(`CI_RESULT=${tally.FAIL === 0 && latex.errors.length === 0 && countOk ? 'PASS' : 'FAIL'}`);
-process.exit(tally.FAIL || latex.errors.length || !countOk ? 1 : 0);
+console.log(`CI_RESULT=${tally.FAIL === 0 && latex.errors.length === 0 && countOk && listOk ? 'PASS' : 'FAIL'}`);
+process.exit(tally.FAIL || latex.errors.length || !countOk || !listOk ? 1 : 0);

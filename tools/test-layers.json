@@ -422,6 +422,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-check-layers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
+    },
+    {
       "id": "test-check-latex.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1410,7 +1416,8 @@
       "reason": "真实 layout JSON 与真实 OCR",
       "required_assets": [
         "tools/fixtures/2023山东春考数学-第1页-layout.json",
-        "tools/eval/regression/2022/ocr/2022-p009.json"
+        "tools/eval/regression/2022/ocr/2022-p009.json",
+        "tools/eval/regression/2021/ocr/2021-p002.json"
       ]
     },
     {
