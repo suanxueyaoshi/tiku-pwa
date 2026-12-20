@@ -1,0 +1,1769 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "S01",
+      "kind": "step",
+      "layer": "cloud",
+      "reason": "纯静态语法检查"
+    },
+    {
+      "id": "S02",
+      "kind": "step",
+      "layer": "cloud",
+      "reason": "纯结构检查"
+    },
+    {
+      "id": "S03",
+      "kind": "step",
+      "layer": "cloud",
+      "reason": "依赖 build-dist 产物，workflow 已先构建"
+    },
+    {
+      "id": "S04",
+      "kind": "step",
+      "layer": "local",
+      "reason": "真实样本清单与真卷被 .gitignore 排除",
+      "required_assets": [
+        "tools/samples/manifest.json"
+      ]
+    },
+    {
+      "id": "S05",
+      "kind": "step",
+      "layer": "local",
+      "reason": "真值目录被 .gitignore 排除",
+      "required_assets": [
+        "tools/eval/truth/"
+      ]
+    },
+    {
+      "id": "test-a-series.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-abcd.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-acceptance-fixes.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-account-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-account-remove.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-account.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-admin-panel.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-identify.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-key-migration.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-limit-switch.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-ocr.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-probe-ocr-key.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-probe-secondary-key.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-purpose.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-relocate-batch1.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-relocate-batch2.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-relocate-batch3.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-rule-pipeline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ai-setup.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-analytics-concept.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-analytics.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-ai.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-fill-edit.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-head-year.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2022 回归卷",
+      "required_assets": [
+        "tools/eval/regression/2022/reference.docx"
+      ]
+    },
+    {
+      "id": "test-answer-model-consistency.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-retry.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-signals.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answer-validate.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-answers.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2022 OCR 原文",
+      "required_assets": [
+        "tools/eval/regression/2022/ocr/2022-p009.json"
+      ]
+    },
+    {
+      "id": "test-approval-gate.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-asset-pack.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assignment-class-guard.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assignment-due-note.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assignment.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assistant-advice.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assistant-chat.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assistant-interaction.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-assistant-subject-groups.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-audit-guard.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-auth.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-autotag-job.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-autotag.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-backup-sanitize.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-actions.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-cart-drag.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-filter.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-finder-v2.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-finder.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-rules.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 DOCX 入库元数据断言",
+      "required_assets": [
+        "tools/fixtures/示例试卷.docx"
+      ]
+    },
+    {
+      "id": "test-bank-search-snapshot.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank-table.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-bank.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-batch-resume.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-board-infinite.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-board-notes.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-board-paper.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-board-question.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-card.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "脚本内缺样本即静默 return，需显式 SKIP/FAIL",
+      "required_assets": [
+        "_产出/_mid24A.docx"
+      ]
+    },
+    {
+      "id": "test-cart-improvements.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-case-library.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-chapter.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-backend.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-layers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
+    },
+    {
+      "id": "test-check-latex.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-syntax.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-checklist.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "依赖本地生成物 _产出/验收勾选表.html（批次 B 再重构）",
+      "required_assets": [
+        "_产出/验收勾选表.html"
+      ]
+    },
+    {
+      "id": "test-chinese-prose-math.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-class-code-parity.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-class.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cloud-assignment-sync.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cloud-render.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cloud-runtime.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cloud-screen-nonadmin.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-col-resize.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-advanced.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-batch23.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-concept.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-drag.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-export-unify.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-import.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "依赖本地导出 docx，且后续断言级联",
+      "required_assets": [
+        "_产出/2025年山东省春季高考数学-题库导出.docx"
+      ]
+    },
+    {
+      "id": "test-compose-preview.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose-template.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-compose.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-concept.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-confidence-tiers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-corpus.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "实跑依赖 tools/samples/manifest.json 黄金集真卷；静态扫描漏判，cloud 实跑 ENOENT 证实",
+      "required_assets": [
+        "tools/samples/manifest.json"
+      ]
+    },
+    {
+      "id": "test-correction-memory-final.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-correction-memory-ui.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-crop-compare.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-crop-ocr.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-crop-pipeline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-crops-to-bank.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cross-check.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cross-page-table.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-cross-page.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-daily-ux.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-data.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-dev-mode.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-dev-proxy.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-diagram-module.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-diagram-selective.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-docml-figures.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-document.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-docx-audit.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-docx-formula.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-docx-images.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-docx-media.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-draft-dedupe.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2024 原始卷去重",
+      "required_assets": [
+        "tools/samples/data/2024-raw.docx"
+      ]
+    },
+    {
+      "id": "test-drill-review.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-drill-screen.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-drill.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-dual-track-source-crop.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-dynamic-demo.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-edition.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-editor-scoring.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-english-answers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-english-card-audit.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-eq-field.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-error-cn.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-error-page.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-eval-accuracy.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "四口径真值目录",
+      "required_assets": [
+        "tools/eval/truth/"
+      ]
+    },
+    {
+      "id": "test-eval-regression-2026.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "2026 真值与真卷",
+      "required_assets": [
+        "tools/eval/regression/2026/truth.json",
+        "tools/eval/regression/2026/reference.docx"
+      ]
+    },
+    {
+      "id": "test-exam-meta.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-excel-import-chain.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-export-render-mode.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-feedback-board.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-feedback-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-fetch-image.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-figure-caption-layout.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-first-pass-attribution.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-formula-ai.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-formula-ocr.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-formula-palette.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-formula-source.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-formula-targets.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-fullview.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-image-figures.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-image-list.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-image-size.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-img-mark-ownership.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2026 DOCX 图片归属",
+      "required_assets": [
+        "tools/eval/regression/2026/reference.docx"
+      ]
+    },
+    {
+      "id": "test-import-answer-key.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-chinese.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-diagnose.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-english.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-issue-flags.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-math-glue.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-math.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-rules-enhance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-smoke.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-subject-e2e.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-import-tools.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-inline-edit.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-installer.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-intake-plus.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-json-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-knowledge-class.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-knowledge-graph.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-knowledge-p3.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-knowledge-student.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-landing.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-latex-normalize.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-latex-omml.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-latex-plain.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-lecture-mode.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-lecture-settings-notes.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-lecture.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-lite-student.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-literal-table.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2021 DOCX 表格",
+      "required_assets": [
+        "tools/fixtures/字面HTML表格.docx"
+      ]
+    },
+    {
+      "id": "test-mastery-weighted.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-mathify.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-md-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-merge-duplicate-drafts.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2022 OCR 原文",
+      "required_assets": [
+        "tools/eval/regression/2022/ocr/"
+      ]
+    },
+    {
+      "id": "test-mid24.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "脚本内缺样本即 exit(0)，需显式 SKIP/FAIL",
+      "required_assets": [
+        "_产出/_mid24A.docx"
+      ]
+    },
+    {
+      "id": "test-migrate.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-module-facade.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-nav-groups.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-numbering.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ocr-insert.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ocr-model-route.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-omml-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-one-image-one-question.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p1-audio-profile.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p1-feedback.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p1-provenance-variants.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p1-scoring.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p1-seeds-wordlists.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p2-latex-validator.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p2-ocr-pipeline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-p2-recognition-report.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paddle-ocr.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pager-bounce.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pager.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-answer-pair.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-docx.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-integrity.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-layout.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-registry.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-review.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-paper-size.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-parser.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "合成段与真实 DOCX 段混在同一文件",
+      "required_assets": [
+        "tools/fixtures/春季高考数学.docx",
+        "tools/fixtures/潍坊单招数学.docx",
+        "tools/fixtures/经贸单招数学.docx"
+      ]
+    },
+    {
+      "id": "test-pdf-auto-mode.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-bytes.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-crop-tight.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-import.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "脚本内缺 PDF 样本即静默 return，需显式 SKIP/FAIL",
+      "required_assets": [
+        "_产出/_pdf_test.pdf",
+        "_产出/_pdf23.pdf"
+      ]
+    },
+    {
+      "id": "test-pdf-layout.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-math.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-retry-fix.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-strategy.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-symbol.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pdf-table.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-practice.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-preview-layout.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-proof-image-display.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-proof-nav.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-proof-unified-crop.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-proof-wysiwyg.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-proof.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-public-bank.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-pwa.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-quality-report.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-question-boxes.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 layout JSON 与真实 OCR",
+      "required_assets": [
+        "tools/fixtures/2023山东春考数学-第1页-layout.json",
+        "tools/eval/regression/2022/ocr/2022-p009.json",
+        "tools/eval/regression/2021/ocr/2021-p002.json"
+      ]
+    },
+    {
+      "id": "test-question-in-board.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-readback.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-real-lab.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-real-paper.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-recognition.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-recognize-tier.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-remote-version.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-render-chinese.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-render-english.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-render.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-run-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-seal-split.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-seal.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-search-index.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-security-baseline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-set-braces.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-source-fidelity.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-split-coverage.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-split-input-contract.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2025 春考 DOCX",
+      "required_assets": [
+        "tools/fixtures/2025春考数学.docx"
+      ]
+    },
+    {
+      "id": "test-standard-paper.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-storage.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-structure.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-student-assignment-link.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-student.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-studio-intent.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-studio-ops.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-studio-papers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-studio-ui.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-study-plan-shell.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-study-plan.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-subject-detect-accuracy.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-subject-rules.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-supsub.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "脚本内缺 DOCX 即 exit(0)，需显式 SKIP/FAIL",
+      "required_assets": [
+        "_产出/_test01.docx"
+      ]
+    },
+    {
+      "id": "test-sw-version.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-table-parse.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2025 春考 DOCX",
+      "required_assets": [
+        "tools/fixtures/2025春考数学.docx"
+      ]
+    },
+    {
+      "id": "test-textbook.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-thresholds.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-copy.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-global-dock.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-progress.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-resize.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-round2.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-round3.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-round4.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-round5.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-ui-sidebar-basket-cleanup.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-upload-review.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-usage.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-version-format.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-walkthrough.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-word-composes-review.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2025 春考 DOCX",
+      "required_assets": [
+        "tools/fixtures/2025春考数学.docx"
+      ]
+    },
+    {
+      "id": "test-word-review-button.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实 2025 春考 DOCX",
+      "required_assets": [
+        "tools/fixtures/2025春考数学.docx"
+      ]
+    },
+    {
+      "id": "test-word-review-figures.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-workbench.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-zero-cost-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    }
+  ]
+}

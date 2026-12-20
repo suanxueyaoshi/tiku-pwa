@@ -9,8 +9,9 @@ jobs:
         with:
           node-version: '22'
       - run: node tools/lint.mjs
-      - run: node tools/check.mjs
+      # 先真实构建，再跑含全库检查的 check.mjs：audit-all 要求 dist/ 存在。
       - run: node tools/build-dist.mjs
+      - run: node tools/check.mjs --layer=cloud
       - run: node tools/test-sw-version.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
@@ -20,3 +21,40 @@ jobs:
       - run: cd server && npm run test:pglite
       - run: cd server && npm run test:ai
       - run: cd server && npm run test:pg-export
+
+  ui-flow-windows:
+    # 所有 PR 事件都跑 Windows Edge UI；普通 push 不重复跑。
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Microsoft Edge
+        shell: pwsh
+        run: |
+          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          if (-not (Test-Path $edge)) { throw "Microsoft Edge not found at $edge" }
+          $item = Get-Item $edge
+          Write-Host "Edge path: $($item.FullName)"
+          Write-Host "Edge version: $($item.VersionInfo.ProductVersion)"
+          & $edge --version
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+      - name: Run Windows Edge UI flow
+        working-directory: server
+        run: npm run test:ui-flow
+      - name: Cleanup services and temp data
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($port in 5177, 8787) {
+            Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty OwningProcess -Unique |
+              ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+          }
+          Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

@@ -1,6 +1,7 @@
 // AI 代理接口冒烟：未配置 key 必须 503，未登录必须 401
 // （含 2026-11-09 新增的 /api/ai/ocr-page 整页识别代理）
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,8 @@ const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')],
     // 冒烟测的是「未配置 / 未登录」，显式清空外部可能存在的 key，
     // 并模拟生产环境（本机 localhost 会自动免登录，线上必须登录）
     AI_API_KEY: '', OCR_API_KEY: '', OCR_MODEL: '', OCR_BASE_URL: '', AI_LOCAL_OPEN: '',
+    // 生产模式启动要求 KEK：测试用一次性随机值，不落盘、不打印、不是真实密钥
+    AI_SETUP_KEK: randomBytes(32).toString('base64'),
     NODE_ENV: 'production', CORS_ORIGIN: 'http://127.0.0.1:5177' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

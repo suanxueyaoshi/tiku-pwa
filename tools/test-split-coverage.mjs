@@ -73,7 +73,9 @@ await test('其它科目（物理/历史/通用）也走同一收口，题目带
 await test('真·无主行自动回收到相邻题目，不再留给老师手工补', () => {
   const r = finalizeSplit({
     questions: [
-      { no: '1', stem: '题干一', options: [], lineStart: 1, lineEnd: 2 },
+      // lineEnd 是闭区间（coverage.js 的 coveredMask 会 +1），第 1 题只覆盖索引 1，
+      // 这样索引 2 的孤行才会被当作无主行回收。
+      { no: '1', stem: '题干一', options: [], lineStart: 1, lineEnd: 1 },
       { no: '2', stem: '题干二', options: [], lineStart: 4, lineEnd: 5 },
     ],
     lines: ['卷头说明', '1. 题干一', '这是一行被漏掉的原文内容', '2. 题干二', '结束'],

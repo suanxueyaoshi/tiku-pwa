@@ -44,12 +44,13 @@ try {
   const suffix = Date.now().toString(36);
   const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '老师', username: 't_' + suffix, password: 'pass123' } });
   const c = await call('/api/classes', { method: 'POST', token: teacher.token, body: { name: '测试班' } });
-  await call(`/api/classes/${c.class.id}/roster`, { method: 'POST', token: teacher.token, body: { students: [{ name: '学生A', studentNo: 'A1' }, { name: '学生B', studentNo: 'B1' }] } });
+  const roster = await call(`/api/classes/${c.class.id}/roster`, { method: 'POST', token: teacher.token, body: { students: [{ name: '学生A', studentNo: 'A1' }, { name: '学生B', studentNo: 'B1' }] } });
+  const codeOf = (n) => roster.roster.find((x) => x.name === n)?.joinCode;
   let wrong = 0;
-  try { await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生A' } }); } catch (e) { wrong = e.message.includes('404') || e.message.includes('not_in_roster') ? 1 : 0; }
-  assert(wrong === 1, '名单模式下缺学号必须 404');
-  const a = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生A', studentNo: 'A1' } });
-  const b = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生B', studentNo: 'B1' } });
+  try { await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生A' } }); } catch (e) { wrong = e.message.includes('join_code_required') ? 1 : 0; }
+  assert(wrong === 1, '名单模式下缺个人加入码必须 401 join_code_required');
+  const a = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生A', studentNo: 'A1', joinCode: codeOf('学生A') } });
+  const b = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生B', studentNo: 'B1', joinCode: codeOf('学生B') } });
   assert(a.user.id !== b.user.id, '两个学生必须是不同账号');
 
   const q = { id: 'q_' + suffix, stem: '原题', subject: 'math', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
@@ -60,9 +61,9 @@ try {
   assert(pa.changes.some((x) => x.entityId === q.id), '学生A应拉到题');
   assert(pb.changes.some((x) => x.entityId === q.id), '学生B应拉到题');
 
-  const leak = await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 999, classId: c.class.id, payload: { ...q, stem: '试图偷看' } }] } });
-  assert(leak.conflicts.length === 0, '非 owner 制造冲突不得返回 cloud 内容');
-  assert(leak.rejected.length === 1 && leak.rejected[0].reason === 'not_owner', '非 owner 必须 rejected');
+  let leakBlocked = 0;
+  try { await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 999, classId: c.class.id, payload: { ...q, stem: '试图偷看' } }] } }); } catch (e) { leakBlocked = e.message.includes('student_read_only') ? 1 : 0; }
+  assert(leakBlocked === 1, '学生 push 题目必须 403 student_read_only');
 
   const t2 = await call('/api/teacher/login', { method: 'POST', body: { username: 't_' + suffix, password: 'pass123' } });
   const conflict = await call('/api/sync/push', { method: 'POST', token: t2.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 0, classId: c.class.id, payload: { ...q, stem: '老师第二版' } }] } });
@@ -76,8 +77,9 @@ try {
   assert(resolve.pushCursor >= 1, 'push 必须返回 pushCursor');
   assert(resolve.accepted[0].rev === Number(resolve.accepted[0].rev), 'accepted 必须带 rev');
 
-  const rejectedPush = await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: resolve.accepted[0].rev, classId: c.class.id, payload: { ...q, stem: '学生越权改' } }] } });
-  assert(rejectedPush.rejected.length === 1 && rejectedPush.rejected[0].reason === 'not_owner', '学生越权改必须 rejected');
+  let rejectedBlocked = 0;
+  try { await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: resolve.accepted[0].rev, classId: c.class.id, payload: { ...q, stem: '学生越权改' } }] } }); } catch (e) { rejectedBlocked = e.message.includes('student_read_only') ? 1 : 0; }
+  assert(rejectedBlocked === 1, '学生越权改必须 403 student_read_only');
 
   const del = await call('/api/sync/push', { method: 'POST', token: teacher.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'delete', baseRev: resolve.accepted[0].rev, classId: c.class.id }] } });
   assert(del.accepted.length === 1, '删除应被接受');
