@@ -103,12 +103,17 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
   if (d.figureConflict) {
     warnings.push(warning('IMAGE_CONFLICT', '题图有多个候选归属，入库前请确认图片对应本题'));
   }
-  // 「低置信 / 缺题号 / 标疑」是排序信号，不是入库闸门：
-  // 正常导入（批量、材料题、没题号的整段文字）常常天然缺题号或低分，
-  // 若把它们也当"必须二次确认"，等于给每一道正常题都加一道确认框。
-  // 所以它们只进 riskScore（校对台据此把疑点题排前面），不进 warnings。
-  const conf = Number.isFinite(Number(d.confidence)) ? Number(d.confidence) : null;
-  const lowConf = conf != null && conf < lowConfidence;
+  // 低可信度必须进入人工确认闸门，不能只用于排序。
+  // 同时参考识别器置信度与题干/选项/答案字段完整度，取较低值，避免单一高分掩盖缺项。
+  const suppliedConfidence = Number.isFinite(Number(d.confidence)) ? Number(d.confidence) : null;
+  const measuredConfidence = fieldConfidence(d).overall;
+  const effectiveConfidence = suppliedConfidence == null
+    ? measuredConfidence
+    : Math.min(suppliedConfidence, measuredConfidence);
+  const lowConf = effectiveConfidence < lowConfidence;
+  if (lowConf) {
+    warnings.push(warning('LOW_CONFIDENCE', `综合可信度 ${Math.round(effectiveConfidence)}，低于 ${lowConfidence}；请对照原卷检查题干、选项和答案后再入库`));
+  }
   const noNumber = !str(d.no);
 
   // ---- 风险分：校对台「异常优先」用同一套分，保证闸门和排序口径一致 ----
