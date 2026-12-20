@@ -21,3 +21,73 @@ jobs:
       - run: cd server && npm run test:pglite
       - run: cd server && npm run test:ai
       - run: cd server && npm run test:pg-export
+
+  ui-flow-windows:
+    # 临时只为 PR #19 的联合验证分支跑；合并前应移除或改为通用条件。
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ci/final-gate-integration' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Microsoft Edge
+        shell: pwsh
+        run: |
+          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          if (-not (Test-Path $edge)) { throw "Microsoft Edge not found at $edge" }
+          $item = Get-Item $edge
+          Write-Host "Edge path: $($item.FullName)"
+          Write-Host "Edge version: $($item.VersionInfo.ProductVersion)"
+          & $edge --version
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+      - name: Start static server on 5177
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'dev-server.out.log'
+          $err = Join-Path $env:RUNNER_TEMP 'dev-server.err.log'
+          $node = (Get-Command node).Source
+          $server = Start-Process -FilePath $node -ArgumentList 'tools/dev-server.mjs' -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $server.Id | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'dev-server.pid') -Encoding ascii
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5177/server/cloud-flow-test.html' -TimeoutSec 2
+              if ($r.StatusCode -eq 200) { $ready = $true; break }
+            } catch {}
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $ready) {
+            Write-Host '--- dev-server stdout ---'
+            Get-Content $out -ErrorAction SilentlyContinue
+            Write-Host '--- dev-server stderr ---'
+            Get-Content $err -ErrorAction SilentlyContinue
+            throw 'Static server on 5177 did not become ready'
+          }
+          Write-Host 'Static server on 5177 is ready'
+      - name: Run Windows Edge UI flow
+        working-directory: server
+        env:
+          DATA_DIR: ${{ runner.temp }}/tiku-ui-data
+        run: npm run test:ui-flow
+      - name: Cleanup services and temp data
+        if: always()
+        shell: pwsh
+        run: |
+          $pidFile = Join-Path $env:RUNNER_TEMP 'dev-server.pid'
+          if (Test-Path $pidFile) {
+            $serverPid = [int](Get-Content $pidFile)
+            Stop-Process -Id $serverPid -Force -ErrorAction SilentlyContinue
+            Write-Host "Stopped static server PID $serverPid"
+          }
+          foreach ($port in 5177, 8787) {
+            Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty OwningProcess -Unique |
+              ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+          }
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'tiku-ui-data') -ErrorAction SilentlyContinue
+          Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
