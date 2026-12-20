@@ -70,8 +70,6 @@ jobs:
           Write-Host 'Static server on 5177 is ready'
       - name: Run Windows Edge UI flow
         working-directory: server
-        env:
-          DATA_DIR: ${{ runner.temp }}/tiku-ui-data
         run: npm run test:ui-flow
       - name: Cleanup services and temp data
         if: always()
@@ -88,6 +86,5 @@ jobs:
               Select-Object -ExpandProperty OwningProcess -Unique |
               ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
-          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'tiku-ui-data') -ErrorAction SilentlyContinue
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
