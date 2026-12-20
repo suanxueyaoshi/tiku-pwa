@@ -23,8 +23,8 @@ jobs:
       - run: cd server && npm run test:pg-export
 
   ui-flow-windows:
-    # 临时只为 PR #19 的联合验证分支跑；合并前应移除或改为通用条件。
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'ci/final-gate-integration' }}
+    # 所有 PR 事件都跑 Windows Edge UI；普通 push 不重复跑。
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
