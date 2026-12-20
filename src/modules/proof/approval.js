@@ -13,6 +13,7 @@
 //   有原件但缺预切图 → 软提醒「入库后仍可从原文件回指」，不误伤。
 // ---------------------------------------------------------------------------
 import { integrityIssues } from './integrity.js';
+import { auditDraft } from './audit.js';
 import { fieldConfidence } from './confidence.js';
 import { THRESHOLDS as T } from '../parser/thresholds.js';
 
@@ -102,6 +103,17 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
   }
   if (d.figureConflict) {
     warnings.push(warning('IMAGE_CONFLICT', '题图有多个候选归属，入库前请确认图片对应本题'));
+  }
+  // 把原文对照中已发现的公式、图片、解析错位和数字丢失问题带进入库闸门。
+  // 其他偏格式类提示仍留在校对页，避免把所有轻微格式问题都升级成确认弹窗。
+  const auditedMessages = new Set(warnings.map((w) => w.msg));
+  for (const issue of auditDraft(d)) {
+    const contentRisk = ['formula', 'image', 'solution'].includes(issue.cat)
+      || /原文里的数字有/.test(issue.msg);
+    if (contentRisk && !auditedMessages.has(issue.msg)) {
+      warnings.push(warning('CONTENT_AUDIT', issue.msg));
+      auditedMessages.add(issue.msg);
+    }
   }
   // 低可信度必须进入人工确认闸门，不能只用于排序。
   // 同时参考识别器置信度与题干/选项/答案字段完整度，取较低值，避免单一高分掩盖缺项。
