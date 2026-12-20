@@ -104,21 +104,24 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
   if (d.figureConflict) {
     warnings.push(warning('IMAGE_CONFLICT', '题图有多个候选归属，入库前请确认图片对应本题'));
   }
-  // 把原文对照中已发现的公式、图片、解析错位和数字丢失问题带进入库闸门。
-  // 其他偏格式类提示仍留在校对页，避免把所有轻微格式问题都升级成确认弹窗。
+  // 将明确的公式、图片、解析错位升级为入库确认；
+  // 「原文数字漂移」目前会把题号/分值也算作缺失数字，只保留在校对提示，不单独拦入库。
   const auditedMessages = new Set(warnings.map((w) => w.msg));
   for (const issue of auditDraft(d)) {
-    const contentRisk = ['formula', 'image', 'solution'].includes(issue.cat)
-      || /原文里的数字有/.test(issue.msg);
+    const contentRisk = ['formula', 'image', 'solution'].includes(issue.cat);
     if (contentRisk && !auditedMessages.has(issue.msg)) {
       warnings.push(warning('CONTENT_AUDIT', issue.msg));
       auditedMessages.add(issue.msg);
     }
   }
   // 低可信度必须进入人工确认闸门，不能只用于排序。
-  // 同时参考识别器置信度与题干/选项/答案字段完整度，取较低值，避免单一高分掩盖缺项。
-  const suppliedConfidence = Number.isFinite(Number(d.confidence)) ? Number(d.confidence) : null;
-  const measuredConfidence = fieldConfidence(d).overall;
+  // 机器置信度缺失时，不把「答案尚未导入」当作识别失败；仅按题干和选项结构评估。
+  // 选择题缺选项仍会显著降分；答案缺失由 auditDraft 的独立提醒处理。
+  const hasSuppliedConfidence = d.confidence !== undefined && d.confidence !== null && d.confidence !== ''
+    && Number.isFinite(Number(d.confidence));
+  const suppliedConfidence = hasSuppliedConfidence ? Number(d.confidence) : null;
+  const fields = fieldConfidence(d);
+  const measuredConfidence = Math.round(fields.stem * 0.625 + fields.options * 0.375);
   const effectiveConfidence = suppliedConfidence == null
     ? measuredConfidence
     : Math.min(suppliedConfidence, measuredConfidence);
