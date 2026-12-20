@@ -17,11 +17,14 @@ const logs = [];
 let api = null;
 let browser = null;
 let cdp = null;
+let staticServer = null;
+let ownsStatic = false;
 let devtoolsPort = 0;
 
 function capture(child, name) {
   child.stdout?.on('data', (d) => logs.push(`[${name}] ${d}`));
   child.stderr?.on('data', (d) => logs.push(`[${name}] ${d}`));
+  child.on('error', (e) => logs.push(`[${name}] error ${e.message}`));
   child.on('exit', (code, signal) => logs.push(`[${name}] exit code=${code} signal=${signal}`));
 }
 
@@ -127,9 +130,20 @@ try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${apiPort}/health`)).ok) { up = true; break; } } catch {} await sleep(100); }
   if (!up) throw new Error('server did not start\n' + recentLogs());
 
+  const pageReady = async () => { try { return (await fetch(pageUrl)).ok; } catch { return false; } };
   let staticUp = false;
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(pageUrl)).ok) { staticUp = true; break; } } catch {} await sleep(100); }
-  if (!staticUp) throw new Error(`static server not reachable: ${pageUrl}（先运行 node tools/dev-server.mjs）`);
+  for (let i = 0; i < 20; i++) { if (await pageReady()) { staticUp = true; break; } await sleep(100); }
+  if (!staticUp) {
+    staticServer = spawn(process.execPath, [join(root, 'tools/dev-server.mjs')], {
+      cwd: root,
+      env: { ...process.env, PORT: '5177', HOST: '127.0.0.1', IDLE_MIN: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    ownsStatic = true;
+    capture(staticServer, 'static');
+    for (let i = 0; i < 100; i++) { if (await pageReady()) { staticUp = true; break; } await sleep(100); }
+  }
+  if (!staticUp) throw new Error(`static server not reachable: ${pageUrl}\n${recentLogs()}`);
 
   const profile = join(dir, 'edge');
   browser = spawn(edge, [
@@ -222,6 +236,7 @@ try {
   cdp?.close();
   stopTree(browser);
   stopTree(api);
+  if (ownsStatic) stopTree(staticServer);
   await sleep(500);
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   catch (e) { console.error('cleanup warning:', e.message); }

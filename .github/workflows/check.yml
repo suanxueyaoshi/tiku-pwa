@@ -44,30 +44,6 @@ jobs:
       - name: Install server dependencies
         working-directory: server
         run: npm ci
-      - name: Start static server on 5177
-        shell: pwsh
-        run: |
-          $out = Join-Path $env:RUNNER_TEMP 'dev-server.out.log'
-          $err = Join-Path $env:RUNNER_TEMP 'dev-server.err.log'
-          $node = (Get-Command node).Source
-          $server = Start-Process -FilePath $node -ArgumentList 'tools/dev-server.mjs' -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-          $server.Id | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'dev-server.pid') -Encoding ascii
-          $ready = $false
-          for ($i = 0; $i -lt 60; $i++) {
-            try {
-              $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5177/server/cloud-flow-test.html' -TimeoutSec 2
-              if ($r.StatusCode -eq 200) { $ready = $true; break }
-            } catch {}
-            Start-Sleep -Milliseconds 500
-          }
-          if (-not $ready) {
-            Write-Host '--- dev-server stdout ---'
-            Get-Content $out -ErrorAction SilentlyContinue
-            Write-Host '--- dev-server stderr ---'
-            Get-Content $err -ErrorAction SilentlyContinue
-            throw 'Static server on 5177 did not become ready'
-          }
-          Write-Host 'Static server on 5177 is ready'
       - name: Run Windows Edge UI flow
         working-directory: server
         run: npm run test:ui-flow
@@ -75,12 +51,6 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $pidFile = Join-Path $env:RUNNER_TEMP 'dev-server.pid'
-          if (Test-Path $pidFile) {
-            $serverPid = [int](Get-Content $pidFile)
-            Stop-Process -Id $serverPid -Force -ErrorAction SilentlyContinue
-            Write-Host "Stopped static server PID $serverPid"
-          }
           foreach ($port in 5177, 8787) {
             Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty OwningProcess -Unique |
