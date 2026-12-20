@@ -127,7 +127,7 @@ ok('重复题号跨批次 → 标记歧义并跳过；唯一题号才写入');
 
 const lowByFields = evaluateApproval({
   source: '粘贴导入', no: '1', type: 'choice', confidence: 99,
-  stem: '已知函数 f(x)=x+1，求 f(2) 的值。', options: [],
+  stem: '求 x。', options: [],
 });
 assert.ok(lowByFields.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
   '识别器分数高不能掩盖选择题缺选项');
