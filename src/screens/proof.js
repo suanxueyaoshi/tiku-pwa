@@ -7,6 +7,7 @@ import { askPrompt, askChoice } from '../ui/ask.js';
 import { confirmAction, toastError } from '../ui/action.js';
 import { humanError } from '../ui/errors.js';
 import { proofToolbar } from './proof/toolbar.js';
+import { parseBatchAnswerText, matchPendingBatchAnswers } from '../modules/proof/batch-answers.js';
 import * as proof from '../modules/proof/index.js';
 import * as chapter from '../modules/bank/chapter.js';
 import { chapterOptionsHtml } from './bank/chapter-ui.js';
@@ -97,22 +98,25 @@ export async function render(el) {
     if (!pending.length) { toast('没有待校对的题'); return; }
     const box = await askPrompt('把答案贴进来：每行一个，格式「题号 答案」\n例如：\n1 B\n2 A\n21 -1<x<3\n\n共 ' + pending.length + ' 道待校对', '');
     if (!box) return;
-    const map = new Map();
-    for (const line of String(box).split(/\r?\n/)) {
-      const m = /^\s*(\d{1,3})\s*[.．、:：]?\s+(.+?)\s*$/.exec(line);
-      if (m) map.set(m[1], m[2].trim());
-    }
-    if (!map.size) { toast('没看懂：每行要写成「题号 空格 答案」，例如 1 B', 6000); return; }
+    const answers = parseBatchAnswerText(box);
+    if (!answers.size) { toast('没看懂：每行要写成「题号 空格 答案」，例如 1 B', 6000); return; }
+    const plan = matchPendingBatchAnswers(answers, pending);
     let done = 0;
     const failed = [];
-    for (const d of pending) {
-      const no = String(d.no ?? '').trim();
-      if (!map.has(no)) continue;
-      try { await proof.update(d.id, { answer: map.get(no) }); done++; }
-      catch (e) { failed.push({ no, id: d.id, reason: humanError(e) }); }
+    for (const hit of plan.matched) {
+      const d = hit.draft;
+      try { await proof.update(d.id, { answer: hit.answer }); done++; }
+      catch (e) { failed.push({ no: hit.no, id: d.id, reason: humanError(e) }); }
     }
-    const unmatched = Math.max(0, map.size - done - failed.length);
-    toast(`批量填答案：成功 ${done} 道${failed.length ? `，失败 ${failed.length} 道（可重试）` : ''}${unmatched ? `，${unmatched} 个题号没对上` : ''}`, 5000);
+    const ambiguousText = plan.ambiguous.length
+      ? '；重复题号未修改：' + plan.ambiguous.map((x) => x.no).join('、') + '（可能来自不同批次）'
+      : '';
+    const unmatchedText = plan.unmatched.length
+      ? '；未匹配题号：' + plan.unmatched.join('、')
+      : '';
+    toast('批量填答案：成功 ' + done + ' 道'
+      + (failed.length ? '，失败 ' + failed.length + ' 道（可重试）' : '')
+      + ambiguousText + unmatchedText, 7000);
     showBatchResult({
       host: el.querySelector('[data-batch-result]'),
       title: '批量填答案', ok: done, failed,
@@ -120,7 +124,7 @@ export async function render(el) {
       retry: async (items) => {
         const still = [];
         for (const f of items) {
-          try { await proof.update(f.id, { answer: map.get(String(f.no)) }); }
+          try { await proof.update(f.id, { answer: answers.get(String(f.no)) }); }
           catch (e) { still.push({ ...f, reason: humanError(e) }); }
         }
         return still;
