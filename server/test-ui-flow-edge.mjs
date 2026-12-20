@@ -1,7 +1,7 @@
 // Windows Edge 按钮级流程：老师注册→建班→名单→退出→学生加入
 // 需要 Edge；非 Windows 环境会失败，不加入默认 test:all。
-// 用 Edge DevTools Protocol 等页面真正跑完再读结果：
-// --dump-dom 会在顶层 await/异步业务流程结束前退出，拿不到最终 DOM。
+// 用 Edge DevTools Protocol 轮询页面 data-test 标记，不依赖 --dump-dom 快照；
+// 测试自己启动 5177 静态服务，并在测试浏览器内放开 CSP 让内联测试夹具执行。
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
