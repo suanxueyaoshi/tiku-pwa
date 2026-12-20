@@ -68,6 +68,18 @@ jobs:
             throw 'Static server on 5177 did not become ready'
           }
           Write-Host 'Static server on 5177 is ready'
+      - name: Diagnose Edge dump-dom
+        shell: pwsh
+        run: |
+          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          $profile = Join-Path $env:RUNNER_TEMP 'edge-diag-profile'
+          $domFile = Join-Path $env:RUNNER_TEMP 'edge-diag-dom.html'
+          $errFile = Join-Path $env:RUNNER_TEMP 'edge-diag-err.log'
+          & $edge --headless=new --disable-gpu --no-first-run --virtual-time-budget=5000 "--user-data-dir=$profile" --dump-dom 'data:text/html,<body data-test="diag">diag</body>' > $domFile 2> $errFile
+          Write-Host "Edge diag exit: $LASTEXITCODE"
+          Write-Host "Edge diag DOM bytes: $((Get-Item $domFile).Length)"
+          Get-Content $domFile -TotalCount 5
+          Get-Content $errFile -TotalCount 20
       - name: Run Windows Edge UI flow
         working-directory: server
         env:
@@ -89,5 +101,6 @@ jobs:
               ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
           }
           Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'tiku-ui-data') -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'edge-diag-profile') -ErrorAction SilentlyContinue
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
