@@ -65,6 +65,23 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
     if (check.length !== 1 || String(check[0]?.quick_check || '').toLowerCase() !== 'ok') {
       fail('SQLITE_INTEGRITY_FAILED', 'SQLite 数据库完整性检查未通过；为保护原数据，拒绝启动');
     }
+    // quick_check 只证明文件结构可读，不证明它是提库自己的状态库。
+    // store.js 依赖 state(id,json)；缺表/错列会触发静默降级，故启动前核实。
+    const columns = sqlite.prepare('PRAGMA table_info(state)').all();
+    const names = new Set(columns.map((column) => String(column.name)));
+    if (!names.has('id') || !names.has('json')) {
+      fail('SQLITE_SCHEMA_INVALID', 'SQLite 缺少提库状态表或必要字段；拒绝启动，避免误用其他数据库');
+    }
+    const row = sqlite.prepare('SELECT json FROM state WHERE id=1').get();
+    if (row) {
+      let dbState;
+      try { dbState = JSON.parse(String(row.json)); } catch {
+        fail('SQLITE_STATE_INVALID', 'SQLite 状态记录不是有效 JSON；为保护原数据，拒绝启动');
+      }
+      if (!dbState || typeof dbState !== 'object' || Array.isArray(dbState)) {
+        fail('SQLITE_STATE_INVALID', 'SQLite 状态记录结构无效；为保护原数据，拒绝启动');
+      }
+    }
   } catch (error) {
     if (error?.code === 'SQLITE_INTEGRITY_FAILED') throw error;
     fail('SQLITE_DATABASE_INVALID', 'DB_FILE 不是可读取的 SQLite 数据库，或数据库文件已损坏；拒绝启动');
