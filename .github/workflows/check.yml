@@ -14,6 +14,7 @@ jobs:
       - run: node tools/check.mjs --layer=cloud
       - run: node tools/local-data-preflight.test.mjs
       - run: node tools/launch-pwa-safe.test.mjs
+      - run: node tools/launch-pwa-safe.e2e.test.mjs
       - run: node --check tools/launch-pwa-safe.mjs
       - run: node --check tools/dev-server.mjs
       - run: node tools/test-sw-version.mjs
@@ -77,3 +78,5 @@ jobs:
         run: node tools/launch-pwa-safe.test.mjs
       - name: Verify launcher syntax
         run: node --check tools/launch-pwa-safe.mjs
+      - name: Run synthetic end-to-end startup test
+        run: node tools/launch-pwa-safe.e2e.test.mjs
