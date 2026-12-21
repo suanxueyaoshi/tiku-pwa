@@ -368,7 +368,7 @@ export function splitPaperEnglish(rawText) {
             stem: q.stem, options: q.options, type: t === 'listening' ? 'listening' : 'choice',
             score: meta.perScore, materialId: null,
             lineStart: sec.idxs[startAt] ?? secStart,
-            lineEnd: sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart;
+            lineEnd: sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart,
           }));
         } else i += 1;
       }
