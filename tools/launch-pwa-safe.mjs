@@ -8,8 +8,6 @@ import { validateExternalDataConfig } from './local-data-preflight.mjs';
 
 const APP_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
 const HOST = '127.0.0.1';
-const API_PORT = Number(process.env.API_PORT || 8787);
-const WEB_PORT = Number(process.env.WEB_PORT || 5177);
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
 function assertPort(value, name) {
@@ -20,7 +18,7 @@ function assertPort(value, name) {
 
 async function assertPortFree(port, name) {
   await new Promise((resolvePromise, reject) => {
-    const server = createServer();
+    const server = net.createServer();
     server.once('error', (error) => {
       if (error.code === 'EADDRINUSE') reject(new Error(`${name} 端口 ${port} 已被占用。为避免连接或终止未知程序，启动器已停止。`));
       else reject(error);
@@ -72,14 +70,16 @@ async function waitFor(port, owned, timeoutMs = 20000) {
 }
 
 export async function startSafePwa({ env = process.env, openBrowser = false } = {}) {
-  assertPort(API_PORT, 'API');
-  assertPort(WEB_PORT, 'WEB');
-  if (API_PORT === WEB_PORT) throw new Error('前后端不能使用同一个端口');
+  const apiPort = Number(env.API_PORT || 8787);
+  const webPort = Number(env.WEB_PORT || 5177);
+  assertPort(apiPort, 'API');
+  assertPort(webPort, 'WEB');
+  if (apiPort === webPort) throw new Error('前后端不能使用同一个端口');
 
   // 关键安全边界：此调用之前不得导入 app.js/store.js/shared.js。
   const data = validateExternalDataConfig({ appRoot: APP_ROOT, env });
-  await assertPortFree(API_PORT, '后端');
-  await assertPortFree(WEB_PORT, '页面');
+  await assertPortFree(apiPort, '后端');
+  await assertPortFree(webPort, '页面');
 
   const childEnv = {
     ...env,
@@ -90,18 +90,18 @@ export async function startSafePwa({ env = process.env, openBrowser = false } = 
     HOST,
   };
   const api = startOwned(join(APP_ROOT, 'server', 'src', 'app.js'), {
-    ...childEnv, PORT: String(API_PORT),
+    ...childEnv, PORT: String(apiPort),
   }, '后端服务');
   const web = startOwned(join(APP_ROOT, 'tools', 'dev-server.mjs'), {
     ...childEnv,
     APP_ROOT,
-    PORT: String(WEB_PORT),
-    AI_BACKEND: `http://${HOST}:${API_PORT}`,
+    PORT: String(webPort),
+    AI_BACKEND: `http://${HOST}:${apiPort}`,
   }, 'PWA 页面服务');
 
   try {
-    await waitFor(API_PORT, api);
-    await waitFor(WEB_PORT, web);
+    await waitFor(apiPort, api);
+    await waitFor(webPort, web);
   } catch (error) {
     // 只终止本启动器创建的子进程，绝不按端口号杀未知进程。
     for (const owned of [web, api]) {
@@ -110,7 +110,7 @@ export async function startSafePwa({ env = process.env, openBrowser = false } = 
     throw error;
   }
 
-  const url = `http://${HOST}:${WEB_PORT}/`;
+  const url = `http://${HOST}:${webPort}/`;
   if (openBrowser && process.platform === 'win32') {
     const browser = spawn('cmd', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' });
     browser.unref();
