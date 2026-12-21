@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { validateExternalDataConfig } from './local-data-preflight.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-data-preflight-'));
@@ -12,13 +13,24 @@ mkdirSync(dataDir);
 const stateFile = join(dataDir, 'state.json');
 const dbFile = join(dataDir, 'state.db');
 writeFileSync(stateFile, JSON.stringify({ users: [], questions: [] }));
-writeFileSync(dbFile, 'synthetic-db-placeholder');
+const db = new DatabaseSync(dbFile);
+db.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify({ users: [] }));
+db.close();
 const env = { DATA_DIR: dataDir, STATE_FILE: stateFile, DB_FILE: dbFile };
 
 try {
   const valid = validateExternalDataConfig({ appRoot, env });
   assert.equal(valid.dataDir, dataDir);
   assert.equal(valid.aiConfigured, false);
+
+  // 非 SQLite 文件必须在服务端导入前被拒绝，不能让 store.js 尝试创建/覆盖结构。
+  const invalidDb = join(dataDir, 'not-sqlite.db');
+  writeFileSync(invalidDb, 'not a sqlite database');
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, DB_FILE: invalidDb } }),
+    (e) => e.code === 'SQLITE_DATABASE_INVALID',
+  );
 
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env: { ...env, DATA_DIR: '' } }),
@@ -70,7 +82,7 @@ try {
     (e) => e.code === 'DATA_DIR_MISSING',
   );
 
-  console.log('✓ 本机数据目录预检：合成测试全部通过（只读验证逻辑，无真实数据）');
+  console.log('✓ 本机数据目录与 SQLite 只读完整性预检：合成测试全部通过（无真实数据）');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
