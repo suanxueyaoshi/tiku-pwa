@@ -76,6 +76,51 @@ const state = {
   sortMode: 'risk', riskFilter: 'all',
 };
 let keyHandler = null;
+// 批量快速过的单题入库：和单题精修一样，遇到审批/查重闸门必须老师逐条确认，
+// 不允许批量流程自动确认低可信度题，也不允许绕过硬阻断。
+async function approveBulkWithGate(d, patch) {
+  let approval = null;
+  let forceDup = false;
+  for (let round = 0; round < 4; round += 1) {
+    try {
+      return await proof.approve(d.id, patch, { force: forceDup, approval });
+    } catch (err) {
+      if (err.code === 'E_APPROVAL_BLOCKED') {
+        const detail = (err.blockers ?? []).map((x) => `· ${x.msg}`).join('\n');
+        await confirmAction(
+          `这道题不能入库：\n${detail || err.message}\n\n请回原页补好证据（看原页 / 重新切图）再确认。`,
+          { title: '缺原页证据 · 已拦下', okText: '知道了' },
+        );
+        return null;
+      }
+      if (err.code === 'E_APPROVAL_CONFIRM') {
+        const detail = (err.warnings ?? []).map((x) => `· ${x.msg}`).join('\n')
+          || String(err.message ?? '').split('；').map((x) => `· ${x}`).join('\n');
+        const ok = await confirmAction(
+          `自动检查发现这几处疑点：\n${detail}\n\n` +
+          '批量入库同样要逐题确认。要现在入库吗？\n点“取消”= 不入库，回去再核。',
+          { title: '有疑点 · 二次确认', okText: '仍要入库' },
+        );
+        if (!ok) return null;
+        approval = { ...(err.approval ?? {}), confirmed: true, forced: false, reason: '' };
+        continue;
+      }
+      if (err.code === 'E_DUPLICATE_CONFIRM') {
+        const m = err.check?.matches?.[0];
+        const dupOk = await confirmAction(
+          `发现几乎一样的题（${m?.score ?? 0}%）：\n\n` +
+          `${String(m?.stem ?? '').slice(0, 240)}\n\n` +
+          '确定还要入库吗？\n点“取消”= 不入库，保留待校对。',
+        );
+        if (!dupOk) return null;
+        forceDup = true;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('确认流程没走完，题没入库');
+}
 // 即时改题：每道题打开时存一份识别原值快照（还原用）+ 当前聚焦的原文行号。
 // 快照按 id 存，切题回来还是同一份；入库/跳过时清掉，避免攒垃圾。
 const fieldOriginals = new Map();
@@ -1781,7 +1826,8 @@ export async function render(el) {
       };
       try {
         await proof.update(d.id, patch);
-        const res = await proof.approve(d.id, patch);
+        const res = await approveBulkWithGate(d, patch);
+        if (!res) { tr.style.background = '#fef3f2'; return; }
         tr.style.background = '#ecfdf3';
         state.list.splice(i, 1);
         paintBulk();

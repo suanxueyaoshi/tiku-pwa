@@ -36,9 +36,16 @@ ok('采用候选只写草稿：options 用数组口径，不走 valuePatch 字�
 });
 
 ok('入库成功后后台重建记忆，不阻塞、不打扰', () => {
-  assert.match(source, /await proof\.approve\(d\.id, patch\)/);
+  assert.match(source, /await proof\.approve\(d\.id, patch, \{ force: forceDup, approval \}\)/);
   assert.match(source, /rebuildMemory\(\)\.then/);
   assert.doesNotMatch(source, /await rebuildMemory\(\);\s*\n\s*await advance/);
+});
+
+ok('批量快速过也走审批闸门，不自动确认低可信度题', () => {
+  assert.match(source, /async function approveBulkWithGate\(d, patch\)/);
+  assert.match(source, /err\.code === 'E_APPROVAL_CONFIRM'/);
+  assert.match(source, /approval = \{ \.\.\.\(err\.approval \?\? \{\}\), confirmed: true, forced: false, reason: '' \}/);
+  assert.match(source, /approveBulkWithGate\(d, patch\)/);
 });
 
 ok('面板能停用规则、扫草稿、从错例包重建', () => {
