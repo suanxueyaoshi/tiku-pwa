@@ -13,7 +13,13 @@ import { diffHtml } from './lib/coverage-html.mjs';
 
 const FIX = (name) => join(process.cwd(), 'tools', 'fixtures', name);
 const redCount = (html) => (html.match(/#ffe0e0/g) ?? []).length;
-const sourceOf = (r, q) => (r.lines ?? []).slice(q.lineStart ?? 0, q.lineEnd ?? 0).join('\n');
+const sourceOf = (r, q) => {
+  const lines = r.lines ?? [];
+  const start = Number(q.lineStart) || 0;
+  const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+  const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
+  return lines.slice(start, end).join('\n');
+};
 
 await test('语文真实卷：29 题、第 24 题的红底归零（整篇材料不再被误报丢失）', () => {
   const r = splitPaper(readFileSync(FIX('语文春季高考2026.txt'), 'utf8'), { subject: 'chinese' });
@@ -209,4 +215,23 @@ await test('汇编边界两侧的同号相似题不跨卷合并，同卷碎片�
   assert.equal(merged.length, 2, '两套卷的同号题必须各自保留');
   assert.deepEqual(merged[0].options, ['A. 1', 'B. 2'], '同一套卷内的碎片仍应合并');
   assert.deepEqual(merged[1].options, ['A. 3'], '下一套卷的选项不能串入上一套卷');
+});
+
+await test('数学切题最后一题的闭区间不越过原文末行', () => {
+  const r = splitPaper('1. 第一题题干\n2. 第二题题干\n第二题最后一行', { subject: 'math' });
+  const last = r.questions.at(-1);
+  assert.ok(last, '应切出最后一题');
+  assert.equal(last.lineEnd, r.lines.length - 1);
+});
+
+await test('缺失区间推断采用 0-based 闭区间，最后一题覆盖到最后一行', () => {
+  const r = finalizeSplit({
+    questions: [
+      { no: '1', stem: '题干一', options: [] },
+      { no: '2', stem: '题干二', options: [] },
+    ],
+    lines: ['1. 题干一', '第一题末行', '2. 题干二', '第二题末行'],
+    warnings: [],
+  }, 'english');
+  assert.deepEqual(r.questions.map((q) => [q.lineStart, q.lineEnd]), [[0, 1], [2, 3]]);
 });
