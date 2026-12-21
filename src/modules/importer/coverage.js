@@ -174,7 +174,7 @@ export function finalizeSplit(result, subject = '') {
     const rawSource = lines.join('\n');
     const sourceOf = (q) => {
       const s = Math.max(0, Number(q.lineStart) || 0);
-      const rawEnd = Number(q.lineEnd);
+      const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
       const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
       const slice = lines.slice(s, e).join('\n');
       return slice.length >= 12 ? slice : rawSource;
