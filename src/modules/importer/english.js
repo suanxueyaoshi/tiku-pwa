@@ -208,6 +208,8 @@ export function splitPaperEnglish(rawText) {
   // 先按「卷 / 大题」切成区块（区块内再做篇章/小题切分）。
   // idxs 与 lines 一一对应，记录每行在 bodyLines 里的真实下标，供校对页原文对照用（P0-②）。
   const sections = [];
+  const paperBoundaries = [];
+  let sawQuestionBeforeBoundary = false;
   let part = '';
   let cur = null;
   const preamble = [];
@@ -215,6 +217,25 @@ export function splitPaperEnglish(rawText) {
 
   for (let li = 0; li < bodyLines.length; li += 1) {
     const line = bodyLines[li];
+    const paperTitle = /^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(line) && line.length <= 40;
+    if (paperTitle && sawQuestionBeforeBoundary) {
+      let firstQuestionLine = -1;
+      for (let j = li + 1; j < Math.min(bodyLines.length, li + 17); j += 1) {
+        const candidate = String(bodyLines[j] ?? '').trim();
+        if (!candidate || NOISE.some((re) => re.test(candidate))) continue;
+        if (PART_LINE.test(candidate) || SECTION_LINE.test(candidate)) continue;
+        const n = NUM_LINE.exec(candidate);
+        if (n) { if (Number(n[1]) === 1) firstQuestionLine = j; break; }
+      }
+      if (firstQuestionLine >= 0) {
+        if (cur) sections.push(cur);
+        cur = null;
+        part = '';
+        paperBoundaries.push({ title: line.trim(), lineStart: li, firstQuestionLine, previousQuestionNo: '' });
+        continue;
+      }
+    }
+    if (NUM_LINE.test(line)) sawQuestionBeforeBoundary = true;
     const pl = PART_LINE.exec(line);
     if (pl) {
       if (cur) sections.push(cur);
@@ -465,7 +486,10 @@ export function splitPaperEnglish(rawText) {
 
   // lines 用「剥离答案区后的正文」，题目 lineStart/lineEnd 就是按它算的；
   // 若返回原始 rawLines，校对页原文对照会整体错位。
-  return { title, questions, materialGroups, lines: bodyLines, warnings };
+  if (paperBoundaries.length) {
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+  }
+  return { title, questions, materialGroups, lines: bodyLines, warnings, paperBoundaries };
 }
 
 export function describe() {
