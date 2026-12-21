@@ -4,9 +4,7 @@
 import * as proof from '../modules/proof/index.js';
 import * as bank from '../modules/bank/index.js';
 import { auditBatch } from '../modules/proof/batch-audit.js';
-import { goScreen, toast } from '../modules/shell/index.js';
-import { paperIntegrity } from '../modules/proof/integrity.js';
-import { auditDraft } from '../modules/proof/audit.js';
+import { goScreen } from '../modules/shell/index.js';
 import { esc } from '../ui/util.js';
 
 export const meta = { id: 'acceptance', title: '批次审计', group: '备课', badge: '事后核验' };
@@ -18,42 +16,6 @@ function batchKeyOf(d) { return String(d.batchId || d.sourceDocId || ''); }
  * 四项阻塞（对应演示页）：题号覆盖 / 公式·结构疑点 / 原页凭证 / 答案来源。
  * 外加卷级完整性 paperIntegrity。
  */
-function evaluate(drafts) {
-  const pending = drafts.filter((d) => d.status === 'pending');
-  const approved = drafts.filter((d) => d.status === 'approved');
-  const rejected = drafts.filter((d) => d.status === 'rejected');
-  const blocks = [];       // { kind, msg, ids:[] } —— 必须清掉
-  const notes = [];        // { kind, msg } —— 只提示
-
-  // ① 待校对没清完
-  if (pending.length) blocks.push({ kind: '待校对', msg: `还有 ${pending.length} 道题没确认（草稿不会自动入库）`, ids: pending.map((d) => d.id) });
-
-  // ② 公式/结构疑点：auditDraft 的 error 级才算阻塞
-  const formulaBad = [];
-  for (const d of approved) {
-    const errs = auditDraft(d).filter((x) => x.level === 'error');
-    if (errs.length) formulaBad.push({ id: d.id, no: d.no, msg: errs[0].msg });
-  }
-  if (formulaBad.length) blocks.push({ kind: '公式/结构', msg: `${formulaBad.length} 道已入库题仍有结构错误：${formulaBad.slice(0, 2).map((x) => `第${x.no || '?'}题 ${x.msg}`).join('；')}`, ids: formulaBad.map((x) => x.id) });
-
-  // ③ 原页凭证缺失
-  const noCrop = approved.filter((d) => !d.sourceCrop && !d.sourceRef?.present && !d.sourceDocId && !d.source_file);
-  if (noCrop.length) blocks.push({ kind: '原页凭证', msg: `${noCrop.length} 道题没有原件/原页证据，无法回指核对`, ids: noCrop.map((d) => d.id) });
-
-  // ④ 答案来源缺失
-  const noAnswer = approved.filter((d) => !String(d.answer ?? '').trim());
-  if (noAnswer.length) blocks.push({ kind: '答案来源', msg: `${noAnswer.length} 道题还没有答案，确认来源卷后再补`, ids: noAnswer.map((d) => d.id) });
-
-  // ⑤ 卷级完整性
-  const pi = paperIntegrity(drafts);
-  for (const it of pi.issues.slice(0, 8)) blocks.push({ kind: '完整性', msg: it.msg, ids: it.id ? [it.id] : [] });
-
-  if (rejected.length) notes.push({ kind: '已跳过', msg: `${rejected.length} 道已跳过（明确不入库）` });
-  if (pi.coverage != null) notes.push({ kind: '题号覆盖', msg: `覆盖率 ${pi.coverage}%` });
-
-  return { pending, approved, rejected, blocks, notes, pi };
-}
-
 export async function render(el) {
   let all;
   try { all = await proof.list({ status: 'all', limit: 50000, strict: true }); }
@@ -129,13 +91,13 @@ export async function render(el) {
     const b = batches.find((x) => x.key === key);
     if (!b) return;
     const audited = auditBatch(b.items, { bankQuestionIds: verifiedBankIds });
-    const r = { ...audited, blocks: [...audited.blockers, ...audited.reviews], pi: audited.integrity };
+    const r = audited;
     resultEl.innerHTML = `
       <div class="ac-card">
         <div class="row"><h2 style="margin:0;font-size:var(--f-md)">审计：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${r.blockers.length ? 'red' : 'amber'}">${r.blockers.length ? `阻塞 ${r.blockers.length} 项` : `待人工核验 ${r.reviews.length} 项`}</span></div>
         <div class="ac-metrics">
           <div class="ac-metric"><div class="k">待校对</div><div class="v" style="color:${r.pending.length ? '#c53929' : '#14804a'}">${r.pending.length}</div></div>
-          <div class="ac-metric"><div class="k">已通过</div><div class="v" style="color:#14804a">${r.approved.length}</div></div>
+          <div class="ac-metric"><div class="k">已逐题入库</div><div class="v" style="color:#14804a">${r.approved.length}</div></div>
           <div class="ac-metric"><div class="k">已跳过</div><div class="v">${r.rejected.length}</div></div>
           <div class="ac-metric"><div class="k">覆盖率</div><div class="v">${r.pi.coverage == null ? '—' : r.pi.coverage + '%'}</div></div>
         </div>
