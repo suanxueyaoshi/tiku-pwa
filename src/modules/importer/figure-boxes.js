@@ -137,6 +137,13 @@ export function parseFigureBoxes(markdown, layout = null) {
   const out = [];
   const seen = new Set();
   const keyOf = (no, bbox) => `${no}|${bbox.join(',')}`;
+  const pushUnassigned = (page, bbox, source, reason) => {
+    if (!bbox) return;
+    const k = `unassigned|${bbox.join(',')}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ no: '', page, bbox, source, unassigned: true, reason });
+  };
   const push = (no, page, bbox, source) => {
     if (!no || !bbox) return;
     const k = keyOf(no, bbox);
@@ -162,7 +169,10 @@ export function parseFigureBoxes(markdown, layout = null) {
       // 图注没命中时：先用 layout 空间关系纠正「图夹在两题之间被归给上一题」的误判，
       // 判断不了再回退原文本流 nearest。无 layout 时 ownerByLayout 返回 ''，行为不变。
       const spaceOwner = no ? '' : ownerByLayout(b.bbox, bands);
-      if (spaceOwner === '__UNASSIGNED__') continue;
+      if (spaceOwner === '__UNASSIGNED__') {
+        pushUnassigned(b.page, b.bbox, 'placeholder', 'ambiguous-layout-owner');
+        continue;
+      }
       push(no || spaceOwner || noBefore(events, i), b.page, b.bbox, 'placeholder');
     }
   }
