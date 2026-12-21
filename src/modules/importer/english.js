@@ -210,6 +210,7 @@ export function splitPaperEnglish(rawText) {
   const sections = [];
   const paperBoundaries = [];
   let sawQuestionBeforeBoundary = false;
+  let lastQuestionNo = '';
   let part = '';
   let cur = null;
   const preamble = [];
@@ -231,11 +232,13 @@ export function splitPaperEnglish(rawText) {
         if (cur) sections.push(cur);
         cur = null;
         part = '';
-        paperBoundaries.push({ title: line.trim(), lineStart: li, firstQuestionLine, previousQuestionNo: '' });
+        paperBoundaries.push({ title: line.trim(), lineStart: li, firstQuestionLine, previousQuestionNo: lastQuestionNo });
+        lastQuestionNo = '';
         continue;
       }
     }
-    if (NUM_LINE.test(line)) sawQuestionBeforeBoundary = true;
+    const currentNumber = NUM_LINE.exec(line);
+    if (currentNumber) { sawQuestionBeforeBoundary = true; lastQuestionNo = currentNumber[1]; }
     const pl = PART_LINE.exec(line);
     if (pl) {
       if (cur) sections.push(cur);
