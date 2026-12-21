@@ -37,6 +37,28 @@ function looksLikeTitle(line) {
 }
 
 /**
+ * 严格识别汇编中的下一套试卷标题。
+ * 只接受「四位年份 + 整行试卷/试题标题」，且向后最多 16 行内遇到的
+ * 第一条题号行必须是 1；中间允许卷头说明和大题标题。
+ * 这避免把普通题干中的年份文字误判成分卷边界。
+ */
+function nextPaperStartLine(lines, titleIndex, profile) {
+  const title = String(lines[titleIndex] ?? '').trim();
+  if (!/^(?:19|20)\\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
+  const end = Math.min(lines.length, titleIndex + 17);
+  for (let i = titleIndex + 1; i < end; i += 1) {
+    const candidate = String(lines[i] ?? '').trim();
+    if (!candidate) continue;
+    if (isNoise(candidate)) continue;
+    if (GROUP_LINE.test(candidate) && !NUM_LINE.test(candidate)) continue;
+    if (looksLikeHeading(candidate, profile)) continue;
+    const numbered = NUM_LINE.exec(candidate);
+    if (numbered) return Number(numbered[1]) === 1 ? i : -1;
+  }
+  return -1;
+}
+
+/**
  * 找出"真选项"的位置。
  * 关键：只认行首/空白/括号后面的 A、B、C、D，而且必须从 A 开始、字母连续。
  * 这样 "角 A、B、C 的对边" 就不会被误当成选项。
@@ -244,6 +266,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   let pageMark = null;
   const preamble = [];        // 题号出现之前的卷头文字
   const pendingImages = [];   // 整行只有图时，先攒着，挂到下一道题
+  const paperBoundaries = []; // 汇编中检测到的下一套试卷边界（保留全部题目，不静默删卷）
 
   const push = () => {
     if (!cur) return;
@@ -314,6 +337,22 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     // 记成「最近页码」，后面切出的题用它标注来源页；不进 stem、不新建题。
     const pm = /^\[\[PAGE:(\d+)\]\]$/.exec(bare);
     if (pm) { pageMark = Number(pm[1]); continue; }
+
+    // 汇编分界必须在普通噪声/题干兜底之前识别，否则新卷标题会挂到上一题末尾。
+    // 仅在已有题目、且后续首个题号确认为 1 时触发；不删除新卷题目。
+    if (sawNumber && cur) {
+      const nextStart = nextPaperStartLine(lines, lineNo, profile);
+      if (nextStart >= 0) {
+        const previousNo = String(cur.no ?? '');
+        push();
+        paperBoundaries.push({ title: bare, lineStart: lineNo, firstQuestionLine: nextStart, previousQuestionNo: previousNo });
+        group = '';
+        groupScore = null;
+        lastNo = 0;
+        mode = 'stem';
+        continue;
+      }
+    }
 
     if (isNoise(bare)) continue;
     if (!cur && looksLikeHeading(bare, profile)) { group = bare; continue; }
@@ -464,6 +503,9 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   if (!questions.some((q) => q.answer) && !Object.keys(answerKey).length) {
     warnings.push('没读到参考答案：原文可能没有答案段，需要手动补');
   }
+  if (paperBoundaries.length) {
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+  }
 
   // 整卷模式：同题号只留第一次；章节 / 多套卷（题号重启）保留重号
   const out = [];
@@ -481,7 +523,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     if (inlineAnswers[String(q.no)]) q.answer = inlineAnswers[String(q.no)];
   }
   // answerKey 随结果带出去：裸调切题器也能拿到卷末答案，不必再自己摘一次。
-  return finalizeSplit({ title, questions: cleaned, lines, warnings, answerKey }, resolvedSubject);
+  return finalizeSplit({ title, questions: cleaned, lines, warnings, answerKey, paperBoundaries }, resolvedSubject);
 }
 
 /** 老接口：只要题目数组 */
