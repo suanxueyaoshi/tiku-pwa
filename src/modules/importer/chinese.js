@@ -44,7 +44,7 @@ const NOISE = [
 
 function nextPaperStartLineCn(lines, titleIndex) {
   const title = String(lines[titleIndex] ?? '').trim();
-  if (!/^(?:19|20)\\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
+  if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
   for (let i = titleIndex + 1; i < Math.min(lines.length, titleIndex + 17); i += 1) {
     const line = String(lines[i] ?? '').trim();
     if (!line || NOISE.some((re) => re.test(line))) continue;
