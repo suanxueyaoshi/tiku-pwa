@@ -7,6 +7,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from './lib/harness.mjs';
 import { splitPaper } from '../src/modules/importer/index.js';
+import { mergeDuplicateDrafts } from '../src/modules/importer/index.js';
 import { finalizeSplit } from '../src/modules/importer/coverage.js';
 import { diffHtml } from './lib/coverage-html.mjs';
 
@@ -185,4 +186,27 @@ await test('普通题干中的年份标题文字不会被误判为新卷边界',
   assert.equal(r.paperBoundaries?.length ?? 0, 0, '后续第一道题不是1，不应触发分卷');
   assert.equal(r.questions.length, 2, '普通题目数量不应变化');
   assert.ok(r.questions[0].stem.includes('2020年山东省'), '原题干引用文字必须保留');
+});
+
+
+await test('汇编边界两侧的同号相似题不跨卷合并，同卷碎片仍可合并', () => {
+  const firstPaperMain = {
+    no: '1', stem: '已知函数 f(x)=x^2，求函数值。',
+    options: ['A. 1'], lineStart: 1,
+  };
+  const firstPaperFragment = {
+    no: '1', stem: '已知函数 f(x)=x^2，求函数值。',
+    options: ['B. 2'], lineStart: 2,
+  };
+  const secondPaperQuestion = {
+    no: '1', stem: '已知函数 f(x)=x^2，求函数值。',
+    options: ['A. 3'], lineStart: 10,
+  };
+  const merged = mergeDuplicateDrafts(
+    [firstPaperMain, firstPaperFragment, secondPaperQuestion],
+    [{ title: '2020年试题', firstQuestionLine: 8 }],
+  );
+  assert.equal(merged.length, 2, '两套卷的同号题必须各自保留');
+  assert.deepEqual(merged[0].options, ['A. 1', 'B. 2'], '同一套卷内的碎片仍应合并');
+  assert.deepEqual(merged[1].options, ['A. 3'], '下一套卷的选项不能串入上一套卷');
 });
