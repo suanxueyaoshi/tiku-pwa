@@ -64,6 +64,8 @@ try {
   );
 
   writeFileSync(join(dataDir, 'ai-setup.json'), '{}');
+  // 只有在密钥文件确实缺失时，才应判定配置与密钥不成对。
+  rmSync(join(dataDir, '.ai-kek'));
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env }),
     (e) => e.code === 'AI_KEY_PAIR_INCOMPLETE',
