@@ -32,7 +32,9 @@ function isAnswerLine(line) { return ANSWER_BLOCK.test(line); }
 /** 行号缺失的管线（英语等）：按题号在原文里定位区间，用于覆盖率与原文对照 */
 function inferLineRanges(questions, lines) {
   const withNo = questions.filter((q) => q.no !== '' && q.no != null);
-  const broken = questions.filter((q) => !q.lineEnd || (q.lineStart === 0 && q.lineEnd === 0));
+  const broken = questions.filter((q) => q.lineStart == null || q.lineEnd == null
+    || !Number.isFinite(Number(q.lineStart)) || !Number.isFinite(Number(q.lineEnd))
+    || Number(q.lineEnd) < Number(q.lineStart));
   if (!broken.length || withNo.length < 2) return 0;
   const marks = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -44,7 +46,7 @@ function inferLineRanges(questions, lines) {
     const at = marks.findIndex((x) => x.no === String(q.no));
     if (at < 0) continue;
     q.lineStart = marks[at].idx;
-    q.lineEnd = at + 1 < marks.length ? marks[at + 1].idx : lines.length;
+    q.lineEnd = at + 1 < marks.length ? marks[at + 1].idx - 1 : lines.length - 1;
     inferred += 1;
   }
   return inferred;
@@ -62,7 +64,8 @@ function coveredMask(questions, materialGroups, lines) {
   // 否则每题最后一行（常见是 (2) 小问 / 末选项）被当孤儿行回收，重复追加进题干。
   for (const q of questions) {
     const s = Number(q.lineStart) || 0;
-    const e = Number(q.lineEnd) || s;
+    const rawEnd = Number(q.lineEnd);
+    const e = Number.isFinite(rawEnd) ? rawEnd : s;
     mark(s, e + 1);
   }
   // 材料正文行也算「已收纳」，不能因为不在 stem 里就被当成孤儿塞进题干
@@ -86,8 +89,7 @@ export function finalizeSplit(result, subject = '') {
   const warnings = Array.isArray(result?.warnings) ? [...result.warnings] : [];
   if (!questions.length || !lines.length) return { ...result, ownedTextFor: () => '' };
 
-  // 英语专用管线不写 lineStart/lineEnd，以前直接跳过推断，导致校对页完全没有原文对照。
-  // 现在按题号在原文里定位区间（inferLineRanges），让老师能核对「这一题录进来丢了什么」。
+  // 对缺失行区间的管线（包括旧版英语结果），按题号在原文里定位闭区间，供覆盖率与原文对照使用。
   // 但英语篇章长、行内空号多，**只推断不回收**：散行大多是 passage 正文或答案区，
   // 回收会把整篇文章塞进题干。材料正文由 ownedText 计入，不会误标红。
   const isEnglish = subject === 'english';
@@ -119,7 +121,7 @@ export function finalizeSplit(result, subject = '') {
     if (!anchor) { run = []; return; }
     const addition = run.map((x) => x.text).join('\n');
     anchor.stem = [String(anchor.stem ?? '').trim(), addition].filter(Boolean).join('\n');
-    anchor.lineEnd = Math.max(Number(anchor.lineEnd) || 0, run[run.length - 1].idx + 1);
+    anchor.lineEnd = Math.max(Number(anchor.lineEnd) || 0, run[run.length - 1].idx);
     for (const x of run) covered[x.idx] = 1;
     recovered.push(...run.map((x) => ({ line: x.idx, no: anchor.no })));
     run = [];
@@ -172,7 +174,8 @@ export function finalizeSplit(result, subject = '') {
     const rawSource = lines.join('\n');
     const sourceOf = (q) => {
       const s = Math.max(0, Number(q.lineStart) || 0);
-      const e = Math.min(lines.length, (Number(q.lineEnd) || s) + 1);
+      const rawEnd = Number(q.lineEnd);
+    const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
       const slice = lines.slice(s, e).join('\n');
       return slice.length >= 12 ? slice : rawSource;
     };
