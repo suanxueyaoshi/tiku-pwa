@@ -359,6 +359,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-batch-acceptance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
+    },
+    {
       "id": "test-batch-resume.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -422,16 +428,16 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
-      "id": "test-check-layers.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
-    },
-    {
       "id": "test-check-latex.mjs",
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-layers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
     },
     {
       "id": "test-check-syntax.mjs",
