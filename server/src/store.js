@@ -26,10 +26,17 @@ if (resolve(dbFile) === resolve(file)) throw new Error('STATE_FILE 与 DB_FILE �
 const strictStoragePreflight = process.env.STRICT_STORAGE_PREFLIGHT === '1';
 let db = null;
 if (!pg) {
-  db = new DatabaseSync(dbFile);
-  if (!strictStoragePreflight) {
-    // 兼容普通开发模式；安全启动器必须先预检，随后以 strict 模式禁止 DDL。
-    db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+  if (!strictStoragePreflight) mkdirSync(dirname(dbFile), { recursive: true });
+  try {
+    db = new DatabaseSync(dbFile);
+    if (!strictStoragePreflight) {
+      // 兼容普通开发模式；安全启动器必须先预检，随后以 strict 模式禁止 DDL。
+      db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+    }
+  } catch (error) {
+    if (strictStoragePreflight) throw error;
+    // 普通开发模式保留旧版 JSON 兜底；安全启动器绝不允许静默切换。
+    db = null;
   }
 }
 function load() {
