@@ -17,7 +17,7 @@ const sourceOf = (r, q) => {
   const start = Number(q.lineStart) || 0;
   const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
   const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
-  return lines.slice(start, end).join('\\n');
+  return lines.slice(start, end).join('\n');
 };
 
 await test('语文真实卷：29 题、第 24 题的红底归零（整篇材料不再被误报丢失）', () => {
@@ -96,7 +96,7 @@ await test('真·无主行自动回收到相邻题目，不再留给老师手工
 });
 
 await test('数学切题最后一题的闭区间不越过原文末行', () => {
-  const r = splitPaper('1. 第一题题干\\n2. 第二题题干\\n第二题最后一行', { subject: 'math' });
+  const r = splitPaper('1. 第一题题干\n2. 第二题题干\n第二题最后一行', { subject: 'math' });
   const last = r.questions.at(-1);
   assert.ok(last, '应切出最后一题');
   assert.equal(last.lineEnd, r.lines.length - 1);
