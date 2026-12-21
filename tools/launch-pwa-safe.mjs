@@ -1,7 +1,7 @@
 // 实验性安全启动器：独立于现有桌面启动器，不自动切换、不迁移数据。
 // 必须先完成只读数据预检，之后才启动任何会导入业务模块的服务进程。
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import net from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateExternalDataConfig } from './local-data-preflight.mjs';
@@ -31,9 +31,18 @@ async function assertPortFree(port, name) {
 
 function isListening(port) {
   return new Promise((resolvePromise) => {
-    const socket = createServer();
-    socket.once('error', () => resolvePromise(false));
-    socket.listen(port, HOST, () => socket.close(() => resolvePromise(true)));
+    const socket = net.connect({ port, host: HOST });
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolvePromise(value);
+    };
+    socket.setTimeout(800);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
   });
 }
 
