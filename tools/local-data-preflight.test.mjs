@@ -17,6 +17,15 @@ const db = new DatabaseSync(dbFile);
 db.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
 db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify({ users: [] }));
 db.close();
+const wrongSchemaDb = join(dataDir, 'wrong-schema.db');
+const wrongDb = new DatabaseSync(wrongSchemaDb);
+wrongDb.exec('CREATE TABLE unrelated (value TEXT)');
+wrongDb.close();
+const malformedStateDb = join(dataDir, 'malformed-state.db');
+const malformedDb = new DatabaseSync(malformedStateDb);
+malformedDb.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+malformedDb.prepare('INSERT INTO state(id,json) VALUES(1,?)').run('{broken');
+malformedDb.close();
 const env = { DATA_DIR: dataDir, STATE_FILE: stateFile, DB_FILE: dbFile };
 
 try {
@@ -30,6 +39,14 @@ try {
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env: { ...env, DB_FILE: invalidDb } }),
     (e) => e.code === 'SQLITE_DATABASE_INVALID',
+  );
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, DB_FILE: wrongSchemaDb } }),
+    (e) => e.code === 'SQLITE_SCHEMA_INVALID',
+  );
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, DB_FILE: malformedStateDb } }),
+    (e) => e.code === 'SQLITE_STATE_INVALID',
   );
 
   assert.throws(
