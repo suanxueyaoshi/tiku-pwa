@@ -152,13 +152,13 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
     fail('AI_KEY_SOURCE_CONFLICT', '环境变量 AI_SETUP_KEK 与数据目录密钥文件不一致；拒绝启动，避免密钥来源歧义');
   }
   const effectiveKek = externalKekBytes || fileKekBytes;
-  if (hasSetup && !hasKek && !externalKekValid) {
+  if (hasSetup && !hasKek && !Boolean(externalKekBytes)) {
     fail('AI_KEY_PAIR_INCOMPLETE', '存在 AI 配置但缺少有效解密密钥；拒绝启动以避免密钥无法解密');
   }
   // shared.js 导入时会在缺少密钥文件时自动生成 .ai-kek。
   // 实验性安全启动器不得在预检通过后悄悄创建任何持久数据，因此无论是否已有 AI 配置，
   // 都要求已有有效密钥文件或显式提供外部 32 字节密钥。
-  if (!hasKek && !externalKekValid) {
+  if (!hasKek && !Boolean(externalKekBytes)) {
     fail('AI_KEY_MISSING', '缺少现有 AI 密钥文件或有效 AI_SETUP_KEK；为避免启动时自动生成密钥，拒绝启动');
   }
 
