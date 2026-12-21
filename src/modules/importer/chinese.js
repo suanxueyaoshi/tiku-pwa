@@ -47,7 +47,7 @@ function nextPaperStartLineCn(lines, titleIndex) {
   if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
   for (let i = titleIndex + 1; i < Math.min(lines.length, titleIndex + 17); i += 1) {
     const line = String(lines[i] ?? '').trim();
-    if (!line || NOISE.some((re) => re.test(line))) continue;
+    if (!line || /^\\[\\[PAGE:\\d+\\]\\]$/.test(line) || NOISE.some((re) => re.test(line))) continue;
     if (PART_LINE.test(line) || GROUP_LINE.test(line)) continue;
     const n = NUM_LINE.exec(line);
     if (n) return Number(n[1]) === 1 ? i : -1;
