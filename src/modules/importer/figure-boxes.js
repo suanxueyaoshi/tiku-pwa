@@ -73,8 +73,21 @@ function layoutQuestionBands(layout) {
 function ownerByLayout(bbox, bands) {
   if (!bbox || !bands.length) return '';
   const cy = (bbox[1] + bbox[3]) / 2;
-  // 图中心必须落在某两题 band 之间的空隙，且不落在任何题 band 内部。
-  // 落在 band 内部时说明它就在那题的文本流里，交给原逻辑，不动。
+
+  // 并排题图：图框可能纵向压在相邻题号文本 band 上，中心甚至落在下一题 band 内。
+  // 只考虑有实质纵向重叠的 band（至少 20px，且至少占该 band 高度 30%）；
+  // 候选中恰好只有一道题带有图指示词时，才把图归给它。多题都提示/都不提示
+  // 都视为歧义，继续走原文本流，不猜题号。
+  const overlapping = bands.filter((band) => {
+    const height = Math.max(0, band.y2 - band.y1);
+    const overlap = Math.max(0, Math.min(bbox[3], band.y2) - Math.max(bbox[1], band.y1));
+    return height > 0 && overlap >= 20 && overlap >= height * 0.3;
+  });
+  const hinted = overlapping.filter((band) => band.hint);
+  if (hinted.length === 1) return hinted[0].no;
+
+  // 原有「图在两题之间的空隙」规则保持不变。
+  // 图中心落在题号 band 内、但上面的重叠规则无法唯一判断时，交回文本流逻辑。
   for (const band of bands) {
     if (cy >= band.y1 - 6 && cy <= band.y2 + 6) return '';
   }
@@ -82,12 +95,10 @@ function ownerByLayout(bbox, bands) {
     const upper = bands[i];
     const lower = bands[i + 1];
     if (cy > upper.y2 + 6 && cy < lower.y1 - 6) {
-      // 只认「下方题要图、上方题不要图」这种明确信号；
-      // 两题都要图、或都不要图，属于歧义，交回原逻辑，不强行改。
       if (lower.hint && !upper.hint) return lower.no;
       return '';
     }
-    if (cy <= upper.y2 + 6) break; // 已越过图所在位置，还没找到就放弃
+    if (cy <= upper.y2 + 6) break;
   }
   return '';
 }
