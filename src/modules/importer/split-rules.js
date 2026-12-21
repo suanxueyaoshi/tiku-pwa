@@ -438,7 +438,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   push();
 
   // 整篇没有题号：把卷头整段当成一条草稿（不丢内容），并打标记
-  if (questions.length) questions[questions.length - 1].lineEnd = lines.length;
+  if (questions.length) questions[questions.length - 1].lineEnd = Math.max(0, lines.length - 1);
 
   if (!sawNumber) {
     if (!questions.length && preamble.length) {
