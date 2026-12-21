@@ -68,7 +68,10 @@ await test('并排题图：没有唯一图指示词时不猜，保留未归属�
     { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 某运动队进行接力赛排列组合。' },
   ]];
   const figs = parseFigureBoxes(md, layout);
-  assert.equal(figs.length, 0, '候选不唯一/无提示时必须保留未归属，不能回退到最近题号');
+  assert.equal(figs.length, 1, '歧义图必须保留记录，不能丢弃或挂到最近题号');
+  assert.equal(figs[0].no, '', '歧义图不得归属任何题目');
+  assert.equal(figs[0].unassigned, true);
+  assert.equal(figs[0].reason, 'ambiguous-layout-owner');
 });
 
 await test('并排题图：两题都提示有图时不猜，图注仍优先', () => {
