@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createCipheriv } from 'node:crypto';
 import { validateExternalDataConfig } from './local-data-preflight.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-data-preflight-'));
@@ -97,6 +98,44 @@ try {
   assert.equal(readFileSync(join(dataDir, 'ai-setup.json'), 'utf8'), plaintextSetup);
   writeFileSync(join(dataDir, 'ai-setup.json'), '{}');
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
+
+  // 使用纯合成密钥/密文验证：不能只看 KEK 长度，必须实际通过 AES-GCM 标签校验。
+  const syntheticKek = Buffer.alloc(32, 7);
+  const iv = Buffer.alloc(12, 3);
+  const cipher = createCipheriv('aes-256-gcm', syntheticKek, iv);
+  cipher.setAAD(Buffer.from('syntheticUser:apiKey:v1', 'utf8'));
+  const ciphertext = Buffer.concat([cipher.update('synthetic-api-key', 'utf8'), cipher.final()]);
+  const encryptedValue = 'enc:v1:' + [
+    iv.toString('base64url'),
+    cipher.getAuthTag().toString('base64url'),
+    ciphertext.toString('base64url'),
+  ].join('.');
+  writeFileSync(join(dataDir, 'ai-setup.json'), JSON.stringify({
+    syntheticUser: { apiKey: encryptedValue },
+  }));
+  assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: Buffer.alloc(32, 8).toString('base64') } }),
+    (e) => e.code === 'AI_KEY_SOURCE_CONFLICT',
+  );
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: 'not-a-valid-32-byte-key' } }),
+    (e) => e.code === 'AI_ENV_KEY_INVALID',
+  );
+  rmSync(join(dataDir, '.ai-kek'));
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: Buffer.alloc(32, 8).toString('base64') } }),
+    (e) => e.code === 'AI_KEY_DECRYPT_FAILED',
+  );
+  writeFileSync(join(dataDir, '.ai-kek'), syntheticKek.toString('base64'));
+  writeFileSync(join(dataDir, 'ai-setup.json'), JSON.stringify({
+    syntheticUser: { apiKey: 'enc:v1:malformed-envelope' },
+  }));
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_KEY_DECRYPT_FAILED',
+  );
+  writeFileSync(join(dataDir, 'ai-setup.json'), '{}');
 
   // 安全启动器不得依赖 shared.js 首次启动时自动生成 KEK。
   // 即使没有 AI 配置，也必须预先存在密钥文件或显式提供外部密钥。
