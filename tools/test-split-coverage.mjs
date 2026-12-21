@@ -12,7 +12,13 @@ import { diffHtml } from './lib/coverage-html.mjs';
 
 const FIX = (name) => join(process.cwd(), 'tools', 'fixtures', name);
 const redCount = (html) => (html.match(/#ffe0e0/g) ?? []).length;
-const sourceOf = (r, q) => (r.lines ?? []).slice(q.lineStart ?? 0, q.lineEnd ?? 0).join('\n');
+const sourceOf = (r, q) => {
+  const lines = r.lines ?? [];
+  const start = Number(q.lineStart) || 0;
+  const rawEnd = Number(q.lineEnd);
+  const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
+  return lines.slice(start, end).join('\\n');
+};
 
 await test('语文真实卷：29 题、第 24 题的红底归零（整篇材料不再被误报丢失）', () => {
   const r = splitPaper(readFileSync(FIX('语文春季高考2026.txt'), 'utf8'), { subject: 'chinese' });
@@ -83,9 +89,22 @@ await test('真·无主行自动回收到相邻题目，不再留给老师手工
   }, 'math');
   assert.equal(r.recoveredLines.length, 1);
   assert.equal(r.recoveredLines[0].no, '1');
+  assert.equal(r.questions[0].lineEnd, 2, '回收行索引 2 后，闭区间 lineEnd 应等于 2');
   assert.ok(r.questions[0].stem.includes('这是一行被漏掉的原文内容'), '回收内容须进题干');
   assert.ok(r.warnings.some((w) => w.includes('自动回收')));
   assert.equal(redCount(diffHtml(sourceOf(r, r.questions[0]), r.questions[0].ownedText)), 0);
+});
+
+await test('缺失区间推断采用 0-based 闭区间，最后一题覆盖到最后一行', () => {
+  const r = finalizeSplit({
+    questions: [
+      { no: '1', stem: '题干一', options: [] },
+      { no: '2', stem: '题干二', options: [] },
+    ],
+    lines: ['1. 题干一', '第一题末行', '2. 题干二', '第二题末行'],
+    warnings: [],
+  }, 'english');
+  assert.deepEqual(r.questions.map((q) => [q.lineStart, q.lineEnd]), [[0, 1], [2, 3]]);
 });
 
 await test('答案/解析、选项、版式行不会被误回收进题干', () => {
