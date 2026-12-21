@@ -70,7 +70,7 @@ try {
   const page = await fetch(started.url);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type') || '', /text\/html/);
-  assert.match(await page.text(), /<html[\\s>]/i);
+  assert.match(await page.text(), /<html[\s>]/i);
   console.log('safe launcher synthetic end-to-end service startup: PASS');
 
   // 故障注入：页面子进程立即异常退出，必须回收刚启动的后端子进程。
