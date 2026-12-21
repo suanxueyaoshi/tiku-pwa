@@ -123,7 +123,7 @@ await test('汇编中的新卷标题切断上一题，但保留下一套卷全�
     '1. 另一套卷第一题',
     'A. 选项甲',
     'B. 选项乙',
-  ].join('\\n');
+  ].join('\n');
   const r = splitPaper(raw, { subject: 'math' });
   assert.equal(r.questions.length, 2, '两套卷的题目都必须保留');
   const q30 = r.questions.find((q) => String(q.no) === '30');
@@ -143,7 +143,7 @@ await test('普通题干中的年份标题文字不会被误判为新卷边界',
     '2020年山东省普通高校招生春季考试数学试题',
     '这只是题干引用的资料标题，不是新卷起点。',
     '2. 第二题',
-  ].join('\\n');
+  ].join('\n');
   const r = splitPaper(raw, { subject: 'math' });
   assert.equal(r.paperBoundaries?.length ?? 0, 0, '后续第一道题不是1，不应触发分卷');
   assert.equal(r.questions.length, 2, '普通题目数量不应变化');
