@@ -12,10 +12,11 @@ mkdirSync(appRoot);
 mkdirSync(dataDir);
 const stateFile = join(dataDir, 'state.json');
 const dbFile = join(dataDir, 'state.db');
-writeFileSync(stateFile, JSON.stringify({ users: [], questions: [] }));
+const initialState = { users: [], questions: [] };
+writeFileSync(stateFile, JSON.stringify(initialState));
 const db = new DatabaseSync(dbFile);
 db.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
-db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify({ users: [] }));
+db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify(initialState));
 db.close();
 const wrongSchemaDb = join(dataDir, 'wrong-schema.db');
 const wrongDb = new DatabaseSync(wrongSchemaDb);
@@ -33,6 +34,14 @@ try {
   const valid = validateExternalDataConfig({ appRoot, env });
   assert.equal(valid.dataDir, dataDir);
   assert.equal(valid.aiConfigured, false);
+
+  // 主 SQLite 状态与 JSON 快照必须一致；不一致时不能静默挑选其中一个。
+  writeFileSync(stateFile, JSON.stringify({ users: [], questions: [], stale: true }));
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'STATE_SNAPSHOT_MISMATCH',
+  );
+  writeFileSync(stateFile, JSON.stringify(initialState));
 
   // 非 SQLite 文件必须在服务端导入前被拒绝，不能让 store.js 尝试创建/覆盖结构。
   const invalidDb = join(dataDir, 'not-sqlite.db');
@@ -132,7 +141,7 @@ try {
       appRoot,
       env: { ...env, STORE: 'pglite', PGLITE_DIR: join(root, 'missing-pglite') },
     }),
-    (e) => e.code === 'DATA_DIR_MISSING',
+    (e) => e.code === 'PGLITE_MODE_UNSUPPORTED',
   );
 
   console.log('✓ 本机数据目录与 SQLite 只读完整性预检：合成测试全部通过（无真实数据）');
