@@ -320,7 +320,7 @@ export function splitPaperEnglish(rawText) {
     const meta = sec.meta;
 
     const secStart = sec.idxs[0] ?? 0;
-    const secEnd = (sec.idxs[sec.idxs.length - 1] ?? secStart) + 1;
+    const secEnd = sec.idxs[sec.idxs.length - 1] ?? secStart;
 
     if (t === 'writing') {
       const lines = sec.lines;
@@ -344,7 +344,7 @@ export function splitPaperEnglish(rawText) {
             stem: q.stem, options: q.options, type: t === 'listening' ? 'listening' : 'choice',
             score: meta.perScore, materialId: null,
             lineStart: sec.idxs[startAt] ?? secStart,
-            lineEnd: (sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart) + 1,
+            lineEnd: sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart,
           }));
         } else i += 1;
       }
@@ -388,7 +388,7 @@ export function splitPaperEnglish(rawText) {
         const q = parseQuestionBlock(sec.lines, i);
         if (!q) { i += 1; continue; }
         q.lineStart = sec.idxs[startAt] ?? secStart;
-        q.lineEnd = (sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart) + 1;
+        q.lineEnd = sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart;
         unit.qIdx.push(q);
         i = q.end;
       } else {
