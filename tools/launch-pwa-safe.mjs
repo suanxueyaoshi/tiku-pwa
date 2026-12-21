@@ -52,14 +52,18 @@ function startOwned(script, env, label) {
     windowsHide: true,
     stdio: 'ignore',
   });
-  child.once('error', () => {});
+  const owned = { child, label, spawnError: null };
+  child.once('error', (error) => { owned.spawnError = error; });
   child.unref();
-  return { child, label };
+  return owned;
 }
 
 async function waitFor(port, owned, timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
+    if (owned.spawnError) {
+      throw new Error(`${owned.label} 启动失败（无法创建子进程）：${owned.spawnError.message}`);
+    }
     if (owned.child.exitCode !== null || owned.child.signalCode) {
       throw new Error(`${owned.label} 启动失败（进程已退出）。`);
     }
