@@ -139,10 +139,9 @@ export async function render(el) {
           <div class="ac-metric"><div class="k">已跳过</div><div class="v">${r.rejected.length}</div></div>
           <div class="ac-metric"><div class="k">覆盖率</div><div class="v">${r.pi.coverage == null ? '—' : r.pi.coverage + '%'}</div></div>
         </div>
-        ${r.blocks.length ? `<div style="font-weight:650;margin:4px 0 9px;font-size:var(--f-sm)">以下阻塞项必须清掉：</div>
-          ${r.blocks.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.kind)}</b><span>${esc(x.msg)}</span></div>`).join('')}`
-        : `<div class="ac-ok">没有结构性阻塞项；但仍须完成页面列出的人工核验。</div>`}
-        ${r.notes.length ? `<div class="row" style="gap:8px;margin-top:10px">${r.notes.map((n) => `<span class="ac-chip amber">${esc(n.kind)}：${esc(n.msg)}</span>`).join('')}</div>` : ''}
+        ${r.blockers.length ? `<div style="font-weight:650;margin:4px 0 9px;font-size:var(--f-sm)">阻塞项：</div>${r.blockers.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.code)}</b><span>${esc(x.msg)}</span></div>`).join('')}` : `<div class="ac-ok">没有结构性阻塞项；仍须完成下列人工核验。</div>`}
+        ${r.reviews.length ? `<div style="font-weight:650;margin:12px 0 8px;font-size:var(--f-sm)">待人工核验：</div>${r.reviews.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.code)}</b><span>${esc(x.msg)}</span></div>`).join('')}` : ''}
+        ${r.notes.length ? `<div class="row" style="gap:8px;margin-top:10px">${r.notes.map((n) => `<span class="ac-chip amber">${esc(n)}</span>`).join('')}</div>` : ''}
         <div class="row" style="margin-top:14px;gap:8px">
           <button class="btn" data-to-proof>回到逐题校对</button>
         </div>
