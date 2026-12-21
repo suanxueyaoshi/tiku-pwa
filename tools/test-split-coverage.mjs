@@ -15,7 +15,7 @@ const redCount = (html) => (html.match(/#ffe0e0/g) ?? []).length;
 const sourceOf = (r, q) => {
   const lines = r.lines ?? [];
   const start = Number(q.lineStart) || 0;
-  const rawEnd = Number(q.lineEnd);
+  const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
   const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
   return lines.slice(start, end).join('\\n');
 };
@@ -93,6 +93,13 @@ await test('真·无主行自动回收到相邻题目，不再留给老师手工
   assert.ok(r.questions[0].stem.includes('这是一行被漏掉的原文内容'), '回收内容须进题干');
   assert.ok(r.warnings.some((w) => w.includes('自动回收')));
   assert.equal(redCount(diffHtml(sourceOf(r, r.questions[0]), r.questions[0].ownedText)), 0);
+});
+
+await test('数学切题最后一题的闭区间不越过原文末行', () => {
+  const r = splitPaper('1. 第一题题干\\n2. 第二题题干\\n第二题最后一行', { subject: 'math' });
+  const last = r.questions.at(-1);
+  assert.ok(last, '应切出最后一题');
+  assert.equal(last.lineEnd, r.lines.length - 1);
 });
 
 await test('缺失区间推断采用 0-based 闭区间，最后一题覆盖到最后一行', () => {
