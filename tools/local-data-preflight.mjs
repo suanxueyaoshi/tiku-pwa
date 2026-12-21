@@ -1,6 +1,7 @@
 // 本机稳定启动器的数据目录预检。必须在动态导入 server/src/app.js 之前调用。
 // 只读：不创建目录、不创建数据库、不生成 AI KEK、不迁移文件。
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { createDecipheriv } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -123,26 +124,34 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
   // shared.js 首次启动会自动生成 .ai-kek，即使老师尚未保存 ai-setup.json。
   // 因此「仅 KEK」是合法的未配置状态；反过来只有加密配置却没有 KEK 才无法解密，必须拒绝。
   const externalKek = String(env.AI_SETUP_KEK || '').trim();
-  let externalKekValid = false;
+  let externalKekBytes = null;
   if (externalKek) {
     const bytes = /^[0-9a-f]{64}$/i.test(externalKek)
       ? Buffer.from(externalKek, 'hex')
       : Buffer.from(externalKek, 'base64');
-    externalKekValid = bytes.length === 32;
+    if (bytes.length !== 32) {
+      fail('AI_ENV_KEY_INVALID', 'AI_SETUP_KEK 格式无效；拒绝启动，避免运行时选择另一把密钥');
+    }
+    externalKekBytes = bytes;
   }
+  let fileKekBytes = null;
   if (hasKek) {
     regularFile(aiKek, 'AI_SETUP_KEK_FILE');
     // shared.js 会把无效 .ai-kek 当作缺失并生成新密钥；若 ai-setup.json
     // 已含旧密文，这会覆盖旧密钥并使配置永久无法解密。必须在导入服务端前拒绝。
-    let fileKekValid = false;
     try {
       const rawKek = readFileSync(aiKek, 'utf8').trim();
-      fileKekValid = Buffer.from(rawKek, 'base64').length === 32;
+      const bytes = Buffer.from(rawKek, 'base64');
+      if (bytes.length === 32) fileKekBytes = bytes;
     } catch { /* 统一按无效密钥处理，不输出文件内容 */ }
-    if (!fileKekValid) {
+    if (!fileKekBytes) {
       fail('AI_KEY_FILE_INVALID', 'AI 密钥文件格式无效；为防止服务端生成新密钥覆盖旧密钥，拒绝启动');
     }
   }
+  if (externalKekBytes && fileKekBytes && !externalKekBytes.equals(fileKekBytes)) {
+    fail('AI_KEY_SOURCE_CONFLICT', '环境变量 AI_SETUP_KEK 与数据目录密钥文件不一致；拒绝启动，避免密钥来源歧义');
+  }
+  const effectiveKek = externalKekBytes || fileKekBytes;
   if (hasSetup && !hasKek && !externalKekValid) {
     fail('AI_KEY_PAIR_INCOMPLETE', '存在 AI 配置但缺少有效解密密钥；拒绝启动以避免密钥无法解密');
   }
@@ -173,6 +182,35 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
     );
     if (needsMigration) {
       fail('AI_SETUP_MIGRATION_REQUIRED', 'AI 配置含旧版明文密钥；服务端启动时会自动加密并改写文件。为避免未经确认的写入，安全启动器拒绝启动');
+    }
+
+    // 仅校验密文，不保留、不输出解密结果。长度正确的错误 KEK 也必须在启动前被发现。
+    for (const [userId, record] of Object.entries(setupValue)) {
+      for (const field of ['apiKey', 'secondaryApiKey', 'paddleApiKey']) {
+        const value = record?.[field];
+        if (!value) continue;
+        if (typeof value !== 'string' || !value.startsWith('enc:v1:')) {
+          fail('AI_SETUP_MIGRATION_REQUIRED', 'AI 配置含未加密密钥；为避免启动时自动迁移写入，安全启动器拒绝启动');
+        }
+        if (!effectiveKek) {
+          fail('AI_KEY_PAIR_INCOMPLETE', '存在加密 AI 配置但没有可用解密密钥；拒绝启动');
+        }
+        try {
+          const parts = value.slice('enc:v1:'.length).split('.');
+          if (parts.length !== 3) throw new Error('invalid cipher envelope');
+          const [iv, tag, ciphertext] = parts.map((part) => Buffer.from(part, 'base64url'));
+          if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+            throw new Error('invalid cipher envelope');
+          }
+          const decipher = createDecipheriv('aes-256-gcm', effectiveKek, iv);
+          decipher.setAAD(Buffer.from(`${userId}:${field}:v1`, 'utf8'));
+          decipher.setAuthTag(tag);
+          // final() 验证 GCM authentication tag；明文只存在于此局部表达式中。
+          Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+        } catch {
+          fail('AI_KEY_DECRYPT_FAILED', 'AI 配置密文无法通过只读完整性校验；密钥可能不匹配或配置已损坏，拒绝启动');
+        }
+      }
     }
   }
 
