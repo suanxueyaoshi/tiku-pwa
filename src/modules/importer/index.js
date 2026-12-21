@@ -66,7 +66,15 @@ export function dedupeDrafts(items = []) {
  * 只合并「题号相同且题干明显同源」的副本；真正不同卷的相同题号（题号重启、章节模式）
  * 靠题干不相近保留下来，不改 shouldKeepDuplicateNos 的既有行为。
  */
-export function mergeDuplicateDrafts(items = []) {
+function paperIndexForQuestion(question, paperBoundaries = []) {
+  const lineStart = Number(question?.lineStart);
+  if (!Number.isFinite(lineStart)) return 0;
+  return paperBoundaries.reduce((index, boundary) => (
+    lineStart >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+}
+
+export function mergeDuplicateDrafts(items = [], paperBoundaries = []) {
   const plain = (s) => String(s ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？（）()\[\]【】《》“”‘’]/g, '');
   const union = (a, b) => {
     const out = [];
@@ -85,6 +93,8 @@ export function mergeDuplicateDrafts(items = []) {
     let at = -1;
     for (let i = 0; i < out.length; i += 1) {
       if (String(out[i]?.no ?? '').trim() !== no) continue;
+      // 同一题号只允许在同一套试卷内合并；汇编边界两侧即使题干相似也必须保留。
+      if (paperIndexForQuestion(out[i], paperBoundaries) !== paperIndexForQuestion(q, paperBoundaries)) continue;
       const prev = plain(out[i]?.stem);
       if (!cur || !prev) { if (cur === prev) { at = i; break; } continue; }
       const short = cur.length <= prev.length ? cur : prev;
@@ -319,7 +329,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   };
   // 同题号合并要在 attachUrlImages 之前：被切散的副本里可能带着选项图和 [[IMG:n]]，
   // 先合并再挂图，图才不会跟着被丢掉（2022 第18题就是这种情况）。
-  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions).map((q0) => {
+  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, split.paperBoundaries ?? []).map((q0) => {
     const rawSource = sourceOf(q0);
     // 题末那一行孤立的 [[PAGE:n]] 是「下一页/答案区」的标记，不属于本题。
     // 不剥掉的话末题（如 2022 第30题）会把紧邻的答案页号 9 当成自己的来源页。
