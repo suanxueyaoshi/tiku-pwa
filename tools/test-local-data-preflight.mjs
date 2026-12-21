@@ -26,7 +26,7 @@ try {
   );
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env: { ...env, DATA_DIR: appRoot } }),
-    (e) => e.code === 'DATA_DIR_INSIDE_APP',
+    (e) => e.code === 'DATA_DIR_OVERLAPS_APP',
   );
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env: { ...env, STATE_FILE: join(root, 'outside.json') } }),
