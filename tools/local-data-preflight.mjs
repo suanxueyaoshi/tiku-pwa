@@ -83,7 +83,7 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
       }
     }
   } catch (error) {
-    if (error?.code === 'SQLITE_INTEGRITY_FAILED') throw error;
+    if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID'].includes(error?.code)) throw error;
     fail('SQLITE_DATABASE_INVALID', 'DB_FILE 不是可读取的 SQLite 数据库，或数据库文件已损坏；拒绝启动');
   } finally {
     try { sqlite?.close(); } catch { /* 只读连接清理 */ }
