@@ -103,6 +103,7 @@ export async function startSafePwa({ env = process.env, openBrowser = false, scr
     DATA_DIR: data.dataDir,
     STATE_FILE: data.stateFile,
     DB_FILE: data.dbFile,
+    STRICT_STORAGE_PREFLIGHT: '1',
     ...(data.pgliteDir ? { PGLITE_DIR: data.pgliteDir } : {}),
     HOST,
   };
