@@ -1,0 +1,94 @@
+// 本机稳定启动器的数据目录预检。必须在动态导入 server/src/app.js 之前调用。
+// 只读：不创建目录、不创建数据库、不生成 AI KEK、不迁移文件。
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  throw error;
+}
+
+function inside(parent, child) {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+}
+
+function requiredAbsolute(env, key) {
+  const value = String(env[key] || '').trim();
+  if (!value) fail('DATA_CONFIG_MISSING', `缺少 ${key}，拒绝启动正式数据模式`);
+  if (!isAbsolute(value)) fail('DATA_CONFIG_NOT_ABSOLUTE', `${key} 必须是绝对路径`);
+  return resolve(value);
+}
+
+function regularFile(file, key) {
+  if (!existsSync(file)) fail('DATA_FILE_MISSING', `${key} 指向的文件不存在`);
+  const stat = lstatSync(file);
+  if (stat.isSymbolicLink() || !stat.isFile()) fail('DATA_FILE_UNSAFE', `${key} 必须是普通文件，不能是符号链接`);
+  return realpathSync(file);
+}
+
+function directory(dir, key) {
+  if (!existsSync(dir)) fail('DATA_DIR_MISSING', `${key} 指向的目录不存在；预检不会自动创建`);
+  const stat = lstatSync(dir);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) fail('DATA_DIR_UNSAFE', `${key} 必须是普通目录，不能是符号链接`);
+  return realpathSync(dir);
+}
+
+/**
+ * 验证正式运行版的数据路径。此函数不执行任何写入。
+ * appRoot 是当前版本的程序根目录；所有持久数据必须位于 appRoot 之外。
+ */
+export function validateExternalDataConfig({ appRoot, env = process.env } = {}) {
+  if (!appRoot || !isAbsolute(appRoot)) fail('APP_ROOT_INVALID', 'appRoot 必须是绝对路径');
+  const app = realpathSync(resolve(appRoot));
+  const data = requiredAbsolute(env, 'DATA_DIR');
+  const state = requiredAbsolute(env, 'STATE_FILE');
+  const db = requiredAbsolute(env, 'DB_FILE');
+
+  const dataReal = directory(data, 'DATA_DIR');
+  if (inside(app, dataReal)) fail('DATA_DIR_INSIDE_APP', 'DATA_DIR 必须位于程序目录之外，避免更新覆盖用户数据');
+
+  const stateReal = regularFile(state, 'STATE_FILE');
+  const dbReal = regularFile(db, 'DB_FILE');
+  if (!inside(dataReal, stateReal) || !inside(dataReal, dbReal)) {
+    fail('DATA_FILE_OUTSIDE_ROOT', 'STATE_FILE 和 DB_FILE 必须位于 DATA_DIR 内');
+  }
+
+  let stateValue;
+  try {
+    stateValue = JSON.parse(readFileSync(stateReal, 'utf8'));
+  } catch {
+    fail('STATE_JSON_INVALID', 'STATE_FILE 不是有效 JSON；为保护原数据，拒绝启动');
+  }
+  if (!stateValue || typeof stateValue !== 'object' || Array.isArray(stateValue)) {
+    fail('STATE_JSON_INVALID', 'STATE_FILE 顶层结构无效；为保护原数据，拒绝启动');
+  }
+
+  const aiSetup = resolve(data, 'ai-setup.json');
+  const aiKek = resolve(data, '.ai-kek');
+  const hasSetup = existsSync(aiSetup);
+  const hasKek = existsSync(aiKek);
+  if (hasSetup !== hasKek) fail('AI_KEY_PAIR_INCOMPLETE', 'AI 配置与加密密钥文件不成对；拒绝启动以避免密钥无法解密');
+  if (hasSetup) {
+    regularFile(aiSetup, 'AI_SETUP_FILE');
+    regularFile(aiKek, 'AI_SETUP_KEK_FILE');
+  }
+
+  let pglite = null;
+  if (String(env.STORE || '') === 'pglite') {
+    const configured = String(env.PGLITE_DIR || '').trim();
+    if (!configured || !isAbsolute(configured)) fail('PGLITE_PATH_INVALID', 'STORE=pglite 时必须提供绝对路径 PGLITE_DIR');
+    pglite = directory(configured, 'PGLITE_DIR');
+    if (!inside(dataReal, pglite)) fail('PGLITE_OUTSIDE_ROOT', 'PGLITE_DIR 必须位于 DATA_DIR 内');
+  }
+
+  return Object.freeze({
+    appRoot: app,
+    dataDir: dataReal,
+    stateFile: stateReal,
+    dbFile: dbReal,
+    pgliteDir: pglite,
+    aiConfigured: hasSetup,
+  });
+}
