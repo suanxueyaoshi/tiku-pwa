@@ -27,6 +27,7 @@ malformedDb.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json 
 malformedDb.prepare('INSERT INTO state(id,json) VALUES(1,?)').run('{broken');
 malformedDb.close();
 const env = { DATA_DIR: dataDir, STATE_FILE: stateFile, DB_FILE: dbFile };
+writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
 
 try {
   const valid = validateExternalDataConfig({ appRoot, env });
@@ -75,8 +76,19 @@ try {
   writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
 
-  // 首次启动会生成 KEK，但用户可能尚未配置 AI；仅 KEK 必须允许再次启动。
+  // 安全启动器不得依赖 shared.js 首次启动时自动生成 KEK。
+  // 即使没有 AI 配置，也必须预先存在密钥文件或显式提供外部密钥。
   rmSync(join(dataDir, 'ai-setup.json'));
+  rmSync(join(dataDir, '.ai-kek'));
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_KEY_MISSING',
+  );
+  assert.equal(
+    validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: Buffer.alloc(32, 7).toString('base64') } }).aiConfigured,
+    false,
+  );
+  writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, false);
 
   // 若有加密配置却没有文件 KEK，必须拒绝；显式外部 KEK 则由运行时提供。
