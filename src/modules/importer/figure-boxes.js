@@ -85,9 +85,11 @@ function ownerByLayout(bbox, bands) {
   });
   const hinted = overlapping.filter((band) => band.hint);
   if (hinted.length === 1) return hinted[0].no;
+  // 图框压住题号 band，但提示词不足以唯一归属：明确标记未归属，
+  // 调用方不得再退回 OCR 文本流最近题号，否则会复现本次修复要消除的错挂图。
+  if (overlapping.length) return '__UNASSIGNED__';
 
   // 原有「图在两题之间的空隙」规则保持不变。
-  // 图中心落在题号 band 内、但上面的重叠规则无法唯一判断时，交回文本流逻辑。
   for (const band of bands) {
     if (cy >= band.y1 - 6 && cy <= band.y2 + 6) return '';
   }
@@ -96,7 +98,7 @@ function ownerByLayout(bbox, bands) {
     const lower = bands[i + 1];
     if (cy > upper.y2 + 6 && cy < lower.y1 - 6) {
       if (lower.hint && !upper.hint) return lower.no;
-      return '';
+      return '__UNASSIGNED__';
     }
     if (cy <= upper.y2 + 6) break;
   }
@@ -160,6 +162,7 @@ export function parseFigureBoxes(markdown, layout = null) {
       // 图注没命中时：先用 layout 空间关系纠正「图夹在两题之间被归给上一题」的误判，
       // 判断不了再回退原文本流 nearest。无 layout 时 ownerByLayout 返回 ''，行为不变。
       const spaceOwner = no ? '' : ownerByLayout(b.bbox, bands);
+      if (spaceOwner === '__UNASSIGNED__') continue;
       push(no || spaceOwner || noBefore(events, i), b.page, b.bbox, 'placeholder');
     }
   }
