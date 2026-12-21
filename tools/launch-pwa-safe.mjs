@@ -105,6 +105,8 @@ export async function startSafePwa({ env = process.env, openBrowser = false, scr
     DB_FILE: data.dbFile,
     ...(data.pgliteDir ? { PGLITE_DIR: data.pgliteDir } : {}),
     HOST,
+    // 业务模块必须拒绝启动时自动迁移旧版明文 AI 配置；实验启动器只允许显式迁移。
+    TIKU_SAFE_LAUNCHER: '1',
   };
   const api = startOwned(scripts.api || join(APP_ROOT, 'server', 'src', 'app.js'), {
     ...childEnv, PORT: String(apiPort),
