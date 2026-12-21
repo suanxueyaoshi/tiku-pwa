@@ -41,7 +41,7 @@ async function dispatch(url) {
   return responsePromise;
 }
 
-const response = await dispatch('https://tiku.test/src/main.js?v=202612212300-280');
+const response = await dispatch('https://tiku.test/src/main.js?v=202612211337-280');
 assert.equal(response, cachedAsset, 'offline startup should return the precached asset');
 assert.equal(matchCalls.length, 2, 'try exact query match, then ignoreSearch fallback');
 assert.equal(matchCalls[0].options, null, 'first match must preserve exact URL semantics');
