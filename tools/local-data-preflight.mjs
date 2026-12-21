@@ -135,7 +135,29 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
   if (!hasKek && !externalKekValid) {
     fail('AI_KEY_MISSING', '缺少现有 AI 密钥文件或有效 AI_SETUP_KEK；为避免启动时自动生成密钥，拒绝启动');
   }
-  if (hasSetup) regularFile(aiSetup, 'AI_SETUP_FILE');
+
+  // routes/shared.js 导入时会把旧版明文 Key 自动加密并重写 ai-setup.json。
+  // 安全启动器只做预检，不允许在启动过程中隐式迁移，因此必须在导入 app.js 前识别并拒绝。
+  if (hasSetup) {
+    regularFile(aiSetup, 'AI_SETUP_FILE');
+    let setupValue;
+    try {
+      setupValue = JSON.parse(readFileSync(aiSetup, 'utf8'));
+    } catch {
+      fail('AI_SETUP_INVALID', 'AI 配置文件不是有效 JSON；拒绝启动');
+    }
+    if (!setupValue || typeof setupValue !== 'object' || Array.isArray(setupValue)) {
+      fail('AI_SETUP_INVALID', 'AI 配置文件顶层结构无效；拒绝启动');
+    }
+    const keyFields = ['apiKey', 'secondaryApiKey', 'paddleApiKey'];
+    const needsMigration = Object.values(setupValue).some((record) =>
+      record && typeof record === 'object' && !Array.isArray(record) &&
+      keyFields.some((field) => record[field] && !String(record[field]).startsWith('enc:v1:')),
+    );
+    if (needsMigration) {
+      fail('AI_SETUP_MIGRATION_REQUIRED', 'AI 配置含旧版明文密钥；服务端启动时会自动加密并改写文件。为避免未经确认的写入，安全启动器拒绝启动');
+    }
+  }
 
   let pglite = null;
   if (String(env.STORE || '') === 'pglite') {
