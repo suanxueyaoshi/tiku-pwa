@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -76,6 +76,17 @@ try {
     (e) => e.code === 'AI_KEY_FILE_INVALID',
   );
   writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
+  assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
+
+  // 明文 Key 会触发 routes/shared.js 在导入时自动迁移；安全启动器必须在启动前拒绝。
+  const plaintextSetup = JSON.stringify({ syntheticUser: { apiKey: 'synthetic-plaintext-key' } });
+  writeFileSync(join(dataDir, 'ai-setup.json'), plaintextSetup);
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_SETUP_MIGRATION_REQUIRED',
+  );
+  assert.equal(readFileSync(join(dataDir, 'ai-setup.json'), 'utf8'), plaintextSetup);
+  writeFileSync(join(dataDir, 'ai-setup.json'), '{}');
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
 
   // 安全启动器不得依赖 shared.js 首次启动时自动生成 KEK。
