@@ -422,16 +422,16 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
-      "id": "test-check-layers.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
-    },
-    {
       "id": "test-check-latex.mjs",
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-layers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
     },
     {
       "id": "test-check-syntax.mjs",
@@ -1623,6 +1623,12 @@
       "required_assets": [
         "_产出/_test01.docx"
       ]
+    },
+    {
+      "id": "test-sw-offline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
     },
     {
       "id": "test-sw-version.mjs",
