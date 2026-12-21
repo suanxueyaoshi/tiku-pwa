@@ -42,6 +42,64 @@ await test('答案区的图形不能混进题干（同题号会有解析辅助�
   assert.deepEqual(figs[0].bbox, [10, 10, 100, 100]);
 });
 
+await test('并排题图：图框纵向压住相邻题 band 时，唯一提示「如图」的题优先', () => {
+  const md = [
+    '8. 如图所示，已知直线 m 与 l 垂直。',
+    '9. 某运动队进行接力赛排列组合。',
+    '![](page=2,bbox=[981,1163,1191,1347])',
+  ].join('\\n');
+  const layout = [[
+    { label: 'text', bbox_2d: [10, 1155, 973, 1242], content: '8. 如图所示，已知直线 m 与 l 垂直。' },
+    { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 某运动队进行接力赛排列组合。' },
+  ]];
+  const figs = parseFigureBoxes(md, layout);
+  assert.equal(figs.length, 1);
+  assert.equal(figs[0].no, '8', '不能因 OCR 文本流先出现第9题而把并排图错挂给第9题');
+});
+
+await test('并排题图：没有唯一图指示词时不猜，保留文本流归属', () => {
+  const md = [
+    '8. 直线 m 与 l 的关系。',
+    '9. 某运动队进行接力赛排列组合。',
+    '![](page=2,bbox=[981,1163,1191,1347])',
+  ].join('\\n');
+  const layout = [[
+    { label: 'text', bbox_2d: [10, 1155, 973, 1242], content: '8. 直线 m 与 l 的关系。' },
+    { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 某运动队进行接力赛排列组合。' },
+  ]];
+  const figs = parseFigureBoxes(md, layout);
+  assert.equal(figs[0].no, '9', '候选不唯一/无提示时必须回退原逻辑');
+});
+
+await test('并排题图：两题都提示有图时不猜，图注仍优先', () => {
+  const md = [
+    '8. 如图所示，求直线。',
+    '9. 图中阴影部分的面积。',
+    '![](page=2,bbox=[981,1163,1191,1347])',
+    '第9题图',
+  ].join('\\n');
+  const layout = [[
+    { label: 'text', bbox_2d: [10, 1155, 973, 1242], content: '8. 如图所示，求直线。' },
+    { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 图中阴影部分的面积。' },
+  ]];
+  const figs = parseFigureBoxes(md, layout);
+  assert.equal(figs[0].no, '9', '图注优先级高于空间启发式');
+});
+
+await test('原有两题之间的 R2 空隙规则保持不变', () => {
+  const md = [
+    '12. 求函数值。',
+    '![](page=2,bbox=[100,170,300,210])',
+    '13. 如图所示，求圆柱体积。',
+  ].join('\\n');
+  const layout = [[
+    { label: 'text', bbox_2d: [10, 100, 500, 160], content: '12. 求函数值。' },
+    { label: 'text', bbox_2d: [10, 220, 500, 280], content: '13. 如图所示，求圆柱体积。' },
+  ]];
+  const figs = parseFigureBoxes(md, layout);
+  assert.equal(figs[0].no, '13');
+});
+
 await test('裁图：坏框/小框丢弃，好框按题号裁出', async () => {
   const cropper = {
     width: 1468, height: 2052,
