@@ -2,6 +2,7 @@
 // 必须先完成只读数据预检，之后才启动任何会导入业务模块的服务进程。
 import { spawn } from 'node:child_process';
 import net from 'node:net';
+import { once } from 'node:events';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateExternalDataConfig } from './local-data-preflight.mjs';
@@ -61,6 +62,14 @@ function startOwned(script, env, label) {
   return owned;
 }
 
+async function stopOwned(owned) {
+  const child = owned.child;
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const closed = once(child, 'close').catch(() => []);
+  try { child.kill(); } catch {}
+  await Promise.race([closed, sleep(4000)]);
+}
+
 async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
@@ -77,7 +86,7 @@ async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
   throw new Error(`${owned.label} 在规定时间内未就绪（HTTP 身份检查未通过）。${owned.stderrTail ? ` 子进程错误输出：${owned.stderrTail}` : ''}`);
 }
 
-export async function startSafePwa({ env = process.env, openBrowser = false } = {}) {
+export async function startSafePwa({ env = process.env, openBrowser = false, scripts = {} } = {}) {
   const apiPort = Number(env.API_PORT || 8787);
   const webPort = Number(env.WEB_PORT || 5177);
   assertPort(apiPort, 'API');
@@ -97,10 +106,10 @@ export async function startSafePwa({ env = process.env, openBrowser = false } = 
     ...(data.pgliteDir ? { PGLITE_DIR: data.pgliteDir } : {}),
     HOST,
   };
-  const api = startOwned(join(APP_ROOT, 'server', 'src', 'app.js'), {
+  const api = startOwned(scripts.api || join(APP_ROOT, 'server', 'src', 'app.js'), {
     ...childEnv, PORT: String(apiPort),
   }, '后端服务');
-  const web = startOwned(join(APP_ROOT, 'tools', 'dev-server.mjs'), {
+  const web = startOwned(scripts.web || join(APP_ROOT, 'tools', 'dev-server.mjs'), {
     ...childEnv,
     APP_ROOT,
     PORT: String(webPort),
@@ -112,9 +121,7 @@ export async function startSafePwa({ env = process.env, openBrowser = false } = 
     await waitFor(webPort, web, '/', 'web');
   } catch (error) {
     // 只终止本启动器创建的子进程，绝不按端口号杀未知进程。
-    for (const owned of [web, api]) {
-      try { if (owned.child.exitCode === null && owned.child.signalCode === null) owned.child.kill(); } catch {}
-    }
+    await Promise.all([stopOwned(web), stopOwned(api)]);
     throw error;
   }
 
