@@ -100,7 +100,7 @@ export async function render(el) {
       @media(max-width:900px){.ac-metrics{grid-template-columns:1fr 1fr}}
     </style>
     <div class="ac-head">
-      <div><h1>批次验收</h1><p style="margin:4px 0 0;color:var(--ink-3);font-size:var(--f-sm)">题号范围、公式/图片状态、答案来源都确认，批次才显示「可入库」。阻塞项没清完，入库按钮是禁用的。</p></div>
+      <div><h1>批次验收</h1><p style="margin:4px 0 0;color:var(--ink-3);font-size:var(--f-sm)">逐题审批后的批次审计报告；本页不执行批量入库。</p></div>
     </div>
     <div class="ac-flow">
       <span class="ac-step done">1 导入批次</span><span style="color:#b0b8c5">›</span>
@@ -110,7 +110,7 @@ export async function render(el) {
     </div>
 
     <div class="ac-card">
-      <div class="row"><b>选择要验收的批次</b><span class="spacer"></span><span class="hint" style="margin:0">共 ${batches.length} 个批次</span></div>
+      <div class="row"><b>选择要验收的批次</b><span class="spacer"></span><span class="hint" style="margin:0">共 ${batches.length} 个批次 · 未归批记录 ${ungrouped.length} 条</span></div>
       <div style="margin-top:8px">${batches.length ? batches.map((b) => `
         <div class="ac-batch">
           <div class="t"><b title="${esc(b.label)}">${esc(b.label)}</b><span>${b.items.length} 条草稿记录</span></div>
@@ -128,7 +128,7 @@ export async function render(el) {
     const pass = false;
     resultEl.innerHTML = `
       <div class="ac-card">
-        <div class="row"><h2 style="margin:0;font-size:var(--f-md)">验收：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${pass ? 'green' : 'red'}">${pass ? '可入库' : `阻塞 ${r.blocks.length} 项`}</span></div>
+        <div class="row"><h2 style="margin:0;font-size:var(--f-md)">验收：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${pass ? 'green' : 'red'}">${r.blockers.length ? `阻塞 ${r.blockers.length} 项` : `待人工核验 ${r.reviews.length} 项`}</span></div>
         <div class="ac-metrics">
           <div class="ac-metric"><div class="k">待校对</div><div class="v" style="color:${r.pending.length ? '#c53929' : '#14804a'}">${r.pending.length}</div></div>
           <div class="ac-metric"><div class="k">已通过</div><div class="v" style="color:#14804a">${r.approved.length}</div></div>
@@ -141,9 +141,8 @@ export async function render(el) {
         ${r.notes.length ? `<div class="row" style="gap:8px;margin-top:10px">${r.notes.map((n) => `<span class="ac-chip amber">${esc(n.kind)}：${esc(n.msg)}</span>`).join('')}</div>` : ''}
         <div class="row" style="margin-top:14px;gap:8px">
           <button class="btn" data-to-proof>回到逐题校对</button>
-          <button class="btn btn-primary" data-commit ${pass ? '' : 'disabled title="先清掉阻塞项"'}>${pass ? '查看题库' : '入库（待完成阻塞项）'}</button>
         </div>
-        <p class="hint" style="margin:9px 0 0">闸门规则：没确认的题不会入库；这里不做豁免、也不强制入库。清完阻塞项再回来点入库。</p>
+        <p class="hint" style="margin:9px 0 0">逐题入库由校对页审批闸门执行；本页只做事后核验。</p>
       </div>`;
     resultEl.querySelector('[data-to-proof]').addEventListener('click', () => goScreen('proof'));
     resultEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
