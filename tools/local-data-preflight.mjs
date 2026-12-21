@@ -71,9 +71,16 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
   const hasKek = existsSync(aiKek);
   // shared.js 首次启动会自动生成 .ai-kek，即使老师尚未保存 ai-setup.json。
   // 因此「仅 KEK」是合法的未配置状态；反过来只有加密配置却没有 KEK 才无法解密，必须拒绝。
-  const hasExternalKek = Boolean(String(env.AI_SETUP_KEK || '').trim());
-  if (hasSetup && !hasKek && !hasExternalKek) {
-    fail('AI_KEY_PAIR_INCOMPLETE', '存在 AI 配置但缺少解密密钥；拒绝启动以避免密钥无法解密');
+  const externalKek = String(env.AI_SETUP_KEK || '').trim();
+  let externalKekValid = false;
+  if (externalKek) {
+    const bytes = /^[0-9a-f]{64}$/i.test(externalKek)
+      ? Buffer.from(externalKek, 'hex')
+      : Buffer.from(externalKek, 'base64');
+    externalKekValid = bytes.length === 32;
+  }
+  if (hasSetup && !hasKek && !externalKekValid) {
+    fail('AI_KEY_PAIR_INCOMPLETE', '存在 AI 配置但缺少有效解密密钥；拒绝启动以避免密钥无法解密');
   }
   if (hasSetup) regularFile(aiSetup, 'AI_SETUP_FILE');
   if (hasKek) regularFile(aiKek, 'AI_SETUP_KEK_FILE');
