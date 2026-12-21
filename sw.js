@@ -100,7 +100,11 @@ self.addEventListener('fetch', (event) => {
         return await fetch(req, { cache: 'no-store' });
       } catch {
         const cache = await caches.open(VERSION);
-        return (await cache.match(req)) || Response.error();
+        // 启动壳预缓存 URL 不带版本查询串，而 HTML 引用可能带 ?v=。
+        // 断网时先精确匹配，再忽略查询串回退到同一路径的预缓存文件。
+        return (await cache.match(req))
+          || (await cache.match(req, { ignoreSearch: true }))
+          || Response.error();
       }
     })());
     return;
