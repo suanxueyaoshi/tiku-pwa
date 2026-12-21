@@ -632,7 +632,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const sourceLinesOf = (q) => {
     if (!Array.isArray(lines)) return '';
     const start = Math.max(0, q.lineStart ?? 0);
-    const end = Math.min(lines.length, q.lineEnd ?? start + 1);
+    const rawEnd = Number(q.lineEnd);
+    const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
     return lines.slice(start, end).join('\n').slice(0, 3000);
   };
 
