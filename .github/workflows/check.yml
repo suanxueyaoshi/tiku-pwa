@@ -58,3 +58,4 @@ jobs:
           }
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      - run: node tools/test-local-data-preflight.mjs
