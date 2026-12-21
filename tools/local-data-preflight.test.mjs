@@ -41,6 +41,20 @@ try {
   writeFileSync(join(dataDir, '.ai-kek'), 'synthetic-key-placeholder');
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
 
+  // 首次启动会生成 KEK，但用户可能尚未配置 AI；仅 KEK 必须允许再次启动。
+  rmSync(join(dataDir, 'ai-setup.json'));
+  assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, false);
+
+  // 若有加密配置却没有文件 KEK，必须拒绝；显式外部 KEK 则由运行时提供。
+  writeFileSync(join(dataDir, 'ai-setup.json'), '{}');
+  rmSync(join(dataDir, '.ai-kek'));
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_KEY_PAIR_INCOMPLETE',
+  );
+  assert.equal(validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: 'provided-externally' } }).aiConfigured, true);
+  writeFileSync(join(dataDir, '.ai-kek'), 'synthetic-key-placeholder');
+
   writeFileSync(stateFile, '{broken');
   assert.throws(
     () => validateExternalDataConfig({ appRoot, env }),
