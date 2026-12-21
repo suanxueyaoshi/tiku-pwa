@@ -41,6 +41,10 @@ function directory(dir, key) {
  * appRoot 是当前版本的程序根目录；所有持久数据必须位于 appRoot 之外。
  */
 export function validateExternalDataConfig({ appRoot, env = process.env } = {}) {
+  // 当前安全启动器尚未实现 PGlite 的只读结构/状态预检；明确拒绝而不是误检 SQLite 后放行。
+  if (String(env.STORE || '') === 'pglite') {
+    fail('PGLITE_MODE_UNSUPPORTED', '安全启动器暂不支持 STORE=pglite；请先使用已验证的 SQLite 模式，不能绕过存储预检');
+  }
   if (!appRoot || !isAbsolute(appRoot)) fail('APP_ROOT_INVALID', 'appRoot 必须是绝对路径');
   const app = realpathSync(resolve(appRoot));
   const data = requiredAbsolute(env, 'DATA_DIR');
@@ -83,7 +87,7 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
       }
     }
   } catch (error) {
-    if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID'].includes(error?.code)) throw error;
+    if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID', 'SQLITE_STATE_MISSING', 'STATE_SNAPSHOT_MISMATCH'].includes(error?.code)) throw error;
     fail('SQLITE_DATABASE_INVALID', 'DB_FILE 不是可读取的 SQLite 数据库，或数据库文件已损坏；拒绝启动');
   } finally {
     try { sqlite?.close(); } catch { /* 只读连接清理 */ }
