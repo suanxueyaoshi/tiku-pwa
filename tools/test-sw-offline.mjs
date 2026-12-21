@@ -41,10 +41,13 @@ async function dispatch(url) {
   return responsePromise;
 }
 
-const response = await dispatch('https://tiku.test/src/main.js?v=202612211337-280');
-assert.equal(response, cachedAsset, 'offline startup should return the precached asset');
-assert.equal(matchCalls.length, 2, 'try exact query match, then ignoreSearch fallback');
-assert.equal(matchCalls[0].options, null, 'first match must preserve exact URL semantics');
-assert.equal(matchCalls[1].options?.ignoreSearch, true, 'second match must ignore the query string');
+for (const path of ['/index.html', '/src/main.js', '/src/build-info.js']) {
+  matchCalls.length = 0;
+  const response = await dispatch(`https://tiku.test${path}?v=202612211337-280`);
+  assert.equal(response, cachedAsset, `offline startup should return the precached asset for ${path}`);
+  assert.equal(matchCalls.length, 2, `${path}: try exact query match, then ignoreSearch fallback`);
+  assert.equal(matchCalls[0].options, null, `${path}: first match must preserve exact URL semantics`);
+  assert.equal(matchCalls[1].options?.ignoreSearch, true, `${path}: second match must ignore the query string`);
+}
 
-console.log('✓ 离线启动：带 ?v= 的 main.js 精确匹配失败后回落到无查询串预缓存');
+console.log('✓ 离线启动：index.html、main.js、build-info.js 均能忽略版本查询串回落到预缓存');
