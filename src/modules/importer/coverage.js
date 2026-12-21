@@ -64,7 +64,7 @@ function coveredMask(questions, materialGroups, lines) {
   // 否则每题最后一行（常见是 (2) 小问 / 末选项）被当孤儿行回收，重复追加进题干。
   for (const q of questions) {
     const s = Number(q.lineStart) || 0;
-    const rawEnd = Number(q.lineEnd);
+    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
     const e = Number.isFinite(rawEnd) ? rawEnd : s;
     mark(s, e + 1);
   }
@@ -175,7 +175,7 @@ export function finalizeSplit(result, subject = '') {
     const sourceOf = (q) => {
       const s = Math.max(0, Number(q.lineStart) || 0);
       const rawEnd = Number(q.lineEnd);
-    const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
+      const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
       const slice = lines.slice(s, e).join('\n');
       return slice.length >= 12 ? slice : rawSource;
     };
