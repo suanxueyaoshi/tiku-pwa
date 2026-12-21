@@ -49,9 +49,13 @@ function startOwned(script, env, label) {
     env,
     detached: true,
     windowsHide: true,
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
-  const owned = { child, label, spawnError: null };
+  const owned = { child, label, spawnError: null, stderrTail: '' };
+  child.stderr?.on('data', (chunk) => {
+    owned.stderrTail = (owned.stderrTail + chunk.toString()).slice(-3000);
+  });
+  child.stderr?.unref?.();
   child.once('error', (error) => { owned.spawnError = error; });
   child.unref();
   return owned;
@@ -70,7 +74,7 @@ async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
     if (await isReady(port, path, expected)) return;
     await sleep(250);
   }
-  throw new Error(`${owned.label} 在规定时间内未就绪（HTTP 身份检查未通过）。`);
+  throw new Error(`${owned.label} 在规定时间内未就绪（HTTP 身份检查未通过）。${owned.stderrTail ? ` 子进程错误输出：${owned.stderrTail}` : ''}`);
 }
 
 export async function startSafePwa({ env = process.env, openBrowser = false } = {}) {
