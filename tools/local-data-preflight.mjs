@@ -47,7 +47,7 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
   const db = requiredAbsolute(env, 'DB_FILE');
 
   const dataReal = directory(data, 'DATA_DIR');
-  if (inside(app, dataReal)) fail('DATA_DIR_INSIDE_APP', 'DATA_DIR 必须位于程序目录之外，避免更新覆盖用户数据');
+  if (inside(app, dataReal) || inside(dataReal, app)) fail('DATA_DIR_OVERLAPS_APP', 'DATA_DIR 必须与程序目录完全分离，不能位于程序目录内，也不能包含程序目录');
 
   const stateReal = regularFile(state, 'STATE_FILE');
   const dbReal = regularFile(db, 'DB_FILE');
