@@ -96,11 +96,23 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
       : Buffer.from(externalKek, 'base64');
     externalKekValid = bytes.length === 32;
   }
+  if (hasKek) {
+    regularFile(aiKek, 'AI_SETUP_KEK_FILE');
+    // shared.js 会把无效 .ai-kek 当作缺失并生成新密钥；若 ai-setup.json
+    // 已含旧密文，这会覆盖旧密钥并使配置永久无法解密。必须在导入服务端前拒绝。
+    let fileKekValid = false;
+    try {
+      const rawKek = readFileSync(aiKek, 'utf8').trim();
+      fileKekValid = Buffer.from(rawKek, 'base64').length === 32;
+    } catch { /* 统一按无效密钥处理，不输出文件内容 */ }
+    if (!fileKekValid) {
+      fail('AI_KEY_FILE_INVALID', 'AI 密钥文件格式无效；为防止服务端生成新密钥覆盖旧密钥，拒绝启动');
+    }
+  }
   if (hasSetup && !hasKek && !externalKekValid) {
     fail('AI_KEY_PAIR_INCOMPLETE', '存在 AI 配置但缺少有效解密密钥；拒绝启动以避免密钥无法解密');
   }
   if (hasSetup) regularFile(aiSetup, 'AI_SETUP_FILE');
-  if (hasKek) regularFile(aiKek, 'AI_SETUP_KEK_FILE');
 
   let pglite = null;
   if (String(env.STORE || '') === 'pglite') {
