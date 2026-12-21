@@ -158,7 +158,8 @@ function reevaluateAfterRescue(result, body) {
   const rawSource = lines.join('\n') || String(body ?? '');
   const sourceOf = (q) => {
     const s = Math.max(0, Number(q.lineStart) || 0);
-    const e = Math.min(lines.length, (Number(q.lineEnd) || s) + 1);
+    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+    const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
     const slice = lines.slice(s, e).join('\n');
     return slice.length >= 12 ? slice : rawSource;
   };
