@@ -47,6 +47,34 @@ db.close();
 const apiPort = await freePort();
 let webPort = await freePort();
 while (webPort === apiPort) webPort = await freePort();
+
+// 旧版明文 AI 配置必须阻止安全启动，且不能被自动加密/改写。
+const legacyAiSetup = join(dataDir, 'ai-setup.json');
+const legacyAiBytes = JSON.stringify({ 'synthetic-user': { apiKey: 'synthetic-only-key-123456', ocrModelId: 'glm-ocr' } }, null, 2);
+await writeFile(legacyAiSetup, legacyAiBytes, 'utf8');
+const migrationApiPort = await freePort();
+let migrationWebPort = await freePort();
+while (migrationWebPort === migrationApiPort) migrationWebPort = await freePort();
+await assert.rejects(
+  startSafePwa({
+    env: {
+      DATA_DIR: dataDir,
+      STATE_FILE: stateFile,
+      DB_FILE: dbFile,
+      API_PORT: String(migrationApiPort),
+      WEB_PORT: String(migrationWebPort),
+      IDLE_MIN: '0',
+      AI_LOCAL_OPEN: '1',
+    },
+  }),
+  (error) => error?.code === 'AI_SETUP_MIGRATION_REQUIRED',
+);
+assert.equal(await (await import('node:fs/promises')).readFile(legacyAiSetup, 'utf8'), legacyAiBytes);
+await assert.rejects((await import('node:fs/promises')).access(join(dataDir, '.key-history.jsonl')));
+await assert.rejects((await import('node:fs/promises')).access(legacyAiSetup + '.tmp'));
+console.log('safe launcher legacy AI config no-write guard: PASS');
+await rm(legacyAiSetup, { force: true });
+
 let started;
 try {
   started = await startSafePwa({
