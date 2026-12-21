@@ -90,6 +90,7 @@ await test('真·无主行自动回收到相邻题目，不再留给老师手工
   }, 'math');
   assert.equal(r.recoveredLines.length, 1);
   assert.equal(r.recoveredLines[0].no, '1');
+  assert.equal(r.questions[0].lineEnd, 2, '回收行索引 2 后，闭区间 lineEnd 应等于 2');
   assert.ok(r.questions[0].stem.includes('这是一行被漏掉的原文内容'), '回收内容须进题干');
   assert.ok(r.warnings.some((w) => w.includes('自动回收')));
   assert.equal(redCount(diffHtml(sourceOf(r, r.questions[0]), r.questions[0].ownedText)), 0);
