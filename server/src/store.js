@@ -23,20 +23,29 @@ if (process.env.STORE === 'pglite') {
 }
 const dbFile = process.env.DB_FILE || file.replace(/\.json$/i, '.db');
 if (resolve(dbFile) === resolve(file)) throw new Error('STATE_FILE 与 DB_FILE 不能指向同一文件，请把 STATE_FILE 改成 .json 结尾');
+const strictStoragePreflight = process.env.STRICT_STORAGE_PREFLIGHT === '1';
 let db = null;
 if (!pg) {
-  // 数据库必须由预检确认已存在且结构正确；运行时不再偷偷建表或静默降级成 JSON。
   db = new DatabaseSync(dbFile);
+  if (!strictStoragePreflight) {
+    // 兼容普通开发模式；安全启动器必须先预检，随后以 strict 模式禁止 DDL。
+    db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+  }
 }
 function load() {
   if (pg) return;
-  const row = db.prepare('SELECT json FROM state WHERE id=1').get();
-  if (!row?.json) throw new Error('SQLite 状态记录缺失；拒绝回退到可能过期的 JSON 快照');
-  const parsed = JSON.parse(String(row.json));
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('SQLite 状态记录结构无效；拒绝回退到 JSON 快照');
+  try {
+    const row = db.prepare('SELECT json FROM state WHERE id=1').get();
+    if (!row?.json) throw new Error('SQLite 状态记录缺失');
+    const parsed = JSON.parse(String(row.json));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('SQLite 状态记录结构无效');
+    state = { ...empty, ...parsed };
+  } catch (error) {
+    if (strictStoragePreflight) throw new Error(`严格存储预检模式下 SQLite 读取失败：${error.message}`);
+    if (!existsSync(file)) return;
+    try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; }
+    catch { state = empty; }
   }
-  state = { ...empty, ...parsed };
 }
 let saveTimer = null; let dirty = false;
 function flush() {
@@ -44,7 +53,14 @@ function flush() {
   dirty = false;
   mkdirSync(dirname(file), { recursive: true });
   const json = JSON.stringify(state);
-  db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json);
+  try {
+    db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json);
+  } catch (error) {
+    if (strictStoragePreflight) throw error;
+    // 仅普通开发模式保留历史 JSON 兼容回退；安全启动器绝不切换数据源。
+    writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
+    return;
+  }
   writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
 }
 function save() {
