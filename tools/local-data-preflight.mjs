@@ -1,6 +1,7 @@
 // 本机稳定启动器的数据目录预检。必须在动态导入 server/src/app.js 之前调用。
 // 只读：不创建目录、不创建数据库、不生成 AI KEK、不迁移文件。
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 function fail(code, message) {
@@ -53,6 +54,22 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
   const dbReal = regularFile(db, 'DB_FILE');
   if (!inside(dataReal, stateReal) || !inside(dataReal, dbReal)) {
     fail('DATA_FILE_OUTSIDE_ROOT', 'STATE_FILE 和 DB_FILE 必须位于 DATA_DIR 内');
+  }
+
+  // 以 SQLite 只读模式执行 quick_check；绝不创建表、修复或改写数据库。
+  // DB_FILE 是现有 store.js 使用的 SQLite 文件，即使 STORE=pglite 也不会跳过它。
+  let sqlite;
+  try {
+    sqlite = new DatabaseSync(dbReal, { readOnly: true });
+    const check = sqlite.prepare('PRAGMA quick_check').all();
+    if (check.length !== 1 || String(check[0]?.quick_check || '').toLowerCase() !== 'ok') {
+      fail('SQLITE_INTEGRITY_FAILED', 'SQLite 数据库完整性检查未通过；为保护原数据，拒绝启动');
+    }
+  } catch (error) {
+    if (error?.code === 'SQLITE_INTEGRITY_FAILED') throw error;
+    fail('SQLITE_DATABASE_INVALID', 'DB_FILE 不是可读取的 SQLite 数据库，或数据库文件已损坏；拒绝启动');
+  } finally {
+    try { sqlite?.close(); } catch { /* 只读连接清理 */ }
   }
 
   let stateValue;
