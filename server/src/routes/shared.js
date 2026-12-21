@@ -168,7 +168,12 @@ function persistAiSetups() {
 }
 
 // 旧明文只在新文件写成功后才被替换；失败会直接报错，不会静默退回明文。
-if (needsMigration) persistAiSetups();
+if (needsMigration) {
+  if (process.env.TIKU_SAFE_LAUNCHER === '1') {
+    throw new Error('检测到旧版明文 AI 配置；安全启动器不会自动迁移或改写密钥文件，请先完成独立备份与显式迁移。');
+  }
+  persistAiSetups();
+}
 
 function setupOf(userId) { return aiSetups[userId] || {}; }
 function lockAiKey(userId) {
