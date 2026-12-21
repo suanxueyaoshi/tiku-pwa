@@ -51,6 +51,11 @@ try {
     (e) => e.code === 'AI_KEY_PAIR_INCOMPLETE',
   );
   writeFileSync(join(dataDir, '.ai-kek'), 'synthetic-key-placeholder');
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_KEY_FILE_INVALID',
+  );
+  writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
   assert.equal(validateExternalDataConfig({ appRoot, env }).aiConfigured, true);
 
   // 首次启动会生成 KEK，但用户可能尚未配置 AI；仅 KEK 必须允许再次启动。
@@ -65,7 +70,13 @@ try {
     (e) => e.code === 'AI_KEY_PAIR_INCOMPLETE',
   );
   assert.equal(validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: Buffer.alloc(32, 7).toString('base64') } }).aiConfigured, true);
-  writeFileSync(join(dataDir, '.ai-kek'), 'synthetic-key-placeholder');
+  writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
+  writeFileSync(join(dataDir, '.ai-kek'), 'corrupt-key-material');
+  assert.throws(
+    () => validateExternalDataConfig({ appRoot, env }),
+    (e) => e.code === 'AI_KEY_FILE_INVALID',
+  );
+  writeFileSync(join(dataDir, '.ai-kek'), Buffer.alloc(32, 7).toString('base64'));
 
   writeFileSync(stateFile, '{broken');
   assert.throws(
