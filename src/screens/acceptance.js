@@ -3,6 +3,7 @@
 // 没有豁免、没有强制入库：验收不过就进不了下一步。
 import * as proof from '../modules/proof/index.js';
 import * as bank from '../modules/bank/index.js';
+import { auditBatch } from '../modules/proof/batch-audit.js';
 import { goScreen, toast } from '../modules/shell/index.js';
 import { paperIntegrity } from '../modules/proof/integrity.js';
 import { auditDraft } from '../modules/proof/audit.js';
@@ -54,11 +55,17 @@ function evaluate(drafts) {
 }
 
 export async function render(el) {
-  const all = await proof.list({ status: 'all', limit: 50000 }).catch(() => []);
+  let all;
+  try { all = await proof.list({ status: 'all', limit: 50000, strict: true }); }
+  catch (error) {
+    el.innerHTML = '<div class="card" style="padding:20px;color:#b42318"><h2>批次数据读取失败</h2><p>' + esc(error?.message || '未知错误') + '</p><p>为避免读取失败被误报成空批次，本页已停止显示审计结论。</p></div>';
+    return;
+  }
   const groups = new Map();
+  const ungrouped = [];
   for (const d of all) {
     const k = batchKeyOf(d);
-    if (!k) continue;
+    if (!k) { ungrouped.push(d); continue; }
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(d);
   }
@@ -116,8 +123,9 @@ export async function render(el) {
   function showBatch(key) {
     const b = batches.find((x) => x.key === key);
     if (!b) return;
-    const r = evaluate(b.items);
-    const pass = r.blocks.length === 0;
+    const audited = auditBatch(b.items, { bankQuestionIds: all.filter((d) => d.status === 'approved' && d.questionId).map((d) => d.questionId) });
+    const r = { ...audited, blocks: [...audited.blockers, ...audited.reviews], pi: audited.integrity };
+    const pass = false;
     resultEl.innerHTML = `
       <div class="ac-card">
         <div class="row"><h2 style="margin:0;font-size:var(--f-md)">验收：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${pass ? 'green' : 'red'}">${pass ? '可入库' : `阻塞 ${r.blocks.length} 项`}</span></div>
@@ -129,21 +137,15 @@ export async function render(el) {
         </div>
         ${r.blocks.length ? `<div style="font-weight:650;margin:4px 0 9px;font-size:var(--f-sm)">以下阻塞项必须清掉：</div>
           ${r.blocks.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.kind)}</b><span>${esc(x.msg)}</span></div>`).join('')}`
-        : `<div class="ac-ok">✓ 全部通过：题号范围、公式/图片、答案来源都已确认，可以入库。</div>`}
+        : `<div class="ac-ok">没有结构性阻塞项；但仍须完成页面列出的人工核验。</div>`}
         ${r.notes.length ? `<div class="row" style="gap:8px;margin-top:10px">${r.notes.map((n) => `<span class="ac-chip amber">${esc(n.kind)}：${esc(n.msg)}</span>`).join('')}</div>` : ''}
         <div class="row" style="margin-top:14px;gap:8px">
           <button class="btn" data-to-proof>回到逐题校对</button>
-          <button class="btn btn-primary" data-commit ${pass ? '' : 'disabled title="先清掉阻塞项"'}>${pass ? '确认批次入库' : '入库（待完成阻塞项）'}</button>
+          <button class="btn btn-primary" data-commit ${pass ? '' : 'disabled title="先清掉阻塞项"'}>${pass ? '查看题库' : '入库（待完成阻塞项）'}</button>
         </div>
         <p class="hint" style="margin:9px 0 0">闸门规则：没确认的题不会入库；这里不做豁免、也不强制入库。清完阻塞项再回来点入库。</p>
       </div>`;
     resultEl.querySelector('[data-to-proof]').addEventListener('click', () => goScreen('proof'));
-    resultEl.querySelector('[data-commit]').addEventListener('click', async (e) => {
-      if (!pass) return;
-      // 已通过题本就在题库链路里，这里只做确认提示，不重复写库。
-      toast(`批次「${b.label}」已验收通过：${r.approved.length} 道题确认入库`);
-      goScreen('bank');
-    });
     resultEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   el.querySelectorAll('[data-ac]').forEach((btn) => btn.addEventListener('click', () => showBatch(btn.dataset.ac)));
