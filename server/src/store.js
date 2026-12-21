@@ -24,26 +24,27 @@ if (process.env.STORE === 'pglite') {
 const dbFile = process.env.DB_FILE || file.replace(/\.json$/i, '.db');
 if (resolve(dbFile) === resolve(file)) throw new Error('STATE_FILE 与 DB_FILE 不能指向同一文件，请把 STATE_FILE 改成 .json 结尾');
 let db = null;
-try { db = new DatabaseSync(dbFile); db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)'); } catch { db = null; }
+if (!pg) {
+  // 数据库必须由预检确认已存在且结构正确；运行时不再偷偷建表或静默降级成 JSON。
+  db = new DatabaseSync(dbFile);
+}
 function load() {
-  try {
-    if (db) {
-      const row = db.prepare('SELECT json FROM state WHERE id=1').get();
-      if (row?.json) { state = { ...empty, ...JSON.parse(row.json) }; return; }
-    }
-  } catch { /* fallback */ }
-  if (!existsSync(file)) return;
-  try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; } catch { state = empty; }
+  if (pg) return;
+  const row = db.prepare('SELECT json FROM state WHERE id=1').get();
+  if (!row?.json) throw new Error('SQLite 状态记录缺失；拒绝回退到可能过期的 JSON 快照');
+  const parsed = JSON.parse(String(row.json));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('SQLite 状态记录结构无效；拒绝回退到 JSON 快照');
+  }
+  state = { ...empty, ...parsed };
 }
 let saveTimer = null; let dirty = false;
 function flush() {
-  if (!dirty) return;
+  if (pg || !dirty) return;
   dirty = false;
   mkdirSync(dirname(file), { recursive: true });
   const json = JSON.stringify(state);
-  try {
-    if (db) { db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json); }
-  } catch { /* fallback */ }
+  db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json);
   writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
 }
 function save() {
