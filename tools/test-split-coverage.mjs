@@ -110,3 +110,42 @@ await test('diffHtml：材料/选项/版式行不标红，真丢内容仍标红'
   const badHtml = diffHtml('1. 题干\n这句话真的在切题时丢掉了没有收回来', owned);
   assert.ok(redCount(badHtml) > 0, '真丢的内容仍要标红');
 });
+
+
+await test('汇编中的新卷标题切断上一题，但保留下一套卷全部题目并给出提示', () => {
+  const raw = [
+    '2021年山东省春季高考数学试题',
+    '30. 末题题干',
+    '(1) 末题第二问',
+    '2020年山东省普通高校招生春季考试数学试题',
+    '本试卷分卷一（选择题）和卷二（非选择题）两部分',
+    '一、选择题（本大题共20个小题）',
+    '1. 另一套卷第一题',
+    'A. 选项甲',
+    'B. 选项乙',
+  ].join('\\n');
+  const r = splitPaper(raw, { subject: 'math' });
+  assert.equal(r.questions.length, 2, '两套卷的题目都必须保留');
+  const q30 = r.questions.find((q) => String(q.no) === '30');
+  const q1 = r.questions.find((q) => String(q.no) === '1');
+  assert.ok(q30 && q1, '前后两套卷的题目都应存在');
+  assert.ok(!q30.stem.includes('2020年山东省'), '新卷标题不能进入上一题题干');
+  assert.equal(q30.lineEnd, 2, '上一题原文区间必须截止在标题之前');
+  assert.ok(q1.stem.includes('另一套卷第一题'), '新卷第一题不能丢失');
+  assert.equal(r.paperBoundaries?.length, 1, '应记录一处分卷边界');
+  assert.ok(r.warnings.some((w) => w.includes('疑似多套试卷分界')), '应提示老师分卷核对');
+});
+
+await test('普通题干中的年份标题文字不会被误判为新卷边界', () => {
+  const raw = [
+    '2021年数学试题',
+    '1. 阅读资料：',
+    '2020年山东省普通高校招生春季考试数学试题',
+    '这只是题干引用的资料标题，不是新卷起点。',
+    '2. 第二题',
+  ].join('\\n');
+  const r = splitPaper(raw, { subject: 'math' });
+  assert.equal(r.paperBoundaries?.length ?? 0, 0, '后续第一道题不是1，不应触发分卷');
+  assert.equal(r.questions.length, 2, '普通题目数量不应变化');
+  assert.ok(r.questions[0].stem.includes('2020年山东省'), '原题干引用文字必须保留');
+});
