@@ -66,7 +66,7 @@ await assert.rejects(
       AI_LOCAL_OPEN: '1',
     },
   }),
-  /后端服务 启动失败/,
+  (error) => error?.code === 'AI_SETUP_MIGRATION_REQUIRED',
 );
 assert.equal(await (await import('node:fs/promises')).readFile(legacyAiSetup, 'utf8'), legacyAiBytes);
 await assert.rejects((await import('node:fs/promises')).access(join(dataDir, '.key-history.jsonl')));
