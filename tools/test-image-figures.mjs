@@ -57,7 +57,7 @@ await test('并排题图：图框纵向压住相邻题 band 时，唯一提示�
   assert.equal(figs[0].no, '8', '不能因 OCR 文本流先出现第9题而把并排图错挂给第9题');
 });
 
-await test('并排题图：没有唯一图指示词时不猜，保留文本流归属', () => {
+await test('并排题图：没有唯一图指示词时不猜，保留未归属状态', () => {
   const md = [
     '8. 直线 m 与 l 的关系。',
     '9. 某运动队进行接力赛排列组合。',
@@ -68,7 +68,7 @@ await test('并排题图：没有唯一图指示词时不猜，保留文本流�
     { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 某运动队进行接力赛排列组合。' },
   ]];
   const figs = parseFigureBoxes(md, layout);
-  assert.equal(figs[0].no, '9', '候选不唯一/无提示时必须回退原逻辑');
+  assert.equal(figs.length, 0, '候选不唯一/无提示时必须保留未归属，不能回退到最近题号');
 });
 
 await test('并排题图：两题都提示有图时不猜，图注仍优先', () => {
