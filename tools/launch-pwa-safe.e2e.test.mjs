@@ -72,6 +72,30 @@ try {
   assert.match(page.headers.get('content-type') || '', /text\/html/);
   assert.match(await page.text(), /<html[\\s>]/i);
   console.log('safe launcher synthetic end-to-end service startup: PASS');
+
+  // 故障注入：页面子进程立即异常退出，必须回收刚启动的后端子进程。
+  const failingWeb = join(root, 'fail-web.mjs');
+  await writeFile(failingWeb, 'process.exit(23);\\n', 'utf8');
+  const failedApiPort = await freePort();
+  let failedWebPort = await freePort();
+  while (failedWebPort === failedApiPort) failedWebPort = await freePort();
+  await assert.rejects(
+    startSafePwa({
+      env: {
+        DATA_DIR: dataDir,
+        STATE_FILE: stateFile,
+        DB_FILE: dbFile,
+        API_PORT: String(failedApiPort),
+        WEB_PORT: String(failedWebPort),
+        IDLE_MIN: '0',
+        AI_LOCAL_OPEN: '1',
+      },
+      scripts: { web: failingWeb },
+    }),
+    /PWA 页面服务 启动失败/,
+  );
+  await waitClosed(failedApiPort);
+  console.log('safe launcher startup failure rollback: PASS');
 } finally {
   if (started?.webPid) { try { process.kill(started.webPid); } catch {} }
   if (started?.apiPid) { try { process.kill(started.apiPid); } catch {} }
