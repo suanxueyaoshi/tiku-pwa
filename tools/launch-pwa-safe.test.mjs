@@ -32,6 +32,7 @@ await mkdir(dataDir);
 const stateFile = join(dataDir, 'state.json');
 const dbFile = join(dataDir, 'state.db');
 await writeFile(stateFile, JSON.stringify({ users: [], questions: [] }), 'utf8');
+await writeFile(join(dataDir, '.ai-kek'), Buffer.alloc(32, 9).toString('base64'), 'utf8');
 const fixtureDb = new DatabaseSync(dbFile);
 fixtureDb.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
 fixtureDb.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify({ users: [], questions: [] }));
