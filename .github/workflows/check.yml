@@ -12,6 +12,7 @@ jobs:
       # 先真实构建，再跑含全库检查的 check.mjs：audit-all 要求 dist/ 存在。
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
+      - run: node tools/local-data-preflight.test.mjs
       - run: node tools/test-sw-version.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
@@ -58,4 +59,3 @@ jobs:
           }
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-      - run: node tools/test-local-data-preflight.mjs
