@@ -62,3 +62,18 @@ jobs:
           }
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+  safe-launcher-windows:
+    # 独立验证实验性启动器在 Windows 上的只读预检与端口保护；只使用 CI 临时合成数据。
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run synthetic safe-launcher tests
+        run: node tools/launch-pwa-safe.test.mjs
+      - name: Verify launcher syntax
+        run: node --check tools/launch-pwa-safe.mjs
