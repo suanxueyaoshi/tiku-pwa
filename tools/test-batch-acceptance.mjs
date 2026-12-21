@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { auditBatch } from '../src/modules/proof/batch-audit.js';
+import { seedDemo } from './fixtures-demo.mjs';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
+import * as data from '../src/modules/data/index.js';
+import * as auth from '../src/modules/auth/index.js';
+import * as proof from '../src/modules/proof/index.js';
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log(`  ✓ ${name}`); }
 const okApproval = { version: 1, blockers: [], warnings: [], confirmedAt: 123 };
@@ -14,4 +19,18 @@ test('风险警告无二次确认必须阻塞', () => { assert.ok(auditBatch([{.
 test('答案文本不等于答案来源已核验', () => { assert.ok(auditBatch([base],{bankQuestionIds:['q1']}).reviews.some(x=>x.code==='ANSWER_SOURCE_UNVERIFIED')); });
 test('来源编号不等于原件和原页已验证', () => { assert.ok(auditBatch([base],{bankQuestionIds:['q1']}).reviews.some(x=>x.code==='SOURCE_PAGE_UNVERIFIED')); });
 test('待校对题不能算完成', () => { assert.ok(auditBatch([{id:'p',status:'pending',no:'2'}]).blockers.some(x=>x.code==='PENDING')); });
+
+await data.open({ adapter: createMemoryAdapter() });
+await seedDemo(auth);
+await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+await proof.addDrafts([{ stem: '严格读取测试题甲' }, { stem: '严格读取测试题乙' }]);
+await assert.rejects(
+  () => proof.list({ status: 'all', limit: 1, strict: true }),
+  (error) => error.code === 'E_LIST_TRUNCATED' && error.total >= 2 && error.returned === 1,
+);
+const complete = await proof.list({ status: 'all', limit: 10, strict: true });
+assert.ok(complete.length >= 2);
+passed++;
+console.log('  ✓ 严格读取发现 limit 截断，并允许完整读取');
+
 console.log(`\n批次审计测试通过 ${passed} 项\n`);
