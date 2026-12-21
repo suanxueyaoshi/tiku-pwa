@@ -27,21 +27,20 @@ async function assertPortFree(port, name) {
   });
 }
 
-function isListening(port) {
-  return new Promise((resolvePromise) => {
-    const socket = net.connect({ port, host: HOST });
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolvePromise(value);
-    };
-    socket.setTimeout(800);
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
-  });
+async function isReady(port, path, expected) {
+  try {
+    const response = await fetch(`http://${HOST}:${port}${path}`, { signal: AbortSignal.timeout(1200) });
+    if (!response.ok) return false;
+    if (expected === 'api') {
+      const body = await response.json();
+      return body?.ok === true && body?.service === 'tiku-sync';
+    }
+    const type = response.headers.get('content-type') || '';
+    const body = await response.text();
+    return type.includes('text/html') && /<html[\\s>]/i.test(body);
+  } catch {
+    return false;
+  }
 }
 
 function startOwned(script, env, label) {
@@ -58,7 +57,7 @@ function startOwned(script, env, label) {
   return owned;
 }
 
-async function waitFor(port, owned, timeoutMs = 20000) {
+async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     if (owned.spawnError) {
@@ -67,10 +66,11 @@ async function waitFor(port, owned, timeoutMs = 20000) {
     if (owned.child.exitCode !== null || owned.child.signalCode) {
       throw new Error(`${owned.label} 启动失败（进程已退出）。`);
     }
-    if (await isListening(port)) return;
+    // 不再把“端口能 TCP 连接”当作服务就绪，必须收到目标服务的有效 HTTP 响应。
+    if (await isReady(port, path, expected)) return;
     await sleep(250);
   }
-  throw new Error(`${owned.label} 在规定时间内未就绪。`);
+  throw new Error(`${owned.label} 在规定时间内未就绪（HTTP 身份检查未通过）。`);
 }
 
 export async function startSafePwa({ env = process.env, openBrowser = false } = {}) {
@@ -104,8 +104,8 @@ export async function startSafePwa({ env = process.env, openBrowser = false } = 
   }, 'PWA 页面服务');
 
   try {
-    await waitFor(apiPort, api);
-    await waitFor(webPort, web);
+    await waitFor(apiPort, api, '/health', 'api');
+    await waitFor(webPort, web, '/', 'web');
   } catch (error) {
     // 只终止本启动器创建的子进程，绝不按端口号杀未知进程。
     for (const owned of [web, api]) {
