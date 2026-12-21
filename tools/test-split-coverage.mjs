@@ -143,7 +143,7 @@ await test('语文专用管线：汇编新卷标题切断上一题并保留重�
     '2020年山东省春季高考语文试题',
     '一、现代文阅读',
     '1. 第二套卷第一题题干',
-  ].join('\\n');
+  ].join('\n');
   const r = splitPaper(raw, { subject: 'chinese' });
   assert.equal(r.paperBoundaries?.length, 1, '语文应识别一处分界');
   assert.equal(r.questions.length, 2, '两套卷同号题都要保留');
@@ -164,7 +164,7 @@ await test('英语专用管线：汇编新卷标题切断前一大题并保留�
     '1. Second paper question',
     'A. another option',
     'B. another option',
-  ].join('\\n');
+  ].join('\n');
   const r = splitPaper(raw, { subject: 'english' });
   assert.equal(r.paperBoundaries?.length, 1, '英语应识别一处分界');
   assert.equal(r.questions.length, 2, '两套卷同号题都要保留');
