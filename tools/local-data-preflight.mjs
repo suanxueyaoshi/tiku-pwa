@@ -100,7 +100,7 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
       fail('STATE_SNAPSHOT_MISMATCH', 'SQLite 主状态与 JSON 快照不一致；为避免选择错误数据源，拒绝启动');
     }
   } catch (error) {
-    if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID', 'SQLITE_STATE_MISSING', 'STATE_SNAPSHOT_MISMATCH'].includes(error?.code)) throw error;
+    if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID', 'SQLITE_STATE_MISSING', 'STATE_SNAPSHOT_MISMATCH', 'STATE_JSON_INVALID'].includes(error?.code)) throw error;
     fail('SQLITE_DATABASE_INVALID', 'DB_FILE 不是可读取的 SQLite 数据库，或数据库文件已损坏；拒绝启动');
   } finally {
     try { sqlite?.close(); } catch { /* 只读连接清理 */ }
