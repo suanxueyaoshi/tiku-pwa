@@ -52,7 +52,7 @@ try {
     () => validateExternalDataConfig({ appRoot, env }),
     (e) => e.code === 'AI_KEY_PAIR_INCOMPLETE',
   );
-  assert.equal(validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: 'provided-externally' } }).aiConfigured, true);
+  assert.equal(validateExternalDataConfig({ appRoot, env: { ...env, AI_SETUP_KEK: Buffer.alloc(32, 7).toString('base64') } }).aiConfigured, true);
   writeFileSync(join(dataDir, '.ai-kek'), 'synthetic-key-placeholder');
 
   writeFileSync(stateFile, '{broken');
