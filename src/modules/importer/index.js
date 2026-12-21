@@ -450,6 +450,9 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
 
   // 体检报告（文字导入也用同一套）
   const warnings = [];
+  if (Array.isArray(split.paperBoundaries) && split.paperBoundaries.length) {
+    warnings.push(`检测到 ${split.paperBoundaries.length} 处疑似多套试卷分界；当前导入会保留全部题目在同一批次，请先分卷核对，不要直接整批入库`);
+  }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
   if (figureConflicts) warnings.push(`有 ${figureConflicts} 题同时有题注图和按位置挂的图，两路都保留了，请核对归属`);
   if (formulaPending) warnings.push(`有 ${formulaPending} 题公式没认出（留了占位或渲染失败），原图已保留，请在校对时核对`);
