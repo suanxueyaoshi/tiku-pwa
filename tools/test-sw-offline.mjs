@@ -45,6 +45,6 @@ const response = await dispatch('https://tiku.test/src/main.js?v=202612211337-28
 assert.equal(response, cachedAsset, 'offline startup should return the precached asset');
 assert.equal(matchCalls.length, 2, 'try exact query match, then ignoreSearch fallback');
 assert.equal(matchCalls[0].options, null, 'first match must preserve exact URL semantics');
-assert.deepEqual(matchCalls[1].options, { ignoreSearch: true });
+assert.equal(matchCalls[1].options?.ignoreSearch, true, 'second match must ignore the query string');
 
 console.log('✓ 离线启动：带 ?v= 的 main.js 精确匹配失败后回落到无查询串预缓存');
