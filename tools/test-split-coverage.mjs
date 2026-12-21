@@ -136,6 +136,43 @@ await test('汇编中的新卷标题切断上一题，但保留下一套卷全�
   assert.ok(r.warnings.some((w) => w.includes('疑似多套试卷分界')), '应提示老师分卷核对');
 });
 
+await test('语文专用管线：汇编新卷标题切断上一题并保留重启题号', () => {
+  const raw = [
+    '2021年山东省春季高考语文试题',
+    '1. 第一套卷第一题题干',
+    '2020年山东省春季高考语文试题',
+    '一、现代文阅读',
+    '1. 第二套卷第一题题干',
+  ].join('\\n');
+  const r = splitPaper(raw, { subject: 'chinese' });
+  assert.equal(r.paperBoundaries?.length, 1, '语文应识别一处分界');
+  assert.equal(r.questions.length, 2, '两套卷同号题都要保留');
+  assert.ok(!r.questions[0].stem.includes('2020年山东省'), '新卷标题不能污染上一题');
+  assert.ok(r.questions[1].stem.includes('第二套卷第一题'), '新卷第一题不能丢失');
+  assert.ok(r.warnings.some((w) => w.includes('疑似多套试卷分界')));
+});
+
+await test('英语专用管线：汇编新卷标题切断前一大题并保留重启题号', () => {
+  const raw = [
+    '2021年山东省春季高考英语试题',
+    '一、英语知识运用',
+    '1. First paper question',
+    'A. option one',
+    'B. option two',
+    '2020年山东省春季高考英语试题',
+    '一、英语知识运用',
+    '1. Second paper question',
+    'A. another option',
+    'B. another option',
+  ].join('\\n');
+  const r = splitPaper(raw, { subject: 'english' });
+  assert.equal(r.paperBoundaries?.length, 1, '英语应识别一处分界');
+  assert.equal(r.questions.length, 2, '两套卷同号题都要保留');
+  assert.ok(!r.questions[0].stem.includes('2020年山东省'), '新卷标题不能进入上一题');
+  assert.ok(r.questions[1].stem.includes('Second paper question'), '新卷第一题不能丢失');
+  assert.ok(r.warnings.some((w) => w.includes('疑似多套试卷分界')));
+});
+
 await test('普通题干中的年份标题文字不会被误判为新卷边界', () => {
   const raw = [
     '2021年数学试题',
