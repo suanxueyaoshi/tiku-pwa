@@ -9,7 +9,7 @@ import { paperIntegrity } from '../modules/proof/integrity.js';
 import { auditDraft } from '../modules/proof/audit.js';
 import { esc } from '../ui/util.js';
 
-export const meta = { id: 'acceptance', title: '批次验收', group: '备课', badge: '入库闸门' };
+export const meta = { id: 'acceptance', title: '批次审计', group: '备课', badge: '事后核验' };
 
 function batchKeyOf(d) { return String(d.batchId || d.sourceDocId || ''); }
 
@@ -76,6 +76,10 @@ export async function render(el) {
     return { key, label, items, latest: Math.max(...items.map((d) => Number(d.createdAt) || Date.parse(d.createdAt) || 0)) };
   }).sort((a, b) => b.latest - a.latest);
 
+  const approvedIds = [...new Set(all.filter((d) => d.status === 'approved' && d.questionId).map((d) => d.questionId))];
+  const bankQuestions = await Promise.all(approvedIds.map((id) => bank.get(id).catch(() => null)));
+  const verifiedBankIds = bankQuestions.filter(Boolean).map((q) => q.id);
+
   el.innerHTML = `
     <style>
       .ac-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
@@ -110,25 +114,25 @@ export async function render(el) {
     </div>
 
     <div class="ac-card">
-      <div class="row"><b>选择要验收的批次</b><span class="spacer"></span><span class="hint" style="margin:0">共 ${batches.length} 个批次 · 未归批记录 ${ungrouped.length} 条</span></div>
+      <div class="row"><b>选择要审计的批次</b><span class="spacer"></span><span class="hint" style="margin:0">共 ${batches.length} 个批次 · 未归批记录 ${ungrouped.length} 条</span></div>
       <div style="margin-top:8px">${batches.length ? batches.map((b) => `
         <div class="ac-batch">
           <div class="t"><b title="${esc(b.label)}">${esc(b.label)}</b><span>${b.items.length} 条草稿记录</span></div>
-          <button class="btn btn-xs" data-ac="${esc(b.key)}">验收此批</button>
+          <button class="btn btn-xs" data-ac="${esc(b.key)}">查看审计</button>
         </div>`).join('') : '<div style="padding:18px 0;color:var(--ink-3);font-size:var(--f-sm)">还没有批次。先去「录题」导入一套卷。</div>'}</div>
     </div>
+    ${ungrouped.length ? `<div class="ac-card"><b>未归批记录（${ungrouped.length}）</b><p class="hint">以下记录没有批次编号，不会被悄悄归入其他批次。</p>${ungrouped.slice(0,30).map((d) => `<div class="ac-batch"><div class="t"><b>${esc(d.no ? `第${d.no}题` : '无题号记录')}</b><span>${esc(String(d.stem || '').slice(0,80))}</span></div><span class="ac-chip">${esc(d.status || '未知状态')}</span></div>`).join('')}${ungrouped.length > 30 ? `<p class="hint">另有 ${ungrouped.length - 30} 条未展示，但已计入总数。</p>` : ''}</div>` : ''}
     <div data-ac-result></div>`;
 
   const resultEl = el.querySelector('[data-ac-result]');
   function showBatch(key) {
     const b = batches.find((x) => x.key === key);
     if (!b) return;
-    const audited = auditBatch(b.items, { bankQuestionIds: all.filter((d) => d.status === 'approved' && d.questionId).map((d) => d.questionId) });
+    const audited = auditBatch(b.items, { bankQuestionIds: verifiedBankIds });
     const r = { ...audited, blocks: [...audited.blockers, ...audited.reviews], pi: audited.integrity };
-    const pass = false;
     resultEl.innerHTML = `
       <div class="ac-card">
-        <div class="row"><h2 style="margin:0;font-size:var(--f-md)">验收：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${pass ? 'green' : 'red'}">${r.blockers.length ? `阻塞 ${r.blockers.length} 项` : `待人工核验 ${r.reviews.length} 项`}</span></div>
+        <div class="row"><h2 style="margin:0;font-size:var(--f-md)">审计：${esc(b.label)}</h2><span class="spacer"></span><span class="ac-chip ${r.blockers.length ? 'red' : 'amber'}">${r.blockers.length ? `阻塞 ${r.blockers.length} 项` : `待人工核验 ${r.reviews.length} 项`}</span></div>
         <div class="ac-metrics">
           <div class="ac-metric"><div class="k">待校对</div><div class="v" style="color:${r.pending.length ? '#c53929' : '#14804a'}">${r.pending.length}</div></div>
           <div class="ac-metric"><div class="k">已通过</div><div class="v" style="color:#14804a">${r.approved.length}</div></div>
