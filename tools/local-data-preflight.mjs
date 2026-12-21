@@ -77,14 +77,27 @@ export function validateExternalDataConfig({ appRoot, env = process.env } = {}) 
       fail('SQLITE_SCHEMA_INVALID', 'SQLite 缺少提库状态表或必要字段；拒绝启动，避免误用其他数据库');
     }
     const row = sqlite.prepare('SELECT json FROM state WHERE id=1').get();
-    if (row) {
-      let dbState;
-      try { dbState = JSON.parse(String(row.json)); } catch {
-        fail('SQLITE_STATE_INVALID', 'SQLite 状态记录不是有效 JSON；为保护原数据，拒绝启动');
+    if (!row) fail('SQLITE_STATE_MISSING', 'SQLite 状态记录缺失；拒绝回退到可能过期的 JSON 快照');
+    let dbState;
+    try { dbState = JSON.parse(String(row.json)); } catch {
+      fail('SQLITE_STATE_INVALID', 'SQLite 状态记录不是有效 JSON；为保护原数据，拒绝启动');
+    }
+    if (!dbState || typeof dbState !== 'object' || Array.isArray(dbState)) {
+      fail('SQLITE_STATE_INVALID', 'SQLite 状态记录结构无效；为保护原数据，拒绝启动');
+    }
+    let snapshot;
+    try { snapshot = JSON.parse(readFileSync(stateReal, 'utf8')); } catch {
+      fail('STATE_JSON_INVALID', 'STATE_FILE 不是有效 JSON；为保护原数据，拒绝启动');
+    }
+    const canonical = (value) => {
+      if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+      if (value && typeof value === 'object') {
+        return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
       }
-      if (!dbState || typeof dbState !== 'object' || Array.isArray(dbState)) {
-        fail('SQLITE_STATE_INVALID', 'SQLite 状态记录结构无效；为保护原数据，拒绝启动');
-      }
+      return JSON.stringify(value);
+    };
+    if (canonical(snapshot) !== canonical(dbState)) {
+      fail('STATE_SNAPSHOT_MISMATCH', 'SQLite 主状态与 JSON 快照不一致；为避免选择错误数据源，拒绝启动');
     }
   } catch (error) {
     if (['SQLITE_INTEGRITY_FAILED', 'SQLITE_SCHEMA_INVALID', 'SQLITE_STATE_INVALID', 'SQLITE_STATE_MISSING', 'STATE_SNAPSHOT_MISMATCH'].includes(error?.code)) throw error;
