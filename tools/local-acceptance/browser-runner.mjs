@@ -249,7 +249,7 @@ try {
     await cdp.evaluate("(() => { const i=document.createElement('input'); i.type='file'; i.hidden=true; i.setAttribute('data-corpus-file',''); document.body.append(i); return true; })()");
     const outcomes = [];
     const sheetFormats = new Set(['xlsx', 'xls', 'csv', 'txt', 'tsv']);
-    const documentFormats = new Set(['docx', 'doc', 'pdf', 'md', 'markdown']);
+    const documentFormats = new Set(['docx', 'doc', 'pdf', 'md', 'markdown', 'json']);
     const imageFormats = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp']);
     for (const sample of samples) {
       const base = { sample: sample.sampleNumber, format: sample.format };
@@ -278,7 +278,7 @@ try {
           const bytes=new Uint8Array(await file.arrayBuffer());
           try {
             const importer=await import('/src/modules/importer/index.js');
-            const result=${sheetFormats.has(sample.format) ? "await importer.importSheet(bytes,{fileName:file.name})" : "await importer.importFile(file.name,bytes,{subject:'auto',manualFallback:true,ocrBadPages:false,pdfTables:false,pdfVectors:false,pdfForms:false,enhance:false})"};
+            const result=${sheetFormats.has(sample.format) ? "await importer.importSheet(bytes,{fileName:file.name})" : "await importer.importFile(file.name,bytes,{subject:'auto',manualFallback:true,ocrBadPages:false,pdfTables:false,pdfVectors:false,pdfForms:false,enhance:false,fetchImage:async()=>''})"};
             const created=Number(result?.created ?? 0);
             const parsed=Number(result?.parsed ?? result?.questions ?? created ?? 0);
             const skipped=Number(result?.skipped ?? 0);
