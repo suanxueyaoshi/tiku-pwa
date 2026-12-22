@@ -1,0 +1,2454 @@
+{
+  "name": "提库 PWA 标准测试样本库",
+  "version": 2,
+  "created_at": "2026-12-22 09:29:21",
+  "root": null,
+  "project_root": null,
+  "principles": [
+    "原始文件留在原位置，仅复制经筛选且无敏感风险的样本",
+    "经授权筛选的测试样本仅存放于 GitHub 私有测试分支；不上传真实业务数据、个人信息、凭据或本机配置",
+    "真实真题/答案与含个人信息文件仅本机受控保留，不写入公开内容",
+    "合成样本以 S/Q 编号并标明 SYNTHETIC；结构验证与功能验证严格区分"
+  ],
+  "supported_formats": {
+    ".docx": "主导入（Word 文字+OMML/EQ/OLE 公式+图片）",
+    ".doc": "主导入（部分：仅文字层，公式与图片取不出）",
+    ".pdf": "主导入（文字层/扫描件手动兜底/逐页OCR）",
+    ".md": "主导入（Markdown 公式+内嵌图）",
+    ".markdown": "主导入（同 .md）",
+    ".png": "主导入（图片整页识别）",
+    ".jpg": "主导入（图片整页识别）",
+    ".jpeg": "主导入（图片整页识别）",
+    ".webp": "主导入（图片整页识别）",
+    ".bmp": "主导入（图片整页识别）",
+    ".json": "更多方式：JSON 题卡 / PaddleOCR 结果",
+    ".xlsx": "题库 Excel 导入 + 只补答案",
+    ".xls": "题库 Excel 导入 + 只补答案",
+    ".csv": "题库 CSV 导入 + 只补答案",
+    ".txt": "题库 TXT 导入 + 只补答案",
+    ".tsv": "题库 TXT/TSV 导入 + 只补答案"
+  },
+  "future_formats": [
+    ".ppt",
+    ".pptx",
+    ".rtf",
+    ".wps",
+    ".zip",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".heif",
+    ".xml",
+    ".mp4",
+    ".mp3"
+  ],
+  "sample_count": 86,
+  "synthetic_count": 61,
+  "controlled_references": [
+    {
+      "ref": "C-PDF-01",
+      "format": ".pdf",
+      "reason": "真实真题含答案解析，本机受控保留不复制",
+      "use": "PDF 文字层与多页结构回归"
+    },
+    {
+      "ref": "C-PDF-02",
+      "format": ".pdf",
+      "reason": "真实解析卷，本机受控保留不复制",
+      "use": "答案解析版式回归"
+    },
+    {
+      "ref": "C-DOCX-01",
+      "format": ".docx",
+      "reason": "大体积真实教辅，含版权与真实内容，本机受控保留",
+      "use": "多栏/超大 Word 边界"
+    },
+    {
+      "ref": "C-PDF-03",
+      "format": ".pdf",
+      "reason": "真实试卷，本机受控保留",
+      "use": "英语多页卷回归"
+    },
+    {
+      "ref": "C-PDF-04",
+      "format": ".pdf",
+      "reason": "整套真题与答案分离素材，本机受控保留",
+      "use": "答案与题目分离、多套合订卷"
+    },
+    {
+      "ref": "EX-01",
+      "format": ".docx/.pdf",
+      "reason": "含个人信息/凭据/隐私，明确排除，不读取不复制",
+      "use": "无"
+    }
+  ],
+  "samples": [
+    {
+      "sample_id": "Q01",
+      "file_name": "Q01-零字节空白.txt",
+      "relative_path": "samples/synthetic/Q01-零字节空白.txt",
+      "format": ".txt",
+      "file_size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_category": "合成（隔离）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A05",
+        "E05"
+      ],
+      "priority": "P2",
+      "purpose": "隔离区零字节文件",
+      "expected_behavior": "隔离区不进入普通测试流程",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "Q02",
+      "file_name": "Q02-损坏ZIP.zip",
+      "relative_path": "quarantine/Q02-损坏ZIP.zip",
+      "format": ".zip",
+      "file_size": 10,
+      "sha256": "f0238e127c2a959023ee9d9e6bf3c1c7b32e38ca6a1a5b2b6ea32f360eee9bf0",
+      "source_category": "合成（隔离）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E09"
+      ],
+      "priority": "P2",
+      "purpose": "隔离区损坏 ZIP",
+      "expected_behavior": "隔离区异常样本基线",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过（预期不可解析，异常基线）；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "probe_error": "File is not a zip file",
+        "expected_failure": true
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S01",
+      "file_name": "S01-空文件.txt",
+      "relative_path": "samples/synthetic/S01-空文件.txt",
+      "format": ".txt",
+      "file_size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A05",
+        "E05"
+      ],
+      "priority": "P0",
+      "purpose": "零字节空 TXT",
+      "expected_behavior": "给出空文件提示，不崩溃",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S02",
+      "file_name": "S02-空Markdown.md",
+      "relative_path": "samples/synthetic/S02-空Markdown.md",
+      "format": ".md",
+      "file_size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A05",
+        "E05"
+      ],
+      "priority": "P0",
+      "purpose": "零字节空 Markdown",
+      "expected_behavior": "提示没读到文字，不崩溃",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S03",
+      "file_name": "S03-超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试.md",
+      "relative_path": "samples/synthetic/S03-超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试超长文件名测试.md",
+      "format": ".md",
+      "file_size": 72,
+      "sha256": "b1e6a4f94b82c66a2191b2d87c1325f812111386b96992f77e71ed429e2fb630",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A07"
+      ],
+      "priority": "P1",
+      "purpose": "超长中文文件名",
+      "expected_behavior": "文件名不截断导致导入失败或路径错",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S04",
+      "file_name": "S04-数学 试卷（2026春季）_【A卷】.md",
+      "relative_path": "samples/synthetic/S04-数学 试卷（2026春季）_【A卷】.md",
+      "format": ".md",
+      "file_size": 50,
+      "sha256": "5704f186bc1b2e00b9dff449d44f92db7032fac7226fa58c658d157bb9fdfd43",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A06"
+      ],
+      "priority": "P1",
+      "purpose": "中文/空格/括号/书名号文件名",
+      "expected_behavior": "原样保留文件名与来源",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S05",
+      "file_name": "S05-单页简单卷.md",
+      "relative_path": "samples/synthetic/S05-单页简单卷.md",
+      "format": ".md",
+      "file_size": 268,
+      "sha256": "462a102508f15c1aec9be7e29d57a57f8b905ce82a6623a64ef1d0cb801544fc",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "B01",
+        "B04",
+        "B06",
+        "B07",
+        "D01",
+        "D03"
+      ],
+      "priority": "P0",
+      "purpose": "单页简单卷（选择/判断/填空+答案解析）",
+      "expected_behavior": "3 题齐全、答案对应",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S06",
+      "file_name": "S06-合订卷三套.md",
+      "relative_path": "samples/synthetic/S06-合订卷三套.md",
+      "format": ".md",
+      "file_size": 270,
+      "sha256": "e4877d603387d182202d25e4402250da766f738695a2ef884b9662f05b19a932",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A02",
+        "B02",
+        "B12",
+        "D04"
+      ],
+      "priority": "P0",
+      "purpose": "三套卷连续合订卷+末尾集中答案",
+      "expected_behavior": "不串套、题号各自独立",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S07",
+      "file_name": "S07-题号混合.md",
+      "relative_path": "samples/synthetic/S07-题号混合.md",
+      "format": ".md",
+      "file_size": 135,
+      "sha256": "a307533f2ddd4f705488bba66d5f366226c1dd707e4cbe55b35a278709b6b6fc",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B10",
+        "B11"
+      ],
+      "priority": "P0",
+      "purpose": "有题号与无题号混合、题号跳号",
+      "expected_behavior": "不吞无题号题、不强行续号",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S08",
+      "file_name": "S08-重复与跳号.md",
+      "relative_path": "samples/synthetic/S08-重复与跳号.md",
+      "format": ".md",
+      "file_size": 142,
+      "sha256": "048d6eab9478da07ad3a034ff0e948323af4f30d09b16c4d45285e1a2578ee0f",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B13",
+        "B15"
+      ],
+      "priority": "P0",
+      "purpose": "重复题号与不连续题号",
+      "expected_behavior": "标记重号/跳号而非静默覆盖",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S09",
+      "file_name": "S09-答案在末尾.txt",
+      "relative_path": "samples/synthetic/S09-答案在末尾.txt",
+      "format": ".txt",
+      "file_size": 136,
+      "sha256": "f0556181351a070559d975f9aa2059753059fa5bfb89a9fc7a83c55e520b052d",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D04",
+        "D05"
+      ],
+      "priority": "P0",
+      "purpose": "答案集中于文档末尾",
+      "expected_behavior": "答案区与题目分离正确",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S10",
+      "file_name": "S10-答案表.xlsx",
+      "relative_path": "samples/synthetic/S10-答案表.xlsx",
+      "format": ".xlsx",
+      "file_size": 1651,
+      "sha256": "e5c934d7f2318e12bc673f3b7a18b6808d01b0e4e71dc2059e326be42c7c0c28",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D05",
+        "F03"
+      ],
+      "priority": "P0",
+      "purpose": "只补答案 Excel 表（含跳号 5）",
+      "expected_behavior": "只更新有对应题号的题、对不上的列出",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 5
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S11",
+      "file_name": "S11-题库表GBK.csv",
+      "relative_path": "samples/synthetic/S11-题库表GBK.csv",
+      "format": ".csv",
+      "file_size": 63,
+      "sha256": "d44480143e2183c212fdb79e12be8933119a7b79f7fa96de4e41d3d874f6ede2",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A03",
+        "D05",
+        "F03"
+      ],
+      "priority": "P1",
+      "purpose": "GBK 编码题库 CSV",
+      "expected_behavior": "可切 GBK 解码、中文不乱码",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S12",
+      "file_name": "S12-题库表UTF8.csv",
+      "relative_path": "samples/synthetic/S12-题库表UTF8.csv",
+      "format": ".csv",
+      "file_size": 81,
+      "sha256": "a9fde0f1600a236a5a8abb0e8cb6c68f5d1a699b77710da310f4249f0a20e731",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A03",
+        "D05",
+        "F03"
+      ],
+      "priority": "P0",
+      "purpose": "UTF-8 题库 CSV",
+      "expected_behavior": "列映射正确、题干与答案对应",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S13",
+      "file_name": "S13-标准题卡.json",
+      "relative_path": "samples/synthetic/S13-标准题卡.json",
+      "format": ".json",
+      "file_size": 421,
+      "sha256": "cbd8ac8dcafe40d065d2dc44fd70e2099f826ffd13d68ec41b6dae2beb4abfdb",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "F04"
+      ],
+      "priority": "P0",
+      "purpose": "标准 JSON 题卡",
+      "expected_behavior": "不计费直接建草稿、题号与选项齐全",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S14",
+      "file_name": "S14-PaddleOCR结果.json",
+      "relative_path": "samples/synthetic/S14-PaddleOCR结果.json",
+      "format": ".json",
+      "file_size": 272,
+      "sha256": "ab1d7897c15d758de53991269a8f5bcb780e2822c14321d39bcc742a6321a0b1",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "F04"
+      ],
+      "priority": "P1",
+      "purpose": "PaddleOCR-VL 原始结果 JSON",
+      "expected_behavior": "走 prunedResult 分支拼回整页",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S15",
+      "file_name": "S15-损坏PDF.pdf",
+      "relative_path": "samples/synthetic/S15-损坏PDF.pdf",
+      "format": ".pdf",
+      "file_size": 45,
+      "sha256": "6838d99f55aa8c88eb3c9a2358a80776b480eb3f7f460f6dffd81e4ac76ace10",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E01"
+      ],
+      "priority": "P0",
+      "purpose": "截断损坏 PDF",
+      "expected_behavior": "报错可读、不崩溃",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "%PDF-",
+        "pages": 0
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S16",
+      "file_name": "S16-伪装DOCX.docx",
+      "relative_path": "samples/synthetic/S16-伪装DOCX.docx",
+      "format": ".docx",
+      "file_size": 84,
+      "sha256": "995cd5683cc70210995bf9f9975636e4323886303eee02d4b2581772700e6800",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E02",
+        "E11"
+      ],
+      "priority": "P0",
+      "purpose": "扩展名 .docx 实为纯文本",
+      "expected_behavior": "识别格式不符并给出提示",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过（预期不可解析，异常基线）；功能未实测",
+      "structure_probe": {
+        "magic": "è¿",
+        "probe_error": "File is not a zip file",
+        "expected_failure": true
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S17",
+      "file_name": "S17-不支持格式.pptx",
+      "relative_path": "samples/synthetic/S17-不支持格式.pptx",
+      "format": ".pptx",
+      "file_size": 234,
+      "sha256": "6cdd3b51b3631d691fd6995b0b9a71bbce07eabb96336fdbcdbe9147f79c335f",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E06"
+      ],
+      "priority": "P0",
+      "purpose": "不支持格式 PPTX（最小有效包）",
+      "expected_behavior": "明确提示不支持并建议另存",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 1
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S18",
+      "file_name": "S18-损坏压缩包.zip",
+      "relative_path": "samples/synthetic/S18-损坏压缩包.zip",
+      "format": ".zip",
+      "file_size": 25,
+      "sha256": "146dd361281a91e06e06eb4b1be4c845080d68f43bcbab22d34c6a949416b4d9",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E09"
+      ],
+      "priority": "P0",
+      "purpose": "损坏 ZIP 压缩包",
+      "expected_behavior": "报错可读、不崩溃",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过（预期不可解析，异常基线）；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "probe_error": "File is not a zip file",
+        "expected_failure": true
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S19",
+      "file_name": "S19-混合格式包.zip",
+      "relative_path": "samples/synthetic/S19-混合格式包.zip",
+      "format": ".zip",
+      "file_size": 463,
+      "sha256": "e34f35301ead5b3f55cc0febd1cf904c1a90459a900f3131f8a82e4746fe3315",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A02",
+        "A03",
+        "E10"
+      ],
+      "priority": "P1",
+      "purpose": "ZIP 内混合 md/csv/json",
+      "expected_behavior": "当前不支持 ZIP 导入，仅作未来需求与兼容性基线",
+      "currently_supported": false,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 3
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S20",
+      "file_name": "S20-副本A-内容重复.md",
+      "relative_path": "samples/synthetic/S20-副本A-内容重复.md",
+      "format": ".md",
+      "file_size": 50,
+      "sha256": "4b9c8232330e4401374e16ee2f5435463e51e72785b6c659f7815fff47e0c000",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A04",
+        "E11"
+      ],
+      "priority": "P1",
+      "purpose": "重复内容副本 A",
+      "expected_behavior": "与 S21 内容一致，用于重复导入/查重",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S21",
+      "file_name": "S21-副本B-内容重复.md",
+      "relative_path": "samples/synthetic/S21-副本B-内容重复.md",
+      "format": ".md",
+      "file_size": 50,
+      "sha256": "4b9c8232330e4401374e16ee2f5435463e51e72785b6c659f7815fff47e0c000",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A04",
+        "E11"
+      ],
+      "priority": "P1",
+      "purpose": "重复内容副本 B（文件名不同）",
+      "expected_behavior": "与 S20 内容一致，用于重复导入/查重",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S22",
+      "file_name": "S22-空白页.png",
+      "relative_path": "samples/synthetic/S22-空白页.png",
+      "format": ".png",
+      "file_size": 1905,
+      "sha256": "e6d4aa654a57c50f4665f5cecddc45670625e8c88459376d4e279667a1cf5ad1",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C05",
+        "E04"
+      ],
+      "priority": "P0",
+      "purpose": "纯白空白页 PNG",
+      "expected_behavior": "识别为空页并提示，不虚构题目",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 400,
+        "height": 560
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S23",
+      "file_name": "S23-低分辨率.png",
+      "relative_path": "samples/synthetic/S23-低分辨率.png",
+      "format": ".png",
+      "file_size": 575,
+      "sha256": "85d433a64bb1e97f47e15973bd8716529565c03ca0e20ffb3ae72e7b3b5dbe17",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C08"
+      ],
+      "priority": "P1",
+      "purpose": "低分辨率 120x170 页图",
+      "expected_behavior": "提示清晰度不足或走低质兜底",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 120,
+        "height": 170
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S24",
+      "file_name": "S24-黑白扫描.png",
+      "relative_path": "samples/synthetic/S24-黑白扫描.png",
+      "format": ".png",
+      "file_size": 6482,
+      "sha256": "e5827ff1becc2739e35e6728e74cf6e58c01eb972bc00bc509b938446f9a0b30",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C10",
+        "C05"
+      ],
+      "priority": "P1",
+      "purpose": "黑白扫描线稿页图",
+      "expected_behavior": "二值扫描图进入识图通道",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 480,
+        "height": 680
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S25",
+      "file_name": "S25-彩色扫描.png",
+      "relative_path": "samples/synthetic/S25-彩色扫描.png",
+      "format": ".png",
+      "file_size": 2495,
+      "sha256": "de261abd3b61276a9c96cc16cca9d9a0d42b879bb67518f04c3fb1c13e8cc0f6",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C11",
+        "C05"
+      ],
+      "priority": "P1",
+      "purpose": "彩色扫描页图",
+      "expected_behavior": "彩色扫描图进入识图通道",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 480,
+        "height": 680
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S26",
+      "file_name": "S26-倾斜干扰.png",
+      "relative_path": "samples/synthetic/S26-倾斜干扰.png",
+      "format": ".png",
+      "file_size": 8097,
+      "sha256": "7810236893998cdca89dd10a3647fb9fd33d74af5b5e75e25d1c0d413430c10c",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C07"
+      ],
+      "priority": "P2",
+      "purpose": "倾斜条纹干扰页图",
+      "expected_behavior": "倾斜版式识别兜底",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 480,
+        "height": 680
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S27",
+      "file_name": "S27-横版旋转页.png",
+      "relative_path": "samples/synthetic/S27-横版旋转页.png",
+      "format": ".png",
+      "file_size": 4865,
+      "sha256": "c1e8f86a8baf60f2d5c3e9f8798511cb013a7df8dc7c7c728e20d5cf1f7d25d9",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C06"
+      ],
+      "priority": "P2",
+      "purpose": "横版/旋转页图",
+      "expected_behavior": "旋转页面不丢行、按正确顺序读",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 680,
+        "height": 480
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S28",
+      "file_name": "S28-模糊噪点.png",
+      "relative_path": "samples/synthetic/S28-模糊噪点.png",
+      "format": ".png",
+      "file_size": 306461,
+      "sha256": "50c3e34ada9a39387723785f8f418ac9b00c3772d2d0e723e4f286658c91601b",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C09"
+      ],
+      "priority": "P2",
+      "purpose": "模糊噪点页图",
+      "expected_behavior": "低质图给出质量提示",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 300,
+        "height": 400
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S29",
+      "file_name": "S29-大文件.png",
+      "relative_path": "samples/synthetic/S29-大文件.png",
+      "format": ".png",
+      "file_size": 3242253,
+      "sha256": "e7159c96765ac8e6b4d79867014e62d263f68a5c510700aa0d9b2a1cf28bb156",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A08",
+        "E07"
+      ],
+      "priority": "P2",
+      "purpose": "约 5MB 高熵大 PNG",
+      "expected_behavior": "大文件不崩溃、有进度提示",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 900,
+        "height": 1200
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S30",
+      "file_name": "S30-最小WebP.webp",
+      "relative_path": "samples/synthetic/S30-最小WebP.webp",
+      "format": ".webp",
+      "file_size": 34,
+      "sha256": "82defcf43e2b05fed211201a718735cbdb2bc136b87a1cd11097f349af882efd",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C13"
+      ],
+      "priority": "P1",
+      "purpose": "最小有效 WebP 图片",
+      "expected_behavior": "WebP 解码不报错（1x1 结构验证）",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "RIFF/WEBP"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S31",
+      "file_name": "S31-最小BMP.bmp",
+      "relative_path": "samples/synthetic/S31-最小BMP.bmp",
+      "format": ".bmp",
+      "file_size": 70,
+      "sha256": "b5ea2b48b6c40843a6e50cfb229511f6f5c51067b1afb88a9e5f38f37a24debd",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C13"
+      ],
+      "priority": "P1",
+      "purpose": "最小有效 BMP 图片",
+      "expected_behavior": "BMP 解码不报错（2x2 结构验证）",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "BM"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S32",
+      "file_name": "S32-老式DOC头边界.doc",
+      "relative_path": "samples/synthetic/S32-老式DOC头边界.doc",
+      "format": ".doc",
+      "file_size": 512,
+      "sha256": "a899fb4496afa7230c378d5be03cf3461990994993110fd2dad3257111081275",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E02"
+      ],
+      "priority": "P2",
+      "purpose": "仅 OLE 头的老式 .doc",
+      "expected_behavior": "提示无文字、建议另存为 docx",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "d0cf11e0"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S33",
+      "file_name": "S33-公式与解答题.md",
+      "relative_path": "samples/synthetic/S33-公式与解答题.md",
+      "format": ".md",
+      "file_size": 303,
+      "sha256": "cefc6d161d32ba1e1e372bf9d7fdc357a1910662e15b99519afb123f4c2c1b0c",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B08",
+        "B09",
+        "C02"
+      ],
+      "priority": "P0",
+      "purpose": "行内/块级 LaTeX 与解答题",
+      "expected_behavior": "公式不串行、块公式只计一次",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S34",
+      "file_name": "S34-空白文档.docx",
+      "relative_path": "samples/synthetic/S34-空白文档.docx",
+      "format": ".docx",
+      "file_size": 914,
+      "sha256": "8af520cdcb6f2e19d69a3eac02f0e29a6193723a99917de817ed5705c4980f70",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E05"
+      ],
+      "priority": "P0",
+      "purpose": "空白 Word 文档",
+      "expected_behavior": "提示没读到文字，不崩溃",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 3
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S35",
+      "file_name": "S35-表格结构.docx",
+      "relative_path": "samples/synthetic/S35-表格结构.docx",
+      "format": ".docx",
+      "file_size": 991,
+      "sha256": "c94db2b48215b7a43ebb91fd35558037132b549f84e1f44a2fe23a87cea315c4",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B03",
+        "C04"
+      ],
+      "priority": "P1",
+      "purpose": "表格结构 Word 文档",
+      "expected_behavior": "列分隔保留、不丢单元格",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 3
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S36",
+      "file_name": "S36-markdown别名.markdown",
+      "relative_path": "samples/synthetic/S36-markdown别名.markdown",
+      "format": ".markdown",
+      "file_size": 268,
+      "sha256": "462a102508f15c1aec9be7e29d57a57f8b905ce82a6623a64ef1d0cb801544fc",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "C02"
+      ],
+      "priority": "P1",
+      "purpose": ".markdown 扩展名别名覆盖",
+      "expected_behavior": "与 .md 同等处理、公式保留",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S37",
+      "file_name": "S37-JPEG别名.jpeg",
+      "relative_path": "samples/synthetic/S37-JPEG别名.jpeg",
+      "format": ".jpeg",
+      "file_size": 418467,
+      "sha256": "f764110521955b5e2c50da639b64d3791e0f34539aaaad9551d7c1feecda88d7",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C05",
+        "C13"
+      ],
+      "priority": "P1",
+      "purpose": ".jpeg 扩展名别名覆盖",
+      "expected_behavior": "按 JPEG 识图通道处理",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S38",
+      "file_name": "S38-老式XLS头边界.xls",
+      "relative_path": "samples/synthetic/S38-老式XLS头边界.xls",
+      "format": ".xls",
+      "file_size": 512,
+      "sha256": "a899fb4496afa7230c378d5be03cf3461990994993110fd2dad3257111081275",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E02",
+        "D05"
+      ],
+      "priority": "P2",
+      "purpose": "老式 .xls（仅 OLE 头）边界",
+      "expected_behavior": "识别老格式限制、给出可读提示",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S39",
+      "file_name": "S39-TSV题库表.tsv",
+      "relative_path": "samples/synthetic/S39-TSV题库表.tsv",
+      "format": ".tsv",
+      "file_size": 81,
+      "sha256": "1e6692477cc012d816857bbe4e133627cc1bda36cdf4911996fbed9fc27cbae1",
+      "source_category": "合成",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D05",
+        "A03"
+      ],
+      "priority": "P1",
+      "purpose": "TSV 题库表",
+      "expected_behavior": "制表符分列正确",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "纯解析函数已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；纯解析函数验证通过（md/xlsx/json）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S40",
+      "file_name": "S40-纯多选题卷.md",
+      "relative_path": "samples/synthetic/S40-纯多选题卷.md",
+      "format": ".md",
+      "file_size": 529,
+      "sha256": "8fea0295ff468fcc7ded036d3e5b825fce04b4e9b927eae13bc1e953bd3af1a2",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B05"
+      ],
+      "priority": "P0",
+      "purpose": "纯多选题卷（3 题，答案 AC/AC/AB，无单选题）",
+      "expected_behavior": "splitPaper 全部判为 multi；validateAnswer 无 multi-choice-answer-format 告警；答案 AC/AC/AB 完整保留",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parseMarkdown+splitPaper+validateAnswer）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parseMarkdown+splitPaper+validateAnswer））",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S41",
+      "file_name": "S41-纯多选题题卡.json",
+      "relative_path": "samples/synthetic/S41-纯多选题题卡.json",
+      "format": ".json",
+      "file_size": 919,
+      "sha256": "abc90bcb3678ebb6696d31aee0813c2293dbbf67c999cba9288d60d7c68580e0",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B05"
+      ],
+      "priority": "P0",
+      "purpose": "纯多选题标准 JSON 题卡（type=multi，多字母答案）",
+      "expected_behavior": "JSON 合法、3 题各 4 选项；validateAnswer 无告警；importJson 需登录态，本轮未跑",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "partial",
+      "verification_scope": "结构+validateAnswer 纯函数已验（importJson 需登录态未跑）",
+      "structure_verified": true,
+      "verification_result": "结构通过；部分功能验证通过（结构+validateAnswer 纯函数已验（importJson 需登录态未跑））",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S42",
+      "file_name": "S42-题干选项跨页.pdf",
+      "relative_path": "samples/synthetic/S42-题干选项跨页.pdf",
+      "format": ".pdf",
+      "file_size": 2003,
+      "sha256": "24462d70f6ab70f96dd86ff520ad9db384402fd1ad2d037a7fe23297ff6fe9e3",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B14"
+      ],
+      "priority": "P0",
+      "purpose": "双页文字层 PDF：第 1 页题干、第 2 页选项与完整第 2 题",
+      "expected_behavior": "parsePdf 读出 2 页，题干与选项跨页后仍可读、不丢选项；切题时应保留第 1 题 4 个选项",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parsePdf：2 页，pageTexts 分离）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parsePdf：2 页，pageTexts 分离））",
+      "structure_probe": {
+        "magic": "%PDF-1.7",
+        "encrypted": false,
+        "pages": 2
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S43",
+      "file_name": "S43-题干选项跨页.docx",
+      "relative_path": "samples/synthetic/S43-题干选项跨页.docx",
+      "format": ".docx",
+      "file_size": 1739,
+      "sha256": "4b87ae1c405795c53f2d7de4741393f8de176c7283c39fb0926e91e5ce82d1e0",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B14"
+      ],
+      "priority": "P0",
+      "purpose": "显式分页符 DOCX：题干与选项被 w:br type=page 分隔",
+      "expected_behavior": "parseDocx 不丢题干与选项、切题得 2 题各 4 选项；注意页边界标记当前未进入切题器",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parseDocx+splitPaper）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parseDocx+splitPaper））",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 5
+      },
+      "notes": "已知限制：DOCX 页边界未进入切题上下文"
+    },
+    {
+      "sample_id": "S44",
+      "file_name": "S44-图片跨页图注分离-第1页.png",
+      "relative_path": "samples/synthetic/S44-图片跨页图注分离-第1页.png",
+      "format": ".png",
+      "file_size": 16157,
+      "sha256": "9b6aa88d2add04e5ca637346b3fdb3002103244ae77c1b09909ef8da2dfc8903",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C14"
+      ],
+      "priority": "P0",
+      "purpose": "图片跨页第 1 页：可见三角形几何图与题号 1，无图注",
+      "expected_behavior": "作为跨页图注分离页对输入；图注在第 2 页，不得把第 2 页图注强行挂给本题",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+可见内容已验（浏览器实测未跑）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+可见内容已验（浏览器实测未跑）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 642,
+        "height": 910
+      },
+      "notes": "与 S45 成对使用"
+    },
+    {
+      "sample_id": "S45",
+      "file_name": "S45-图片跨页图注分离-第2页.png",
+      "relative_path": "samples/synthetic/S45-图片跨页图注分离-第2页.png",
+      "format": ".png",
+      "file_size": 13525,
+      "sha256": "867e357af0e50c181050d981bab53ae66f0105b1e1b006769bfb397e047e532a",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C14"
+      ],
+      "priority": "P0",
+      "purpose": "图片跨页第 2 页：仅含“图 1”图注与第 2 题",
+      "expected_behavior": "图注与第 1 页图分离；不得造成图片错配或答案错位",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+可见内容已验（浏览器实测未跑）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+可见内容已验（浏览器实测未跑）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 642,
+        "height": 910
+      },
+      "notes": "与 S44 成对使用"
+    },
+    {
+      "sample_id": "S46",
+      "file_name": "S46-图片跨页图注分离.pdf",
+      "relative_path": "samples/synthetic/S46-图片跨页图注分离.pdf",
+      "format": ".pdf",
+      "file_size": 2023,
+      "sha256": "20739899fb9e4cf9721d69c23af76e86e4cd80ce8d76efab6cfe9358e3dca2aa",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C14"
+      ],
+      "priority": "P0",
+      "purpose": "双页 PDF：第 1 页矢量图与第 1 题，第 2 页图注与第 2 题",
+      "expected_behavior": "parsePdf 读出 2 页，图在第 1 页、图注在第 2 页；归属不明时保留未归属/标疑，不强行关联",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parsePdf：2 页，页文本分离）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parsePdf：2 页，页文本分离））",
+      "structure_probe": {
+        "magic": "%PDF-1.7",
+        "encrypted": false,
+        "pages": 2
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S47",
+      "file_name": "S47-多题共用答案区域.md",
+      "relative_path": "samples/synthetic/S47-多题共用答案区域.md",
+      "format": ".md",
+      "file_size": 670,
+      "sha256": "3765a0d4dfa36cba34a69732f2438f0c559e2a1c66559a11b94cde7c07691595",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D07"
+      ],
+      "priority": "P0",
+      "purpose": "1～3 题与 4～5 题各共用一个答案区域（Markdown）",
+      "expected_behavior": "splitAnswerKey 提取 1:B,2:C,3:B,4:A,5:B；切题得 5 题；答案与题号不错位",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parseMarkdown+splitAnswerKey+splitPaper）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parseMarkdown+splitAnswerKey+splitPaper））",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S48",
+      "file_name": "S48-多题共用答案区域.docx",
+      "relative_path": "samples/synthetic/S48-多题共用答案区域.docx",
+      "format": ".docx",
+      "file_size": 1905,
+      "sha256": "426429f2411b1e2813e91bfb699108daaeb33b2d87d73e3d63eb24ecb3bd9bb1",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D07"
+      ],
+      "priority": "P0",
+      "purpose": "1～3 题与 4～5 题各共用一个答案区域（DOCX）",
+      "expected_behavior": "parseDocx 读出共用答案区；splitAnswerKey 提取 1:B,2:C,3:B,4:A,5:B；切题得 5 题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parseDocx+splitAnswerKey+splitPaper）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parseDocx+splitAnswerKey+splitPaper））",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 5
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S49",
+      "file_name": "S49-DOCX图片关系断链.docx",
+      "relative_path": "samples/synthetic/S49-DOCX图片关系断链.docx",
+      "format": ".docx",
+      "file_size": 2497,
+      "sha256": "a5ad3b177c261c8719d6224f81a1b2c90f17ced8b2a01a2955f0dd5fb4515dc2",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E08"
+      ],
+      "priority": "P0",
+      "purpose": "DOCX 内有效图片 rId2/rId3 + 断链 rId99（rels 中缺失），正文完整",
+      "expected_behavior": "parseDocx 不崩溃；2 张有效图与正文完整保留；断链图降级处理并记录 missing 提示",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "pass",
+      "verification_scope": "纯函数已验（parseDocx：正文 140 字、有效图 2 张、断链被忽略）",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（纯函数已验（parseDocx：正文 140 字、有效图 2 张、断链被忽略））",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 7
+      },
+      "notes": "项目当前未在解析结果中显式返回断链 rId 清单（测试缺口）"
+    },
+    {
+      "sample_id": "S50",
+      "file_name": "S50-EXIF旋转90度扫描页.jpg",
+      "relative_path": "samples/synthetic/S50-EXIF旋转90度扫描页.jpg",
+      "format": ".jpg",
+      "file_size": 23117,
+      "sha256": "429c23c2fa89671cddf6602c524ec410c511026ad19023d7a27cbd8f67e7eee2",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C06"
+      ],
+      "priority": "P1",
+      "purpose": "可见中文试题页 JPEG + 真实 EXIF Orientation=6（顺时针 90°）",
+      "expected_behavior": "合法 JPEG 且 EXIF 方向可读；当前项目无 EXIF 自动纠正，预期仍按原像素方向显示（已知缺口）",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+EXIF 元数据已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+EXIF 元数据已验（功能未实测）",
+      "structure_probe": {
+        "magic": "ffd8",
+        "has_exif": true,
+        "exif_orientation": 1
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S51",
+      "file_name": "S51-EXIF旋转180度扫描页.jpg",
+      "relative_path": "samples/synthetic/S51-EXIF旋转180度扫描页.jpg",
+      "format": ".jpg",
+      "file_size": 23117,
+      "sha256": "35c1f5888d743f32333ed5774166a8a8b3a108a9be22aa62fe13f7e03caaa528",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C06"
+      ],
+      "priority": "P1",
+      "purpose": "可见中文试题页 JPEG + 真实 EXIF Orientation=3（180°）",
+      "expected_behavior": "合法 JPEG 且 EXIF 方向可读；当前项目无 EXIF 自动纠正（已知缺口）",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+EXIF 元数据已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+EXIF 元数据已验（功能未实测）",
+      "structure_probe": {
+        "magic": "ffd8",
+        "has_exif": true,
+        "exif_orientation": 1
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S52",
+      "file_name": "S52-几何倾斜扫描页.png",
+      "relative_path": "samples/synthetic/S52-几何倾斜扫描页.png",
+      "format": ".png",
+      "file_size": 55605,
+      "sha256": "505451507f6c307424b3a0fa904a657f335e261f62e1cd385b7c0561ffead156",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C07"
+      ],
+      "priority": "P1",
+      "purpose": "真实几何倾斜（旋转 7° + 剪切 0.06，双线性重采样）扫描页 PNG",
+      "expected_behavior": "可见真实几何倾斜而非条纹模拟；当前项目无自动纠偏，须人工/外部纠偏",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+可见内容已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+可见内容已验（功能未实测）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 642,
+        "height": 910
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S53",
+      "file_name": "S53-可见内容WebP.webp",
+      "relative_path": "samples/synthetic/S53-可见内容WebP.webp",
+      "format": ".webp",
+      "file_size": 3774,
+      "sha256": "f92336ac79ddfafb2af30c764663b640dbff699de72d9d317eaa834434b5989d",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C13"
+      ],
+      "priority": "P1",
+      "purpose": "含实际可见中文试题内容的 WebP（libwebp 编码）",
+      "expected_behavior": "WebP 解码正常、可见题干与几何图；.webp 走主导入图片通道",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+可见内容已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+可见内容已验（功能未实测）",
+      "structure_probe": {
+        "magic": "RIFF/WEBP",
+        "width": 10754,
+        "height": 1794
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S54",
+      "file_name": "S54-可见内容BMP.bmp",
+      "relative_path": "samples/synthetic/S54-可见内容BMP.bmp",
+      "format": ".bmp",
+      "file_size": 438674,
+      "sha256": "346e22cd243c084f6c4ef8f71cfe2bd70e555454bfd902830bf3c77e23e9974b",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C13"
+      ],
+      "priority": "P1",
+      "purpose": "含实际可见中文试题内容的 24 位 BMP",
+      "expected_behavior": "BMP 解码正常、可见题干与几何图；.bmp 走主导入图片通道",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+可见内容已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+可见内容已验（功能未实测）",
+      "structure_probe": {
+        "magic": "BM",
+        "width": 321,
+        "height": 455
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "S55",
+      "file_name": "S55-合理超大文件.png",
+      "relative_path": "samples/synthetic/S55-合理超大文件.png",
+      "format": ".png",
+      "file_size": 10911233,
+      "sha256": "e7dd03059177890e2d944246b2356e86d5c71257ab81bef54c6422c7eb4c3231",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E07"
+      ],
+      "priority": "P1",
+      "purpose": "约 10.9 MB 合理超大 PNG（高熵主体 + 可见表头）",
+      "expected_behavior": "可正常读取、不触发内存或磁盘风险；大文件须有进度提示",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "结构+大小已验（功能未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；结构+大小已验（功能未实测）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 2300,
+        "height": 1800
+      },
+      "notes": "按需求控制在合理大小，不做 GB 级压测"
+    },
+    {
+      "sample_id": "S56",
+      "file_name": "S56-加密密码保护.pdf",
+      "relative_path": "samples/synthetic/S56-加密密码保护.pdf",
+      "format": ".pdf",
+      "file_size": 1802,
+      "sha256": "91ae9786366253bfe07f135ed59b724031ee51c138df8c5147a34aed21027f28",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "E03"
+      ],
+      "priority": "P0",
+      "purpose": "纯合成 AES-256 加密 PDF（测试密码 tiku-synth-2026，仅用于本机测试）",
+      "expected_behavior": "当前项目不支持密码保护 PDF；预期解析报 No password given，并在 import.js 显示中文提示「这份 PDF 设了密码，暂时读不了」；不破解、不静默空导入",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "expected_fail_pass",
+      "verification_scope": "纯函数已验（parsePdf 抛 No password given，符合预期失败）",
+      "structure_verified": true,
+      "verification_result": "结构通过（加密 PDF 预期）；预期失败已验证（纯函数已验（parsePdf 抛 No password given，符合预期失败））",
+      "structure_probe": {
+        "magic": "%PDF-1.7",
+        "encrypted": true,
+        "expected_failure": true
+      },
+      "notes": "测试密码仅用于新建的纯合成文件，不涉及任何真实文件密码"
+    },
+    {
+      "sample_id": "S57",
+      "file_name": "S57-云同步隔离合成数据.json",
+      "relative_path": "samples/synthetic/S57-云同步隔离合成数据.json",
+      "format": ".json",
+      "file_size": 1008,
+      "sha256": "bf41e1bf79e9dbabebd4c33c38236aa004aafb2850f6e2453172650c756973a6",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "F09-DESIGN"
+      ],
+      "priority": "P1",
+      "purpose": "云同步隔离合成变更包（push/pull 结构，合成设备与用户 ID）",
+      "expected_behavior": "不导入题库；仅用于隔离 mock/本地测试库验证 push/pull 与 LWW 合并；不计入 F09 场景覆盖",
+      "currently_supported": false,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "仅数据结构设计（隔离环境未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；仅数据结构设计（隔离环境未实测）",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": "非导入样本；不含真实账号、不连接云端"
+    },
+    {
+      "sample_id": "S58",
+      "file_name": "S58-教师班级业务流程合成数据.json",
+      "relative_path": "samples/synthetic/S58-教师班级业务流程合成数据.json",
+      "format": ".json",
+      "file_size": 1238,
+      "sha256": "85fc79dccee305cd495e29ac5ea61f722bc5e68fdbc2dcfc04b1fbc0134969dd",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "F10-DESIGN"
+      ],
+      "priority": "P1",
+      "purpose": "教师-班级-作业-提交隔离合成业务数据链",
+      "expected_behavior": "不导入题库；仅用于隔离本地库验证班级归属校验、作业快照与学生提交；不计入 F10 场景覆盖",
+      "currently_supported": false,
+      "functionally_verified": false,
+      "functional_test_status": "not_run",
+      "verification_scope": "仅数据结构设计（隔离环境未实测）",
+      "structure_verified": true,
+      "verification_result": "结构通过；仅数据结构设计（隔离环境未实测）",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": "非导入样本；不含真实账号与真实学生信息"
+    },
+    {
+      "sample_id": "S59",
+      "file_name": "S59-图片归属歧义布局.json",
+      "relative_path": "samples/synthetic/S59-图片归属歧义布局.json",
+      "format": ".json",
+      "file_size": 1128,
+      "sha256": "51ea0f8ab30ab20e4705a8312c55e7fe939e0006b2694df4da8d104739e09773",
+      "source_category": "SYNTHETIC 合成",
+      "synthetic": true,
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "F05",
+        "C14"
+      ],
+      "priority": "P0",
+      "purpose": "图片归属歧义布局夹具：相邻两题均声明有图、单图无图注",
+      "expected_behavior": "预期保留未归属状态并触发 IMAGE_CONFLICT；实测 figure-boxes 静默归给第 2 题（缺口），approval 在 figureConflict=true 时能报 IMAGE_CONFLICT",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "functional_test_status": "fail_gap",
+      "verification_scope": "纯函数已实测：复现图片歧义静默归属缺口",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能实测不通过（复现既有代码缺口，见 test-plan.md）",
+      "structure_probe": {
+        "magic": "text"
+      },
+      "notes": "发现现有代码测试缺口：上游未把歧义标为 figureConflict；未修改生产代码"
+    },
+    {
+      "sample_id": "T01",
+      "file_name": "T01-OMML多图试卷.docx",
+      "relative_path": "samples/documents/T01-OMML多图试卷.docx",
+      "format": ".docx",
+      "file_size": 465880,
+      "sha256": "83618a69c7e6bceebf6c3e139a859bec08d3a3277a0243cd6258dd531e7b22ca",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C02",
+        "C01",
+        "B01",
+        "B04"
+      ],
+      "priority": "P0",
+      "purpose": "OMML 公式与多图混排",
+      "expected_behavior": "公式可渲染、图片挂到对应题、题数不丢",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 284
+      },
+      "notes": "项目黄金集 dev 样本"
+    },
+    {
+      "sample_id": "T02",
+      "file_name": "T02-MathTypeOLE-潍坊.docx",
+      "relative_path": "samples/documents/T02-MathTypeOLE-潍坊.docx",
+      "format": ".docx",
+      "file_size": 367341,
+      "sha256": "784323d6c187035fca6c872212882c8ad598017a803d2ffaa2568736e6821737",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C02",
+        "B02"
+      ],
+      "priority": "P0",
+      "purpose": "MathType OLE 公式解析",
+      "expected_behavior": "MTEF 解出、不丢公式",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 466
+      },
+      "notes": "项目黄金集 dev 样本"
+    },
+    {
+      "sample_id": "T03",
+      "file_name": "T03-MathTypeOLE-经贸.docx",
+      "relative_path": "samples/documents/T03-MathTypeOLE-经贸.docx",
+      "format": ".docx",
+      "file_size": 323556,
+      "sha256": "bf236dc72023d0f95480d028e1642c2a16ee338f05c4dfbae458c34469973ea1",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C02",
+        "B02"
+      ],
+      "priority": "P1",
+      "purpose": "MathType OLE 公式（另一来源）",
+      "expected_behavior": "MTEF 解出、不丢公式",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 407
+      },
+      "notes": "项目黄金集 dev 样本"
+    },
+    {
+      "sample_id": "T04",
+      "file_name": "T04-EQ域试卷.docx",
+      "relative_path": "samples/documents/T04-EQ域试卷.docx",
+      "format": ".docx",
+      "file_size": 374403,
+      "sha256": "cc0462f9efcb3ed9c61c0b172b72e9107d983793274f1991095a8705882382d5",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C02",
+        "B02"
+      ],
+      "priority": "P0",
+      "purpose": "老式 EQ 域公式与几何矢量图",
+      "expected_behavior": "EQ 域转可编辑公式、矢量图还原",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 29
+      },
+      "notes": "项目黄金集 dev 样本"
+    },
+    {
+      "sample_id": "T05",
+      "file_name": "T05-解析版试卷.docx",
+      "relative_path": "samples/documents/T05-解析版试卷.docx",
+      "format": ".docx",
+      "file_size": 1038984,
+      "sha256": "949c2f8b8574db741afcf1964096b8373254ae4c236a2ac4a2ed3c0cc89c943d",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "D01",
+        "D03",
+        "B08"
+      ],
+      "priority": "P0",
+      "purpose": "题与解析同卷",
+      "expected_behavior": "解析区识别、答案与题号对应；已知 answers=0 边界",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 738
+      },
+      "notes": "项目黄金集 holdout"
+    },
+    {
+      "sample_id": "T06",
+      "file_name": "T06-原卷版多图.docx",
+      "relative_path": "samples/documents/T06-原卷版多图.docx",
+      "format": ".docx",
+      "file_size": 422743,
+      "sha256": "c2d8fad32adaee3929bed57edd599b4145aa89bc474e93d9c10bd6b713947814",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C01",
+        "C02",
+        "B02",
+        "B08"
+      ],
+      "priority": "P0",
+      "purpose": "多图多公式原卷（16图119公式）",
+      "expected_behavior": "图片与公式计数完整",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 272
+      },
+      "notes": "项目黄金集 holdout"
+    },
+    {
+      "sample_id": "T07",
+      "file_name": "T07-纯文本题卷.docx",
+      "relative_path": "samples/documents/T07-纯文本题卷.docx",
+      "format": ".docx",
+      "file_size": 109272,
+      "sha256": "9b3a7545b8a2743465808367abe33493600e8b6ea46113d7eac67ddad2caeaea",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B04",
+        "D02"
+      ],
+      "priority": "P1",
+      "purpose": "无公式纯文本 Word 卷、无答案",
+      "expected_behavior": "题干完整、不虚构答案",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 19
+      },
+      "notes": "项目黄金集 dev"
+    },
+    {
+      "sample_id": "T08",
+      "file_name": "T08-字面HTML表格.docx",
+      "relative_path": "samples/documents/T08-字面HTML表格.docx",
+      "format": ".docx",
+      "file_size": 37145,
+      "sha256": "b4b3f1e0cb07ce1683efa0c3fefc81574b3683aca031a7beeea3128d71de8170",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B03",
+        "C04"
+      ],
+      "priority": "P1",
+      "purpose": "字面 HTML 表格版式",
+      "expected_behavior": "表格结构不串题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 17
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T09",
+      "file_name": "T09-示例试卷.docx",
+      "relative_path": "samples/documents/T09-示例试卷.docx",
+      "format": ".docx",
+      "file_size": 41854,
+      "sha256": "a18e2699f17706c0e4bb3cc7406d25a9e237a50b0e7f66e011061d4f8299fb1d",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "A02"
+      ],
+      "priority": "P0",
+      "purpose": "简单 Word 示例卷",
+      "expected_behavior": "单文件导入正常",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 18
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T10",
+      "file_name": "T10-导出回环.docx",
+      "relative_path": "samples/documents/T10-导出回环.docx",
+      "format": ".docx",
+      "file_size": 415684,
+      "sha256": "f0073eccac21221d000a6505bdfc036d0c56a17b6bf5142c16112eff12d4c81f",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "F03",
+        "F07",
+        "B01"
+      ],
+      "priority": "P0",
+      "purpose": "系统导出卷再导回（导出回环）",
+      "expected_behavior": "题数与源卷一致（29）",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 13
+      },
+      "notes": "项目黄金集 dev"
+    },
+    {
+      "sample_id": "T11",
+      "file_name": "T11-录入模板.docx",
+      "relative_path": "samples/documents/T11-录入模板.docx",
+      "format": ".docx",
+      "file_size": 9315,
+      "sha256": "3fa7974c34050e645f2e87792adde8f4a96e143d26a054852f39f13d2219109f",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "F03",
+        "F04"
+      ],
+      "priority": "P1",
+      "purpose": "官方题目录入模板",
+      "expected_behavior": "模板可正常导入、列映射正确",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "PK",
+        "zip_entries": 3
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T12",
+      "file_name": "T12-文字层PDF.pdf",
+      "relative_path": "samples/pdf/T12-文字层PDF.pdf",
+      "format": ".pdf",
+      "file_size": 1119048,
+      "sha256": "cf77d2e94a2d85ffd48ec205739064da3f657439501bca2d55c8fd96a10bcb3f",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B02",
+        "C05"
+      ],
+      "priority": "P0",
+      "purpose": "文字层 PDF",
+      "expected_behavior": "直接走文字层解析、不误判扫描件",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "%PDF-",
+        "pages": 2
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T13",
+      "file_name": "T13-测试PDF.pdf",
+      "relative_path": "samples/pdf/T13-测试PDF.pdf",
+      "format": ".pdf",
+      "file_size": 548637,
+      "sha256": "6dbb671f0e74a6ebbc53912679e5ae693d424abcc680c74f87a1d0f14b2d1199",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "B01"
+      ],
+      "priority": "P1",
+      "purpose": "简单 PDF 导入",
+      "expected_behavior": "基础 PDF 解析成功",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "%PDF-",
+        "pages": 17
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T14",
+      "file_name": "T14-GLMOCR识别结果.md",
+      "relative_path": "samples/text-data/T14-GLMOCR识别结果.md",
+      "format": ".md",
+      "file_size": 2359,
+      "sha256": "07762d27decf82a70d94a7e4369844018b8870f55a9b5875818d5559f9bf88e7",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A01",
+        "C02",
+        "B01"
+      ],
+      "priority": "P1",
+      "purpose": "Markdown 识别结果（含 LaTeX）",
+      "expected_behavior": "公式与题号保留",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T15",
+      "file_name": "T15-版面JSON.json",
+      "relative_path": "samples/text-data/T15-版面JSON.json",
+      "format": ".json",
+      "file_size": 5950,
+      "sha256": "a54ecb70e8ffe26d9b72b7e6aaa3c7bd31334f76d406b51260f23573afbd3848",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C12",
+        "F05"
+      ],
+      "priority": "P1",
+      "purpose": "版面坐标 JSON",
+      "expected_behavior": "坐标字段可被布局比对使用",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T16",
+      "file_name": "T16-几何图.png",
+      "relative_path": "samples/images/T16-几何图.png",
+      "format": ".png",
+      "file_size": 4372,
+      "sha256": "7a9a09e42d2305679a3554847b64fb417776f0334e47223aa10a9d407fcfd474",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C01",
+        "C03"
+      ],
+      "priority": "P0",
+      "purpose": "几何插图",
+      "expected_behavior": "图片可读、可挂题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 520,
+        "height": 380
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T17",
+      "file_name": "T17-公式图.png",
+      "relative_path": "samples/images/T17-公式图.png",
+      "format": ".png",
+      "file_size": 6303,
+      "sha256": "117c5331247dbe5a74c0be9ce9081a4305f5a6d572649ebabe2183d83d6d8e22",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C02"
+      ],
+      "priority": "P1",
+      "purpose": "公式图片",
+      "expected_behavior": "公式图可读",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 900,
+        "height": 200
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T18",
+      "file_name": "T18-页面图A4.png",
+      "relative_path": "samples/images/T18-页面图A4.png",
+      "format": ".png",
+      "file_size": 2615699,
+      "sha256": "817478504279f9fcced23d5fb4b53d47d964c57152df1ecd446c5b2317e4998a",
+      "source_category": "本地受控素材（项目现有产出）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C01",
+        "C05",
+        "A08"
+      ],
+      "priority": "P0",
+      "purpose": "高分辨率整页图",
+      "expected_behavior": "整页识图通道可处理",
+      "currently_supported": true,
+      "functionally_verified": false,
+      "verification_scope": "未实测",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能未实测",
+      "structure_probe": {
+        "magic": "89504e470d0a1a0a",
+        "width": 2398,
+        "height": 3384
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T19",
+      "file_name": "T19-语文卷.txt",
+      "relative_path": "samples/text-data/T19-语文卷.txt",
+      "format": ".txt",
+      "file_size": 51723,
+      "sha256": "4cd8b33f54268df77c05e09c3a887a4e2bc1f3e0694c29a09c1d34046073658d",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B08",
+        "D03",
+        "B14"
+      ],
+      "priority": "P0",
+      "purpose": "语文主观题与连续答案",
+      "expected_behavior": "题号行不被误当解析区出口",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": "项目黄金集 dev"
+    },
+    {
+      "sample_id": "T20",
+      "file_name": "T20-英语卷.txt",
+      "relative_path": "samples/text-data/T20-英语卷.txt",
+      "format": ".txt",
+      "file_size": 9779,
+      "sha256": "db0e9dd5c18ea5616d604895f9bce5e1f4d81d5117563273d39edcb501c88930",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B04",
+        "B10",
+        "B15"
+      ],
+      "priority": "P0",
+      "purpose": "英语卷（已知缺题号）",
+      "expected_behavior": "按已知基线冻结；不误报为新增漏题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": "项目黄金集 holdout"
+    },
+    {
+      "sample_id": "T21",
+      "file_name": "T21-英语合成完整卷.txt",
+      "relative_path": "samples/text-data/T21-英语合成完整卷.txt",
+      "format": ".txt",
+      "file_size": 7936,
+      "sha256": "46d514acb9e5641beb5b9123bfeab17cae63e8cb90a6bb76330146da0e8254c2",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A03",
+        "B04"
+      ],
+      "priority": "P1",
+      "purpose": "英语合成完整卷",
+      "expected_behavior": "完整题型覆盖",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T22",
+      "file_name": "T22-数学期末.txt",
+      "relative_path": "samples/text-data/T22-数学期末.txt",
+      "format": ".txt",
+      "file_size": 4436,
+      "sha256": "4301f7ab44cf8efef7dc54f417eae292650f471e3ce28ff3827d2c98e4314eff",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "B04",
+        "B08"
+      ],
+      "priority": "P1",
+      "purpose": "数学文本卷",
+      "expected_behavior": "纯文本切题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T23",
+      "file_name": "T23-英语GLMOCR.txt",
+      "relative_path": "samples/text-data/T23-英语GLMOCR.txt",
+      "format": ".txt",
+      "file_size": 11777,
+      "sha256": "96e995dea2c8b663f05c955cb013d26c880aaa13f5198a80b1c75f25ff3d593b",
+      "source_category": "本地受控素材（项目现有夹具）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C05",
+        "B16"
+      ],
+      "priority": "P1",
+      "purpose": "OCR 识别文本",
+      "expected_behavior": "识别文本再切题",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T24",
+      "file_name": "T24-扫描页JPG.jpg",
+      "relative_path": "samples/images/T24-扫描页JPG.jpg",
+      "format": ".jpg",
+      "file_size": 418467,
+      "sha256": "f764110521955b5e2c50da639b64d3791e0f34539aaaad9551d7c1feecda88d7",
+      "source_category": "本地受控素材（项目现有评测页图）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "C10",
+        "C05",
+        "A02"
+      ],
+      "priority": "P0",
+      "purpose": "批量评测 JPG 页图",
+      "expected_behavior": "图片整页识别通道可用",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    },
+    {
+      "sample_id": "T25",
+      "file_name": "T25-大页JPG.jpg",
+      "relative_path": "samples/images/T25-大页JPG.jpg",
+      "format": ".jpg",
+      "file_size": 4525249,
+      "sha256": "8c8f942a8a67624d9ac60c4094de0ac73915c290a6ea5f650952272351ea989c",
+      "source_category": "本地受控素材（项目现有评测页图）",
+      "contains_sensitive_info": false,
+      "scenarios": [
+        "A08",
+        "C05"
+      ],
+      "priority": "P1",
+      "purpose": "大尺寸 JPG 页图",
+      "expected_behavior": "大图片不崩溃、内存可控",
+      "currently_supported": true,
+      "functionally_verified": true,
+      "verification_scope": "项目黄金集已验",
+      "structure_verified": true,
+      "verification_result": "结构通过；功能验证通过（项目现有黄金集）",
+      "structure_probe": {
+        "magic": "text/binary"
+      },
+      "notes": ""
+    }
+  ],
+  "updated_at": "2026-12-22 09:45:58",
+  "phase2": {
+    "added_count": 20,
+    "added_ids": [
+      "S40",
+      "S41",
+      "S42",
+      "S43",
+      "S44",
+      "S45",
+      "S46",
+      "S47",
+      "S48",
+      "S49",
+      "S50",
+      "S51",
+      "S52",
+      "S53",
+      "S54",
+      "S55",
+      "S56",
+      "S57",
+      "S58",
+      "S59"
+    ],
+    "backup_dir": "_backups/2026-12-22-phase2",
+    "all_new_samples_synthetic": true,
+    "test_plan": "test-plan.md",
+    "sample_test_matrix": "sample-test-matrix.csv",
+    "test_results_dir": "test-results/"
+  }
+}

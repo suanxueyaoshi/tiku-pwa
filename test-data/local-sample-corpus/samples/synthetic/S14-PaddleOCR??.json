@@ -1,0 +1,16 @@
+{
+  "prunedResult": {
+    "parsing_res_list": [
+      {
+        "block_label": "text",
+        "block_content": "1. 计算 $2+3$。选项 A.4 B.5",
+        "block_bbox": [
+          10,
+          10,
+          400,
+          60
+        ]
+      }
+    ]
+  }
+}

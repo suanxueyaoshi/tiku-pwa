@@ -1,0 +1,44 @@
+{
+  "synthetic": true,
+  "scenario": "B05",
+  "subject": "数学",
+  "questions": [
+    {
+      "no": 1,
+      "type": "multi",
+      "stem": "下列数中，哪些是偶数？",
+      "options": {
+        "A": "2",
+        "B": "3",
+        "C": "4",
+        "D": "5"
+      },
+      "answer": "AC",
+      "solution": "2 和 4 能被 2 整除。"
+    },
+    {
+      "no": 2,
+      "type": "multi",
+      "stem": "下列图形中，哪些是轴对称图形？",
+      "options": {
+        "A": "正方形",
+        "B": "一般平行四边形",
+        "C": "圆",
+        "D": "一般三角形"
+      },
+      "answer": "AC"
+    },
+    {
+      "no": 3,
+      "type": "multi",
+      "stem": "已知 x^2=4，下列结论正确的是？",
+      "options": {
+        "A": "x=2",
+        "B": "x=-2",
+        "C": "x=4",
+        "D": "x=0"
+      },
+      "answer": "AB"
+    }
+  ]
+}

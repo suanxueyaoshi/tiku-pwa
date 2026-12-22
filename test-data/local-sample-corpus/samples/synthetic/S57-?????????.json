@@ -1,0 +1,44 @@
+{
+  "synthetic": true,
+  "scenario": "F09",
+  "isolated": true,
+  "warning": "非导入题卷；仅用于隔离 mock 环境下的云同步 push/pull 测试",
+  "deviceId": "synth-device-A",
+  "userId": "synth_teacher_1",
+  "changes": [
+    {
+      "seq": 1,
+      "entity": "question",
+      "entityId": "synth_q_001",
+      "op": "upsert",
+      "rev": 1,
+      "updatedAt": 1766400000000,
+      "payload": {
+        "id": "synth_q_001",
+        "stem": "合成同步题1：1+1",
+        "answer": "2"
+      }
+    },
+    {
+      "seq": 2,
+      "entity": "question",
+      "entityId": "synth_q_002",
+      "op": "upsert",
+      "rev": 2,
+      "updatedAt": 1766400001000,
+      "payload": {
+        "id": "synth_q_002",
+        "stem": "合成同步题2：2+2",
+        "answer": "4"
+      }
+    },
+    {
+      "seq": 3,
+      "entity": "question",
+      "entityId": "synth_q_003",
+      "op": "delete",
+      "rev": 3,
+      "updatedAt": 1766400002000
+    }
+  ]
+}

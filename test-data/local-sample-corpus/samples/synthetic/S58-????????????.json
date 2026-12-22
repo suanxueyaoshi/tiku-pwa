@@ -1,0 +1,54 @@
+{
+  "synthetic": true,
+  "scenario": "F10",
+  "isolated": true,
+  "warning": "非导入题卷；仅用于隔离本地库的班级-作业-提交链路测试，不含真实账号",
+  "tables": {
+    "class": [
+      {
+        "id": "synth_cls_1",
+        "name": "合成高二(1)班",
+        "teacherIds": [
+          "synth_teacher_1"
+        ],
+        "code": "SYNTH01",
+        "members": [
+          {
+            "studentId": "synth_student_1",
+            "name": "合成学生甲"
+          }
+        ]
+      }
+    ],
+    "assignment": [
+      {
+        "id": "synth_asg_1",
+        "title": "合成小测",
+        "classIds": [
+          "synth_cls_1"
+        ],
+        "questions": [
+          {
+            "id": "synth_q_001",
+            "stem": "1+1",
+            "answer": "2"
+          }
+        ],
+        "dueAt": 1766486400000,
+        "teacherId": "synth_teacher_1"
+      }
+    ],
+    "assignmentSubmission": [
+      {
+        "id": "synth_sub_1",
+        "assignmentId": "synth_asg_1",
+        "studentId": "synth_student_1",
+        "answers": {
+          "synth_q_001": "2"
+        },
+        "score": 5,
+        "submittedAt": 1766410000000
+      }
+    ]
+  }
+}
