@@ -80,7 +80,7 @@ export function findBrokenDocxRefs(refs = [], rels = {}, exists = () => true) {
   return (refs ?? []).filter((r) => {
     const path = rels?.[r.rid];
     if (!path) return true;
-    if (/^https?:\\/\\//i.test(path)) return false;
+    if (String(path).startsWith('http://') || String(path).startsWith('https://')) return false;
     return !exists(path);
   }).map((r) => ({ ...r, target: rels?.[r.rid] ?? '' }));
 }
