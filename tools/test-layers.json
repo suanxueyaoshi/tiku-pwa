@@ -1787,10 +1787,7 @@
       "id": "test-local-acceptance-fixtures.mjs",
       "kind": "test",
       "layer": "cloud",
-      "reason": "临时生成合成 DOCX/XLSX；验证 DOCX 解析器和 XLSX OOXML 包结构，不接触真实样本",
-      "required_assets": [
-        "tools/local-acceptance/fixtures.mjs"
-      ]
+      "reason": "临时生成合成 DOCX/XLSX；验证 DOCX 解析器和 XLSX OOXML 包结构，不接触真实样本"
     },
     {
       "id": "test-local-acceptance-browser.mjs",
