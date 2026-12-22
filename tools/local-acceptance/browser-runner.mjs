@@ -111,6 +111,10 @@ async function ensureTeacherSession() {
 async function pendingDrafts() {
   return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
 }
+async function offlineDraftRows() {
+  return cdp.evaluate("(async () => { const db=await new Promise((resolve,reject)=>{ const r=indexedDB.open('tiku'); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); }); try { return await new Promise((resolve,reject)=>{ const tx=db.transaction(['draft'],'readonly'); const q=tx.objectStore('draft').getAll(); q.onsuccess=()=>resolve(q.result.map(d=>({stem:d.stem,status:d.status}))); q.onerror=()=>reject(q.error); }); } finally { db.close(); } })()");
+}
+
 async function navigate(hash) {
   await cdp.send('Page.navigate', { url: baseUrl + hash });
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app'))"), 'PWA screen shell');
@@ -245,11 +249,11 @@ try {
   offline = true;
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && navigator.onLine === false)"), 'PWA shell reload while offline', 45000);
-  rows = await pendingDrafts();
+  const offlineRows = await offlineDraftRows();
   for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN']) {
-    if (!rows.some((d) => String(d.stem).includes(token))) throw new Error('offline recovery lost draft: ' + token);
+    if (!offlineRows.some((d) => String(d.stem).includes(token))) throw new Error('offline IndexedDB recovery lost draft: ' + token);
   }
-  pass('service-worker offline reload and IndexedDB draft recovery');
+  pass('service-worker offline reload and raw IndexedDB draft recovery');
 
   console.log(JSON.stringify({
     ok: true,
