@@ -588,7 +588,7 @@ export async function parseDocx(bytes) {
   // 第 1 批（替代渲页面图）：文档引用了几张图/几个公式对象，解析器吃进去几个，对一次账。
   // 用**原始** docXml：convertFormulas 之后 w:object 已经变成 w:t，公式对象就数不到了。
   const docxRefs = scanDocxRefs(docXml);
-  const brokenRelationships = docxRefs.filter((r) => !rels[r.rid] || !zip.has(`word/${rels[r.rid]}`));
+  const brokenRelationships = findBrokenDocxRefs(docxRefs, rels, (p) => zip.has(`word/${p}`));
   const audit = auditDocxObjects({
     refs: docxRefs,
     rels,
