@@ -106,6 +106,7 @@ export function mergeDuplicateDrafts(items = []) {
       knowledge: prev.knowledge || q.knowledge,
       imagePending: Boolean(prev.imagePending || q.imagePending),
       figureConflict: Boolean(prev.figureConflict || q.figureConflict),
+      figureConflictDetails: [...(prev.figureConflictDetails ?? []), ...(q.figureConflictDetails ?? [])],
       sourceText: longer(prev.sourceText, q.sourceText),
     };
   }
