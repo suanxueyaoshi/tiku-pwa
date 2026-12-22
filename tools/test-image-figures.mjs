@@ -72,6 +72,7 @@ await test('并排题图：没有唯一图指示词时不猜，保留未归属�
   assert.equal(figs[0].no, '', '歧义图不得归属任何题目');
   assert.equal(figs[0].unassigned, true);
   assert.equal(figs[0].reason, 'ambiguous-layout-owner');
+  assert.deepEqual(figs[0].candidateNos, ['8', '9']);
 });
 
 await test('并排题图：两题都提示有图时不猜，图注仍优先', () => {
@@ -129,13 +130,17 @@ await test('裁图：坏框/小框丢弃，好框按题号裁出', async () => {
     { no: '5', page: 0, bbox: [1134, 905, 1440, 1162] },
     { no: '9', page: 0, bbox: [1400, 1598, 2000, 1726] }, // 右边越界，钳回页内
     { no: '', page: 0, bbox: [0, 0, 300, 300] },          // 没题号：不挂
+    { no: '', page: 0, bbox: [400, 400, 700, 700], unassigned: true, reason: 'ambiguous-layout-owner', candidateNos: ['8', '9'] },
     { no: '7', page: 0, bbox: [1, 1, 3, 3] },             // 噪声框：丢弃
   ], { cropper });
-  assert.equal(out.length, 2);
+  assert.equal(out.length, 3, '未归属图也必须保留元数据');
   assert.equal(out[0].no, '5');
   assert.equal(out[1].no, '9');
   assert.deepEqual(out[0].bbox, [1134, 905, 1440, 1162]);
   assert.equal(out[1].bbox[2], 1468, '越界坐标要钳到页宽');
+  assert.equal(out[2].unassigned, true);
+  assert.deepEqual(out[2].candidateNos, ['8', '9']);
+  assert.equal(out[2].dataUrl, undefined, '歧义图不能复制挂到候选题');
   assert.equal(normalizeBox([1, 1, 3, 3], 100, 100), null);
 });
 
