@@ -150,6 +150,13 @@ await test('歧义图信息保存在校对草稿', () => {
   assert.ok(SRC('modules/proof/approval.js').includes('IMAGE_CONFLICT'));
 });
 
+await test('裁图不可用时仍保留歧义图原页坐标与候选题号', async () => {
+  const out = await cropFigureBoxes('not-a-decodable-image', [{ no: '', page: 1, bbox: [20, 30, 120, 130], unassigned: true, candidateNos: ['8', '9'] }]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].unassigned, true);
+  assert.deepEqual(out[0].candidateNos, ['8', '9']);
+});
+
 await test('识别层一路透传 figures，AI 在 cleanMd 之前就已读走图片框', () => {
   const ai = SRC('modules/ai/index.js');
   assert.ok(ai.includes('parseFigureBoxes(j.text, j.layout)'), '代理通道要在清洗前读框，并带上 layout 补表格框');
