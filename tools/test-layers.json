@@ -837,6 +837,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-figure-boxes-ambiguous-layout.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "纯函数回归：真实版面布局包装结构中的图片归属歧义"
+    },
+    {
       "id": "test-figure-caption-layout.mjs",
       "kind": "test",
       "layer": "cloud",
