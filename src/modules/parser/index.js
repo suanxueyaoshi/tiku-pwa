@@ -9,7 +9,7 @@ import { normalizeLatex } from '../render/normalize.js';
 import { vectorPlaceholder } from './wmf.js';
 import { drawingToSvg, svgDataUrl, captionNo } from './docml.js';
 import { answerHeadStart } from '../importer/answer-split.js';
-import { scanDocxRefs, auditDocxObjects, vectorFormulaSignal } from './docx-audit.js';
+import { scanDocxRefs, findBrokenDocxRefs, auditDocxObjects, vectorFormulaSignal } from './docx-audit.js';
 import { replaceEqFields } from './eq-field.js';
 import { decodeSymbolChars } from './symbol-font.js';
 import { extractLiteralTables } from './literal-table.js';
