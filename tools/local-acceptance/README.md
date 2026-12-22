@@ -4,6 +4,14 @@
 
 ## 1. 样本库安全预检
 
+先用 schema-only 模式确认真实 manifest 结构（只输出字段名和汇总数，不输出样本 ID、路径、哈希值或正文）：
+
+~~~powershell
+node tools/local-acceptance/runner.mjs --root="D:\提库PWA-标准测试样本库" --inspect-schema
+~~~
+
+确认字段结构后，再执行文件存在性和 SHA-256 预检：
+
 ~~~powershell
 node tools/local-acceptance/runner.mjs --root="D:\提库PWA-标准测试样本库"
 ~~~
