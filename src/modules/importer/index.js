@@ -66,7 +66,15 @@ export function dedupeDrafts(items = []) {
  * 只合并「题号相同且题干明显同源」的副本；真正不同卷的相同题号（题号重启、章节模式）
  * 靠题干不相近保留下来，不改 shouldKeepDuplicateNos 的既有行为。
  */
-export function mergeDuplicateDrafts(items = []) {
+function paperIndexForQuestion(question, paperBoundaries = []) {
+  const lineStart = Number(question?.lineStart);
+  if (!Number.isFinite(lineStart)) return 0;
+  return paperBoundaries.reduce((index, boundary) => (
+    lineStart >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+}
+
+export function mergeDuplicateDrafts(items = [], paperBoundaries = []) {
   const plain = (s) => String(s ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？（）()\[\]【】《》“”‘’]/g, '');
   const union = (a, b) => {
     const out = [];
@@ -85,6 +93,8 @@ export function mergeDuplicateDrafts(items = []) {
     let at = -1;
     for (let i = 0; i < out.length; i += 1) {
       if (String(out[i]?.no ?? '').trim() !== no) continue;
+      // 同一题号只允许在同一套试卷内合并；汇编边界两侧即使题干相似也必须保留。
+      if (paperIndexForQuestion(out[i], paperBoundaries) !== paperIndexForQuestion(q, paperBoundaries)) continue;
       const prev = plain(out[i]?.stem);
       if (!cur || !prev) { if (cur === prev) { at = i; break; } continue; }
       const short = cur.length <= prev.length ? cur : prev;
@@ -158,7 +168,8 @@ function reevaluateAfterRescue(result, body) {
   const rawSource = lines.join('\n') || String(body ?? '');
   const sourceOf = (q) => {
     const s = Math.max(0, Number(q.lineStart) || 0);
-    const e = Math.min(lines.length, (Number(q.lineEnd) || s) + 1);
+    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+    const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
     const slice = lines.slice(s, e).join('\n');
     return slice.length >= 12 ? slice : rawSource;
   };
@@ -319,7 +330,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   };
   // 同题号合并要在 attachUrlImages 之前：被切散的副本里可能带着选项图和 [[IMG:n]]，
   // 先合并再挂图，图才不会跟着被丢掉（2022 第18题就是这种情况）。
-  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions).map((q0) => {
+  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, split.paperBoundaries ?? []).map((q0) => {
     const rawSource = sourceOf(q0);
     // 题末那一行孤立的 [[PAGE:n]] 是「下一页/答案区」的标记，不属于本题。
     // 不剥掉的话末题（如 2022 第30题）会把紧邻的答案页号 9 当成自己的来源页。
@@ -450,6 +461,9 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
 
   // 体检报告（文字导入也用同一套）
   const warnings = [];
+  if (Array.isArray(split.paperBoundaries) && split.paperBoundaries.length) {
+    warnings.push(`检测到 ${split.paperBoundaries.length} 处疑似多套试卷分界；当前导入会保留全部题目在同一批次，请先分卷核对，不要直接整批入库`);
+  }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
   if (figureConflicts) warnings.push(`有 ${figureConflicts} 题同时有题注图和按位置挂的图，两路都保留了，请核对归属`);
   if (formulaPending) warnings.push(`有 ${formulaPending} 题公式没认出（留了占位或渲染失败），原图已保留，请在校对时核对`);
@@ -632,7 +646,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const sourceLinesOf = (q) => {
     if (!Array.isArray(lines)) return '';
     const start = Math.max(0, q.lineStart ?? 0);
-    const end = Math.min(lines.length, q.lineEnd ?? start + 1);
+    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+    const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
     return lines.slice(start, end).join('\n').slice(0, 3000);
   };
 

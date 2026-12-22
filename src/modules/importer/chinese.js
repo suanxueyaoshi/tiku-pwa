@@ -42,6 +42,19 @@ const NOISE = [
   /^[\d\s]+$/,
 ];
 
+function nextPaperStartLineCn(lines, titleIndex) {
+  const title = String(lines[titleIndex] ?? '').trim();
+  if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
+  for (let i = titleIndex + 1; i < Math.min(lines.length, titleIndex + 17); i += 1) {
+    const line = String(lines[i] ?? '').trim();
+    if (!line || /^\[\[PAGE:\d+\]\]$/.test(line) || NOISE.some((re) => re.test(line))) continue;
+    if (PART_LINE.test(line) || GROUP_LINE.test(line)) continue;
+    const n = NUM_LINE.exec(line);
+    if (n) return Number(n[1]) === 1 ? i : -1;
+  }
+  return -1;
+}
+
 /** 后置材料题：题干说"概括下面这则材料 / 下面是…总结"，材料跟在题后面 */
 const REAR_MAT = /下面这[则段篇个]?\s*的?(材料|文字|总结|图表|表格|语段|邮件|书信|通知|启事)|下面是.{0,24}?(总结|材料|信件|邮件|通知|启事|广告)/;
 
@@ -210,6 +223,7 @@ export function splitPaperChinese(rawText) {
   let ansTarget = null;     // 答案当前归属的题号
   let solTarget = null;     // 解析当前归属的题号
   let lastNo = 0;
+  const paperBoundaries = [];
 
   const ansMap = new Map(); // 题号 → 答案行数组
   const solMap = new Map(); // 题号 → 解析行数组
@@ -321,6 +335,20 @@ export function splitPaperChinese(rawText) {
 
   for (let lineNo = 0; lineNo < lines.length; lineNo += 1) {
     const raw = lines[lineNo];
+    // 严格识别汇编新卷：先截断上一题，再重置题号状态，避免卷名污染题干。
+    const nextPaperLine = sawNumber ? nextPaperStartLineCn(lines, lineNo) : -1;
+    if (nextPaperLine >= 0) {
+      const previousQuestionNo = String(cur?.no ?? questions.at(-1)?.no ?? '');
+      closeQuestion();
+      sealMaterial();
+      mode = null;
+      activeMat = null;
+      part = '';
+      sectionNo = '';
+      lastNo = 0;
+      paperBoundaries.push({ title: String(raw).trim(), lineStart: lineNo, firstQuestionLine: nextPaperLine, previousQuestionNo });
+      continue;
+    }
     const marks = (raw.match(/\[\[(?:IMG|TBL):\d+\]\]/g) ?? []).join('');
     const bare = marks ? raw.replace(/\[\[(?:IMG|TBL):\d+\]\]/g, '').trim() : raw;
     if (cur) cur.lineEnd = lineNo;
@@ -551,6 +579,7 @@ export function splitPaperChinese(rawText) {
 
   // ---------- 体检报告 ----------
   const warnings = [];
+  if (paperBoundaries.length) warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
   const nos = questions.map((q) => Number(q.no)).filter((n) => Number.isFinite(n) && n > 0);
   if (nos.length) {
     const max = Math.max(...nos);
@@ -579,7 +608,7 @@ export function splitPaperChinese(rawText) {
     }
   }
 
-  return { title, questions, materialGroups, lines, warnings };
+  return { title, questions, materialGroups, lines, warnings, paperBoundaries };
 }
 
 /** 实测用：drop 统计（散行丢弃计数）。splitPaperChinese 每次调用开头会重置，

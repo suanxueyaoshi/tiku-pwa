@@ -1449,8 +1449,16 @@ export async function render(el) {
         </div>` : '';
       const healthDetail = health ? `<div class="hint" style="margin:4px 0 0;font-size:var(--f-xs);color:var(--ink-3)">${esc(health.advice || '')}</div>` : '';
 
+      const paperBoundaryHtml = Array.isArray(split.paperBoundaries) && split.paperBoundaries.length
+        ? `<div class="intake-warn" role="alert" style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--warn);border-radius:9px">
+            <b>发现疑似多套试卷（${split.paperBoundaries.length} 处边界）</b>
+            <div style="margin-top:4px">当前仍会保留全部题目，但它们暂时属于同一批草稿。请先确认每套试卷的范围，不要把不同年份的题当成同一套卷。</div>
+            <ul style="margin:6px 0 0;padding-left:20px">${split.paperBoundaries.map((b) => `<li>${esc(b.title)}（上一题 ${esc(b.previousQuestionNo || '—')} 后开始；新卷首题行 ${Number(b.firstQuestionLine) + 1}）</li>`).join('')}</ul>
+          </div>`
+        : '';
       const overview = `<div class="split-overview" style="border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:10px;background:var(--line-soft)">
         ${healthHtml}
+        ${paperBoundaryHtml}
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
           <span class="badge ok">共 ${parsed.length} 题</span>
           <span class="badge">答案命中 ${withAnswer}/${parsed.length}</span>
@@ -1530,7 +1538,7 @@ export async function render(el) {
       });
       await refreshStats();
       const subjectWarn = (res.warnings ?? []).filter((w) => /学科|未分类/.test(w));
-      toast(`已生成 ${res.created} 条草稿 → 去「校对」逐题确认${subjectWarn.length ? '。' + subjectWarn.join('；') : ''}`, 7000);
+      toast(`已生成 ${res.created} 条草稿 → 去「校对」逐题确认${split.paperBoundaries?.length ? '。注意：检测到多套试卷，当前仍在同一批次，请先分卷核对' : ''}${subjectWarn.length ? '。' + subjectWarn.join('；') : ''}`, 9000);
     } catch (err) { toastError(err); }
   });
 
