@@ -124,6 +124,12 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
     && Number.isFinite(Number(d.confidence));
   const suppliedConfidence = hasSuppliedConfidence ? Number(d.confidence) : null;
   const fields = fieldConfidence(d);
+  // 选择题没有任何选项属于结构性缺失，不能依赖加权分数（完整题干会把分数抬到阈值边界）。
+  const missingChoiceOptions = ['choice', 'multi'].includes(String(d.type || '').toLowerCase())
+    && (!Array.isArray(d.options) || d.options.filter((x) => String(x ?? '').trim()).length === 0);
+  if (missingChoiceOptions) {
+    warnings.push(warning('CHOICE_OPTIONS_MISSING', '选择题没有识别到任何选项；请对照原卷补齐选项后再入库'));
+  }
   const measuredConfidence = Math.round(fields.stem * 0.625 + fields.options * 0.375);
   const effectiveConfidence = suppliedConfidence == null
     ? measuredConfidence
@@ -142,6 +148,7 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
     + (has('SOURCE_INCOMPLETE') ? 40 : 0)
     + (has('FORMULA_IMAGE_PENDING', 'IMAGE_PENDING', 'IMAGE_CONFLICT') ? 35 : 0)
     + (lowConf ? 20 : 0)
+    + (missingChoiceOptions ? 25 : 0)
     + (d.flagged ? 15 : 0);
   if (noNumber) riskScore += 5;   // 缺题号只影响排序，不拦入库
 
