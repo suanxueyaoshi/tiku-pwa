@@ -134,13 +134,14 @@ for (const sample of manifest.samples) {
       const parsed = await parsePdf(new Uint8Array(bytes), { tables: true });
       const text = String(parsed.text || '');
       output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), pages: Number(parsed.pages || 0), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
-      output.importKind = imported.kind;
-      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
-      if (imported.manual || !parsed.hasText || !text.trim()) {
+      if (!parsed.hasText || !text.trim()) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
       }
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, subject: subjectOverride });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
+      if (subjectOverride) output.subjectOverride = subjectOverride;
     } else if (ext === '.doc') {
       const parsed = parseDoc(new Uint8Array(bytes));
       const text = String(parsed.text || '');
@@ -151,8 +152,8 @@ for (const sample of manifest.samples) {
     } else if (ext === '.md' || ext === '.markdown') {
       const parsed = parseMarkdown(new Uint8Array(bytes));
       const text = String(parsed.text || '');
-      output = { parser: 'parseMarkdown + splitPaper', chars: text.length, questions: countQuestions(text), images: parsed.images ? parsed.images.length : 0, hasText: Boolean(text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output = { parser: 'parseMarkdown + splitPaper', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), images: parsed.images ? parsed.images.length : 0, hasText: Boolean(text.trim()) };
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, subject: subjectOverride });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
       if (subjectOverride) output.subjectOverride = subjectOverride;
