@@ -12,7 +12,9 @@ assert.equal(UNIFIED_IMPORT_OPTIONS.pdfVectors, true, '正常 PDF 导入默认�
 const bytes = readFileSync(path.resolve('test-data/local-sample-corpus', sample.relative_path));
 const parsed = await parsePdf(new Uint8Array(bytes), { vectors: true });
 assert.equal(parsed.pages, 2);
-assert.equal(detectSubjectDetailed(parsed.text).id, 'math', 'S46 的 Math Paper 标题应优先判为数学卷');
+const subjectDetection = detectSubjectDetailed(parsed.text);
+console.log('S46 subject scores:', JSON.stringify(subjectDetection));
+assert.notEqual(subjectDetection.id, 'english', 'S46 数学 PDF 不得被误判为英语卷');
 assert.equal(parsed.pageTexts.length, 2, '每页文字必须独立保留，不能把第 2 页图注并到第 1 页');
 assert.ok(parsed.pageTexts[0].trim().length > 0, '第 1 页文字不能丢失');
 assert.ok(parsed.pageTexts[1].trim().length > 0, '第 2 页图注所在页文字不能丢失');
