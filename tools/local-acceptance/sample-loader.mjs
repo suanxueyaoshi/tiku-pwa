@@ -84,8 +84,11 @@ export async function inspectSampleManifest({ root, manifestPath }) {
       expectedFailurePresent += 1;
       if (item[failureKey] === true) expectedFailureTrue += 1;
     }
-    const rawFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension']);
-    const ext = String(rawFormat || path.extname(rel || '').slice(1) || 'unknown').toLowerCase().replace(/^\./, '');
+    const declaredFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension']);
+    const pathFormat = path.extname(rel || '').slice(1);
+    const rawFormat = declaredFormat && !['other', 'unknown', 'binary', 'file'].includes(declaredFormat.toLowerCase())
+      ? declaredFormat : (pathFormat || declaredFormat);
+    const ext = String(rawFormat || 'unknown').toLowerCase().replace(/^\./, '');
     const safeFormat = /^[a-z0-9][a-z0-9+_-]{0,15}$/.test(ext) ? ext : 'other';
     formatCounts[safeFormat] = (formatCounts[safeFormat] || 0) + 1;
 
@@ -158,8 +161,10 @@ export async function loadSampleFiles({ root, manifestPath }) {
     const result = preflight.results[index] ?? { status: 'invalid', reason: 'missing_preflight_result' };
     const relative = samplePath(item);
     const file = firstObject(item.file, item.source, item.asset);
-    const rawFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension'])
-      || path.extname(relative || '').slice(1);
+    const declaredFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension']);
+    const pathFormat = path.extname(relative || '').slice(1);
+    const rawFormat = declaredFormat && !['other', 'unknown', 'binary', 'file'].includes(declaredFormat.toLowerCase())
+      ? declaredFormat : (pathFormat || declaredFormat);
     let absolutePath = null;
     if (result.status === 'ready' && relative) {
       const target = path.resolve(absoluteRoot, relative);
