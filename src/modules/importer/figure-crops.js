@@ -24,8 +24,13 @@ export function normalizeBox(bbox, width, height) {
  */
 export async function cropFigureBoxes(dataUrl, figures = [], { cropper = undefined, maxBoxes = 20 } = {}) {
   if (!Array.isArray(figures) || !figures.length) return [];
-  const pc = cropper ?? await pageCropper(dataUrl);
-  if (!pc?.width || !pc?.height || typeof pc.crop !== 'function') return [];
+  let pc = cropper;
+  if (!pc) { try { pc = await pageCropper(dataUrl); } catch { pc = null; } }
+  if (!pc?.width || !pc?.height || typeof pc.crop !== 'function') {
+    // 即使无法裁图，也不能丢掉歧义归属证据；原件仍由 sourceDocId 回查。
+    return figures.slice(0, maxBoxes).filter((f) => f?.unassigned && Array.isArray(f?.bbox))
+      .map((f) => ({ no: '', page: (Number(f.page) || 0) + 1, bbox: f.bbox.slice(0, 4).map(Number), unassigned: true, reason: f.reason || 'ambiguous-layout-owner', candidateNos: [...new Set((f.candidateNos ?? []).map(String).filter(Boolean))] }));
+  }
   const out = [];
   for (const f of figures.slice(0, maxBoxes)) {
     // 歧义图不能丢弃，也不能复制挂到多个候选题；保留原页坐标和候选题号，
