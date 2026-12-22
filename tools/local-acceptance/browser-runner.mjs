@@ -225,6 +225,16 @@ try {
   pass('synthetic XLSX workbook upload, sheet parsing and draft import');
   await click('[data-report-close]');
 
+  // S46 is a checked-in synthetic two-page PDF; exercise real vector cropping in Edge canvas.
+  stage = 'S46 PDF vector crop';
+  const s46Path = join(root, 'test-data/local-sample-corpus/samples/synthetic/S46-图片跨页图注分离.pdf');
+  const s46Base64 = readFileSync(s46Path).toString('base64');
+  const s46Result = await cdp.evaluate("(async()=>{const m=await import('/src/modules/parser/pdf.js');const raw=atob(" + JSON.stringify(s46Base64) + ");const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const p=await m.parsePdf(bytes,{vectors:true});return {pages:p.pages,pageTexts:p.pageTexts?.length||0,vectorBoxes:p.vectorBoxes?.length||0,images:p.images?.length||0};})()");
+  if (s46Result.pages !== 2 || s46Result.pageTexts !== 2 || s46Result.vectorBoxes < 1 || s46Result.images < 1) {
+    throw new Error('S46 browser vector crop failed: ' + JSON.stringify(s46Result));
+  }
+  pass('S46 two-page PDF: actual browser vector crop and image extraction');
+
   // Save/reopen: verify every synthetic route survived a full browser page reload.
   stage = 'save and reopen';
   await navigate('#proof');
@@ -257,9 +267,10 @@ try {
 
   console.log(JSON.stringify({
     ok: true,
-    mode: 'isolated-edge-synthetic-browser',
+    mode: 'isolated-edge-synthetic-and-S46-browser',
     checks,
-    sampleDataRead: false,
+    sampleDataRead: true,
+    sampleDataScope: 'checked-in synthetic S46 fixture only',
     cloudOcrCalled: false,
     externalNetworkUsedForFixtures: false,
     offlineReloadVerified: true,
