@@ -1083,6 +1083,28 @@
       ]
     },
     {
+      "id": "test-local-acceptance-browser.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "需要 Windows + Edge；使用隔离临时用户目录、合成 DOCX/XLSX 和图片歧义元数据，不读取真实样本库",
+      "required_assets": [
+        "tools/local-acceptance/browser-runner.mjs",
+        "tools/local-acceptance/fixtures.mjs"
+      ]
+    },
+    {
+      "id": "test-local-acceptance-fixtures.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时生成合成 DOCX/XLSX；验证 DOCX 解析器和 XLSX OOXML 包结构，不接触真实样本"
+    },
+    {
+      "id": "test-local-acceptance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时目录中的合成样本；只验证本机manifest预检、安全路径和SHA-256，不访问真实样本"
+    },
+    {
       "id": "test-mastery-weighted.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1487,6 +1509,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-s59-figure-conflict-integration.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "读取私有样本 S59，验证图片歧义经真实草稿队列进入 IMAGE_CONFLICT 人工确认"
+    },
+    {
       "id": "test-seal-split.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1776,28 +1804,6 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
-    },
-    {
-      "id": "test-local-acceptance.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "临时目录中的合成样本；只验证本机manifest预检、安全路径和SHA-256，不访问真实样本"
-    },
-    {
-      "id": "test-local-acceptance-fixtures.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "临时生成合成 DOCX/XLSX；验证 DOCX 解析器和 XLSX OOXML 包结构，不接触真实样本"
-    },
-    {
-      "id": "test-local-acceptance-browser.mjs",
-      "kind": "test",
-      "layer": "local",
-      "reason": "需要 Windows + Edge；使用隔离临时用户目录、合成 DOCX/XLSX 和图片歧义元数据，不读取真实样本库",
-      "required_assets": [
-        "tools/local-acceptance/browser-runner.mjs",
-        "tools/local-acceptance/fixtures.mjs"
-      ]
     }
   ]
 }

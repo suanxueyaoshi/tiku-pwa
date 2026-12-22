@@ -71,3 +71,17 @@ node tools/test-local-acceptance-browser.mjs
 - 建立从本机失败报告到 OpenHands 自动修复、再回到本机复测的调度通道。当前 ChatGPT 还不能直接唤醒用户电脑上的进程。
 
 真实试卷、OCR 缓存、答案真值、个人数据、密钥和本机配置不得上传 GitHub 或第三方云端。
+
+
+## 3. 私有 GitHub 分支上的真实样本解析验收
+
+用户已明确授权将本机样本库放入私有仓库专用分支 `test/local-sample-corpus`。该分支包含 86 份样本及脱敏 manifest。工作流 `.github/workflows/local-sample-acceptance.yml` 在相关文件更新时运行真实解析器，并生成脱敏逐样本报告。
+
+- DOCX / PDF / DOC / Markdown / TXT / XLSX / CSV / TSV / JSON：调用项目现有本地解析模块或切题逻辑。
+- 图片与无文字层 PDF：标记 `BLOCKED_NEEDS_OCR`，本轮不调用云端 OCR，不将其误记为通过。
+- 不支持格式及隔离数据包：按 manifest 的支持范围分类。
+- 每份样本先核对 SHA-256；报告只记录样本 ID、格式、状态、题数和解析统计，不写出正文、答案、图片内容或文件路径。
+- S59 额外走真实 `createDrafts → proof queue → evaluateApproval` 链路，检查歧义图未归属、两个候选题均触发 `IMAGE_CONFLICT` 人工确认。
+- 报告通过 GitHub Actions Artifact 提供，不回写样本目录，不修改 main。
+
+本工作流是代码解析/导入逻辑的真实文件验收，不等同于人工逐题校对正确率，也不等同于图片 OCR 准确率验收。

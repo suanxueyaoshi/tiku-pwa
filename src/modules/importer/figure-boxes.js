@@ -42,11 +42,22 @@ function noBefore(events, i) {
  * 只认以题号开头的 text 块，避免把选项字母、页眉也算成题。
  * @returns {Array<{no:string, y1:number, y2:number, hint:boolean}>} 按 y 排序
  */
+function layoutItems(layout) {
+  const out = [];
+  const visit = (value) => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!value || typeof value !== 'object') return;
+    const children = ['blocks', 'items', 'layout', 'pages'].find((key) => Array.isArray(value[key]));
+    if (children) { visit(value[children]); return; }
+    out.push(value);
+  };
+  visit(layout);
+  return out;
+}
+
 function layoutQuestionBands(layout) {
   const bands = [];
-  const groups = Array.isArray(layout) ? layout : [layout];
-  for (const group of groups) {
-    for (const item of (Array.isArray(group) ? group : [group])) {
+  for (const item of layoutItems(layout)) {
       if (!item || typeof item !== 'object') continue;
       const label = String(item.label ?? item.native_label ?? '').toLowerCase();
       if (label && label !== 'text') continue; // 只认文本块（空 label 也放行）
@@ -56,7 +67,6 @@ function layoutQuestionBands(layout) {
       const m = /^(\d{1,3})\s*[.．、](?!\d)/.exec(content);
       if (!m) continue;
       bands.push({ no: String(Number(m[1])), y1: box[1], y2: box[3], hint: FIGURE_HINT.test(content) });
-    }
   }
   bands.sort((a, b) => a.y1 - b.y1);
   return bands;
@@ -194,10 +204,7 @@ export function parseFigureBoxes(markdown, layout = null) {
   // ② layout 补框：表格/图片若没有占位符，用版面里的真实 bbox；
   //    归属靠 content 片段在原文中的位置（就近题号），找不到就跳过——不猜。
   if (layout) {
-    const groups = Array.isArray(layout) ? layout : [layout];
-    for (const group of groups) {
-      const items = Array.isArray(group) ? group : [group];
-      for (const item of items) {
+    for (const item of layoutItems(layout)) {
         if (!item || typeof item !== 'object') continue;
         const label = String(item.label ?? item.native_label ?? '').toLowerCase();
         if (!LAYOUT_KINDS.has(label)) continue;
@@ -214,7 +221,6 @@ export function parseFigureBoxes(markdown, layout = null) {
           }
         }
         push(no, 0, bbox, 'layout');
-      }
     }
   }
   return out;

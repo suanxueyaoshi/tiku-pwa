@@ -1,0 +1,40 @@
+name: local sample acceptance
+on:
+  push:
+    branches:
+      - test/local-sample-corpus
+    paths:
+      - 'test-data/local-sample-corpus/**'
+      - 'tools/local-acceptance/real-sample-runner.mjs'
+      - 'tools/test-figure-boxes-ambiguous-layout.mjs'
+      - 'tools/test-s59-figure-conflict-integration.mjs'
+      - 'src/modules/parser/**'
+      - 'src/modules/importer/**'
+      - 'src/modules/proof/approval.js'
+      - '.github/workflows/local-sample-acceptance.yml'
+jobs:
+  real-sample-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm isolated no-OCR test mode
+        run: |
+          echo "Cloud OCR is disabled by test design."
+          echo "No API keys or cloud credentials are configured in this job."
+      - name: Run S59 figure ambiguity regression
+        run: node tools/test-figure-boxes-ambiguous-layout.mjs
+      - name: Run S59 approval integration
+        run: node tools/test-s59-figure-conflict-integration.mjs
+      - name: Run 86-sample local parser acceptance
+        run: node tools/local-acceptance/real-sample-runner.mjs
+      - name: Upload redacted acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiku-real-sample-acceptance
+          path: \${{ runner.temp }}/tiku-local-sample-acceptance/report.json
+          if-no-files-found: warn
