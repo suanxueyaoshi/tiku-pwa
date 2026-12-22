@@ -333,7 +333,7 @@ try {
 
   console.log(JSON.stringify({
     ok: true,
-    mode: 'isolated-edge-synthetic-browser',
+    mode: sampleRoot ? 'isolated-edge-synthetic-browser-with-local-corpus' : 'isolated-edge-synthetic-browser',
     checks,
     sampleDataRead: Boolean(sampleRoot),
     sampleFilesRemainLocal: true,
