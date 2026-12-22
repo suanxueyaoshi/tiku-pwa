@@ -375,7 +375,10 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   const unassignedFigures = figures.filter((f) => f?.unassigned);
   const conflictNos = new Set(unassignedFigures.flatMap((f) => f.candidateNos ?? []).map(String));
   for (const q of uniqueQuestions) {
-    if (conflictNos.has(String(q?.no ?? ''))) q.figureConflict = true;
+    const no = String(q?.no ?? '');
+    const details = unassignedFigures.filter((f) => (f.candidateNos ?? []).map(String).includes(no))
+      .map((f) => ({ page: f.page ?? null, bbox: Array.isArray(f.bbox) ? f.bbox.slice(0, 4) : null, reason: f.reason || 'ambiguous-layout-owner', candidateNos: [...(f.candidateNos ?? [])] }));
+    if (details.length) { q.figureConflict = true; q.figureConflictDetails = details; }
   }
   if (figuresByNo.size) {
     for (const q of uniqueQuestions) {
