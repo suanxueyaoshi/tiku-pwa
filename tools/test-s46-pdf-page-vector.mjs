@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parsePdf } from '../src/modules/parser/pdf.js';
+import { UNIFIED_IMPORT_OPTIONS } from '../src/modules/importer/route.js';
 
 const manifest = JSON.parse(readFileSync('test-data/local-sample-corpus/manifest.json', 'utf8'));
 const sample = manifest.samples.find((x) => x.sample_id === 'S46');
 assert.ok(sample);
+assert.equal(UNIFIED_IMPORT_OPTIONS.pdfVectors, true, '正常 PDF 导入默认应启用矢量图提取');
 const bytes = readFileSync(path.resolve('test-data/local-sample-corpus', sample.relative_path));
 const parsed = await parsePdf(new Uint8Array(bytes), { vectors: true });
 assert.equal(parsed.pages, 2);

@@ -130,7 +130,7 @@ for (const sample of manifest.samples) {
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.pdf') {
-      const parsed = await parsePdf(new Uint8Array(bytes), { tables: true, vectors: sample.sample_id === 'S46' });
+      const parsed = await parsePdf(new Uint8Array(bytes), { tables: true, vectors: true });
       const text = String(parsed.text || '');
       output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), pageTextCount: parsed.pageTexts ? parsed.pageTexts.length : 0, pageTextQuestionMarkers: (parsed.pageTexts || []).map((page) => (String(page).match(/^\s*\d{1,3}\s*[.．、]/gm) || []).length), images: parsed.images ? parsed.images.length : 0, vectorBoxes: parsed.vectorBoxes ? parsed.vectorBoxes.length : 0, vectorPages: [...new Set((parsed.vectorBoxes || []).map((x) => x.page))], tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
       if (sample.sample_id === 'S46') {
