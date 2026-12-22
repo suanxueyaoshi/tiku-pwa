@@ -1056,6 +1056,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-layout-details-figures.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "版面 layout_details 包装结构：唯一图片按坐标归属，歧义图片保持未归属"
+    },
+    {
       "id": "test-lecture-mode.mjs",
       "kind": "test",
       "layer": "cloud",

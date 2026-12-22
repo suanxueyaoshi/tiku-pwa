@@ -14,6 +14,7 @@ jobs:
       - run: node tools/check.mjs --layer=cloud
       - run: node tools/test-sw-version.mjs
       - run: node tools/test-figure-boxes-ambiguous-layout.mjs
+      - run: node tools/test-layout-details-figures.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
