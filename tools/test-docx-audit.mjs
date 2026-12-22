@@ -236,7 +236,8 @@ const qrSrc = readFileSync(new URL('../src/modules/importer/quality-report.js', 
 
 await test('接线：parseDocx 用原始 docXml 扫引用（转换后 w:object 就没了）', () => {
   assert.match(parserSrc, /const docxRefs = scanDocxRefs\(docXml\)/);
-  assert.match(parserSrc, /refs:\s*docxRefs/);\n  assert.match(parserSrc, /audit,\s*\/\/ 对象对账/);
+  assert.match(parserSrc, /refs:\s*docxRefs/);
+  assert.match(parserSrc, /audit,\s*\/\/ 对象对账/);
 });
 
 await test('接线：DOCX 显式分页符转为 PAGE 标记', () => {
