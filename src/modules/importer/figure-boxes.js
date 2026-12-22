@@ -170,11 +170,20 @@ export function parseFigureBoxes(markdown, layout = null) {
       // 判断不了再回退原文本流 nearest。无 layout 时 ownerByLayout 返回 ''，行为不变。
       const spaceOwner = no ? '' : ownerByLayout(b.bbox, bands);
       if (spaceOwner === '__UNASSIGNED__') {
-        const candidates = bands.filter((band) => {
+        let candidates = bands.filter((band) => {
           const height = Math.max(0, band.y2 - band.y1);
           const overlap = Math.max(0, Math.min(b.bbox[3], band.y2) - Math.max(b.bbox[1], band.y1));
           return height > 0 && overlap >= 20 && overlap >= height * 0.3;
         });
+        if (!candidates.length) {
+          const cy = (b.bbox[1] + b.bbox[3]) / 2;
+          for (let j = 0; j < bands.length - 1; j += 1) {
+            if (cy > bands[j].y2 + 6 && cy < bands[j + 1].y1 - 6) {
+              candidates = [bands[j], bands[j + 1]];
+              break;
+            }
+          }
+        }
         pushUnassigned(b.page, b.bbox, 'placeholder', 'ambiguous-layout-owner', candidates.map((band) => band.no));
         continue;
       }
