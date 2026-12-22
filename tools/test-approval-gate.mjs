@@ -134,6 +134,15 @@ assert.ok(lowByFields.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
 assert.equal(lowByFields.needsConfirm, true);
 ok('字段完整度低 → 即使识别器分数高也必须人工确认');
 
+const fullStemNoOptions = evaluateApproval({
+  source: '粘贴导入', no: '2', type: 'choice', confidence: 100,
+  stem: '已知函数 f(x)=x²+1，求 f(2) 的值。', options: [],
+});
+assert.ok(fullStemNoOptions.warnings.some((w) => w.code === 'CHOICE_OPTIONS_MISSING'),
+  '题干完整时缺少选择题选项也必须独立触发确认');
+assert.equal(fullStemNoOptions.needsConfirm, true);
+ok('完整题干 + 完全缺少选项 → 不得因综合分恰好为70而绕过确认');
+
 const numericDrift = evaluateApproval({
   source: '粘贴导入', no: '9',
   stem: '已知一个数，求它的值。',
