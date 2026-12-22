@@ -15,6 +15,7 @@ import { pairsFromRows } from '../../src/modules/importer/answers.js';
 import { parseFigureBoxes } from '../../src/modules/importer/figure-boxes.js';
 import { cropFigureBoxes } from '../../src/modules/importer/figure-crops.js';
 import { evaluateApproval } from '../../src/modules/proof/approval.js';
+import { detectSubjectDetailed } from '../../src/modules/importer/profiles.js';
 import { openFresh } from '../lib/harness.mjs';
 import { humanError } from '../../src/ui/errors.js';
 
@@ -125,13 +126,13 @@ for (const sample of manifest.samples) {
       const parsed = await parseDocx(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseDocx', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, formulas: Number(parsed.formulaCount || 0), formulaDecoded: Number(parsed.formulaDecoded || 0), formulaFailed: Number(parsed.formulaFailed || 0), hasText: Boolean(text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, pdfVectors: sample.sample_id === 'S46' });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.pdf') {
-      const parsed = await parsePdf(new Uint8Array(bytes), { tables: true });
+      const parsed = await parsePdf(new Uint8Array(bytes), { tables: true, vectors: sample.sample_id === 'S46' });
       const text = String(parsed.text || '');
-      output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), pages: Number(parsed.pages || 0), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
+      output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), images: parsed.images ? parsed.images.length : 0, vectors: parsed.vectors ? parsed.vectors.length : 0, tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
       if (!parsed.hasText || !text.trim()) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
