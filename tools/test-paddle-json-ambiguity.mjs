@@ -16,12 +16,15 @@ assert.equal(parsed.imageBlocks.length, 1);
 assert.equal(parsed.imageBlocks[0].no, '', 'ambiguous image must not be assigned to the most recent OCR question');
 assert.equal(parsed.imageBlocks[0].unassigned, true);
 assert.deepEqual(parsed.imageBlocks[0].candidateNos, ['1', '2']);
+assert.equal(parsed.imageBlocks[0].page, 1);
+
 
 const questions = applyPaddleFigureConflicts(
   [{ no: '1', stem: '如图所示，求函数的值。' }, { no: '2', stem: '如图所示，判断下列结论。' }],
   parsed.imageBlocks,
 );
 assert.equal(questions.filter((q) => q.figureConflict).length, 2);
+assert.deepEqual(questions[0].figureConflictDetails[0].candidateNos, ['1', '2']);
 for (const q of questions.filter((x) => x.figureConflict)) {
   const approval = evaluateApproval({ ...q, source: 'JSON 导入' });
   assert.ok(approval.warnings.some((w) => w.code === 'IMAGE_CONFLICT'));
