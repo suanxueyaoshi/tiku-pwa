@@ -1787,7 +1787,10 @@
       "id": "test-local-acceptance-browser.mjs",
       "kind": "test",
       "layer": "local",
-      "reason": "需要 Windows + Edge；只用隔离临时用户目录和合成粘贴文本，不读取真实样本库"
+      "reason": "需要 Windows + Edge；只用隔离临时用户目录和合成粘贴文本，不读取真实样本库",
+      "required_assets": [
+        "tools/local-acceptance/browser-runner.mjs"
+      ]
     }
   ]
 }
