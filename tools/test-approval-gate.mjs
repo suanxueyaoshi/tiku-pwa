@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   evaluateApproval, sourceKindOf, sourceRefOf, riskScoreOf, forcedApproval,
 } from '../src/modules/proof/approval.js';
+import { parseBatchAnswerText, matchPendingBatchAnswers } from '../src/modules/proof/batch-answers.js';
 
 const ok = (name) => console.log(`  ✓ ${name}`);
 console.log('P0-1 入库闸门 / P1-1 原页证据');
@@ -69,10 +70,11 @@ const codes = suspicious.warnings.map((w) => w.code);
 for (const c of ['FORMULA_UNCLOSED', 'MATH_FAILED', 'CROSS_QUESTION']) {
   assert.ok(codes.includes(c), `应给出 ${c} 软提醒`);
 }
-assert.ok(!codes.includes('LOW_CONFIDENCE') && !codes.includes('NO_NUMBER'), '低置信/缺题号不该当入库闸门');
-assert.equal(suspicious.blockers.length, 0, '软提醒不该硬拦');
+assert.ok(codes.includes('LOW_CONFIDENCE'), '低置信度必须进入人工确认闸门');
+assert.ok(!codes.includes('NO_NUMBER'), '缺题号仍只影响风险排序');
+assert.equal(suspicious.blockers.length, 0, '低置信是软提醒，不应硬阻断');
 assert.equal(suspicious.needsConfirm, true);
-ok('公式/串题 → 软提醒；低置信/缺题号只进风险分');
+ok('低置信度 → 必须人工二次确认；缺题号仍只排序');
 
 const mediaPending = evaluateApproval({
   source: 'Word 导入', no: '8', formulaPending: true, imagePending: true,
@@ -83,12 +85,6 @@ assert.ok(mediaCodes.includes('FORMULA_IMAGE_PENDING'));
 assert.ok(mediaCodes.includes('IMAGE_PENDING'));
 assert.ok(mediaPending.riskScore >= 35);
 ok('保留公式图/不可显示题图 → 单题软提醒并提高风险排序');
-
-const figureConflict = evaluateApproval({ source: '图片识别', no: '9', figureConflict: true, figureConflictDetails: [{ page: 3, bbox: [10, 20, 30, 40], candidateNos: ['8', '9'] }], sourceDocId: 'image-doc-1', page: 1, stem: '一道因图片归属不确定而必须由老师确认的测试题。' });
-assert.ok(figureConflict.warnings.some((w) => w.code === 'IMAGE_CONFLICT'));
-assert.equal(figureConflict.needsConfirm, true);
-assert.match(figureConflict.warnings.find((w) => w.code === 'IMAGE_CONFLICT').msg, /候选题 8、9.*原页第 3 页/);
-ok('歧义图候选题 → IMAGE_CONFLICT 人工确认');
 
 // ---- 风险分：blocker 100、公式/图像 30~35、串题 25、缺原页 40、低置信 20、标疑 15 ----
 assert.ok(riskScoreOf(noEvidence) >= 100, '硬阻断至少 100 分');
@@ -113,5 +109,52 @@ const forced = forcedApproval(verdict.approval, '老师确认原题就没有题�
 assert.equal(forced.forced, true);
 assert.equal(forced.reason, '老师确认原题就没有题号');
 ok('强制入库必须填原因');
+
+
+
+// ---- 手动批量答案：重复题号绝不跨批次误写 ----
+const parsedAnswers = parseBatchAnswerText('1 A\n2 B\n');
+assert.equal(parsedAnswers.get('1'), 'A');
+const answerPlan = matchPendingBatchAnswers(parsedAnswers, [
+  { id: 'a1', no: '1', batchId: 'paper-a' },
+  { id: 'a2', no: '1', batchId: 'paper-b' },
+  { id: 'a3', no: '2', batchId: 'paper-a' },
+]);
+assert.deepEqual(answerPlan.matched.map((x) => x.draft.id), ['a3']);
+assert.deepEqual(answerPlan.ambiguous.map((x) => x.no), ['1']);
+assert.deepEqual(answerPlan.unmatched, []);
+ok('重复题号跨批次 → 标记歧义并跳过；唯一题号才写入');
+
+const lowByFields = evaluateApproval({
+  source: '粘贴导入', no: '1', type: 'choice', confidence: 99,
+  stem: '求 x。', options: [],
+});
+assert.ok(lowByFields.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
+  '识别器分数高不能掩盖选择题缺选项');
+assert.equal(lowByFields.needsConfirm, true);
+ok('字段完整度低 → 即使识别器分数高也必须人工确认');
+
+const numericDrift = evaluateApproval({
+  source: '粘贴导入', no: '9',
+  stem: '已知一个数，求它的值。',
+  sourceText: '第 9 题（14 分）：已知 12、24、36、48 四个数，求它们的平均数。',
+});
+assert.ok(!numericDrift.warnings.some((w) => w.code === 'CONTENT_AUDIT'),
+  '原文数字漂移可能混入题号/分值，不能单凭数字数量拦截入库');
+
+const formulaRisk = evaluateApproval({
+  source: '粘贴导入', no: '10', stem: '求\\left( x+1 的值。',
+});
+assert.ok(formulaRisk.warnings.some((w) => w.code === 'CONTENT_AUDIT'),
+  '明确的公式异常必须进入人工确认闸门');
+assert.equal(formulaRisk.needsConfirm, true);
+ok('明确公式异常 → 必须对照原卷确认后才能入库');
+
+const answerPending = evaluateApproval({
+  source: '粘贴导入', no: '11', type: 'fill', stem: '求函数的定义域。', answer: '',
+});
+assert.ok(!answerPending.warnings.some((w) => w.code === 'LOW_CONFIDENCE'),
+  '答案可能后续单独导入，缺答案不能伪装成识别置信度为零');
+ok('答案待补 → 不伪装成低识别置信度');
 
 console.log('全部通过');

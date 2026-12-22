@@ -1,7 +1,7 @@
 // P1-⑦⑧ 回归：英语听力音频落地 + profile 松紧度真的生效
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test, openFresh } from './lib/harness.mjs';
+import { test, openFresh, approveWithTeacherConfirm } from './lib/harness.mjs';
 import * as auth from '../src/modules/auth/index.js';
 import * as proof from '../src/modules/proof/index.js';
 import * as bank from '../src/modules/bank/index.js';
@@ -133,7 +133,12 @@ await test('⑦ 校对页挂的音频随题入库，题库里能读回来', asyn
   }]);
   const d = (await proof.list({ status: 'pending' }))[0];
   await proof.update(d.id, { audio: { url: 'audio/unit1-final.mp3', name: 'Unit 1 终版' } });
-  const res = await proof.approve(d.id, {}, { force: true });
+  await assert.rejects(
+    () => proof.approve(d.id, {}, { force: true }),
+    (e) => e.code === 'E_APPROVAL_CONFIRM',
+    '低可信度题必须先弹人工确认，不能被 force 绕过',
+  );
+  const res = await approveWithTeacherConfirm(d.id, {}, { force: true });
   const q = await bank.get(res.questionId);
   assert.equal(q.audio.url, 'audio/unit1-final.mp3');
   assert.equal(q.audio.name, 'Unit 1 终版');
