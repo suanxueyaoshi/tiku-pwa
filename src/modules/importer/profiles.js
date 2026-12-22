@@ -69,7 +69,7 @@ export function detectSubjectDetailed(...parts) {
   const add = (id, n) => { scores[id] = (scores[id] || 0) + n; };
 
   for (const [id, re] of SUBJECT_NAME_RULES) if (re.test(text)) add(id, 8);
-  if (/\\bmath(?:ematics?)?\\s+(?:paper|test|exam)\\b/i.test(text)) add('math', 4);
+  if (/\bmath(?:ematics?)?\s+(?:paper|test|exam)\b/i.test(text)) add('math', 4);
   for (const [id, rules] of TERM_RULES) {
     const hit = rules.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);
     if (hit) add(id, Math.min(hit, 5) * 3);
