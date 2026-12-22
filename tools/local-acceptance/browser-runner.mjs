@@ -352,7 +352,7 @@ try {
 
   console.log(JSON.stringify({
     ok: true,
-    mode: sampleRoot ? 'isolated-edge-synthetic-browser-with-local-corpus' : 'isolated-edge-synthetic-browser',
+    mode: sampleRoot ? 'isolated-edge-synthetic-browser-with-local-corpus' : 'isolated-edge-synthetic-browser-with-synthetic-corpus',
     checks,
     sampleDataRead: Boolean(sampleRoot),
     syntheticCorpusExecuted: true,
