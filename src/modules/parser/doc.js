@@ -11,7 +11,7 @@ export function looksLikeDoc(bytes) {
 /**
  * 返回 { text }。失败抛错（上层给"请另存为 .docx"的提示）。
  */
-export function parseDoc(bytes) {
+function parseDocUnsafe(bytes) {
   if (!looksLikeDoc(bytes)) throw new Error('这不是 Word 97-2003 文件');
   const ole = readOle(bytes);
   if (!ole.has('WordDocument')) throw new Error('这个文件里没有 Word 正文流');
@@ -59,6 +59,18 @@ export function parseDoc(bytes) {
 
   if (!text) throw new Error('这个 .doc 里没读到文字');
   return { text };
+}
+
+
+export function parseDoc(bytes) {
+  try {
+    return parseDocUnsafe(bytes);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new Error('这个 .doc 文件结构不完整或已损坏，请用 Word 打开后另存为 .docx 再导入');
+    }
+    throw error;
+  }
 }
 
 /** 解析 CLX 里的 PlcPcd（片段表） */
