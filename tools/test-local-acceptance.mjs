@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { loadSampleManifest } from './local-acceptance/sample-loader.mjs';
+
+const root = await mkdtemp(path.join(tmpdir(), 'tiku-local-acceptance-test-'));
+try {
+  await mkdir(path.join(root, 'docs'));
+  const payload = Buffer.from('synthetic fixture only');
+  await writeFile(path.join(root, 'docs', 'fixture.txt'), payload);
+  const digest = createHash('sha256').update(payload).digest('hex');
+  await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+    version: 1,
+    samples: [
+      { id: 'SYN-OK', path: 'docs/fixture.txt', sha256: digest },
+      { id: 'SYN-BAD-HASH', path: 'docs/fixture.txt', sha256: '0'.repeat(64) },
+      { id: 'SYN-TRAVERSAL', path: '../outside.txt', sha256: digest },
+      { id: 'SYN-MISSING', path: 'docs/missing.txt', sha256: digest },
+      { id: 'SYN-UNVERIFIED', path: 'docs/fixture.txt' },
+    ],
+  }));
+  const result = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+  assert.equal(result.total, 5);
+  assert.deepEqual(result.counts, { ready: 1, mismatch: 1, invalid: 1, missing: 1, unverified: 1 });
+  assert.equal(result.results.find((x) => x.id === 'SYN-OK').status, 'ready');
+  assert.equal(result.results.find((x) => x.id === 'SYN-TRAVERSAL').reason, 'unsafe_or_missing_path');
+
+  const outside = await mkdtemp(path.join(tmpdir(), 'tiku-outside-'));
+  try {
+    await writeFile(path.join(outside, 'secret.txt'), 'not a sample');
+    await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'));
+    await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+      items: [{ id: 'SYN-SYMLINK', path: 'escape.txt', sha256: digest }],
+    }));
+    const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+    assert.equal(linked.results[0].status, 'invalid');
+    assert.equal(linked.results[0].reason, 'symlink_outside_root');
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
+  console.log('local acceptance preflight: 6 assertions passed');
+} finally {
+  await rm(root, { recursive: true, force: true });
+}
