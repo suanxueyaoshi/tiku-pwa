@@ -84,9 +84,10 @@ assert.ok(mediaCodes.includes('IMAGE_PENDING'));
 assert.ok(mediaPending.riskScore >= 35);
 ok('保留公式图/不可显示题图 → 单题软提醒并提高风险排序');
 
-const figureConflict = evaluateApproval({ source: '图片识别', no: '9', figureConflict: true, sourceDocId: 'image-doc-1', page: 1, stem: '一道因图片归属不确定而必须由老师确认的测试题。' });
+const figureConflict = evaluateApproval({ source: '图片识别', no: '9', figureConflict: true, figureConflictDetails: [{ page: 3, bbox: [10, 20, 30, 40], candidateNos: ['8', '9'] }], sourceDocId: 'image-doc-1', page: 1, stem: '一道因图片归属不确定而必须由老师确认的测试题。' });
 assert.ok(figureConflict.warnings.some((w) => w.code === 'IMAGE_CONFLICT'));
 assert.equal(figureConflict.needsConfirm, true);
+assert.match(figureConflict.warnings.find((w) => w.code === 'IMAGE_CONFLICT').message, /候选题 8、9.*原页第 3 页/);
 ok('歧义图候选题 → IMAGE_CONFLICT 人工确认');
 
 // ---- 风险分：blocker 100、公式/图像 30~35、串题 25、缺原页 40、低置信 20、标疑 15 ----
