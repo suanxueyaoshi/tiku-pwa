@@ -1843,6 +1843,12 @@
       "required_assets": [
         "tools/test-proof-bulk-browser.mjs"
       ]
+    },
+    {
+      "id": "test-batch-acceptance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
     }
   ]
 }
