@@ -36,5 +36,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tiku-real-sample-acceptance
-          path: \${{ runner.temp }}/tiku-local-sample-acceptance/report.json
+          path: ${{ runner.temp }}/tiku-local-sample-acceptance/report.json
           if-no-files-found: warn

@@ -188,7 +188,8 @@ const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'tiku-local-sam
 mkdirSync(outDir, { recursive: true });
 const reportPath = path.join(outDir, 'report.json');
 writeFileSync(reportPath, JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ sampleCount: report.sampleCount, processedCount: report.processedCount, counts: counts, cloudOcrUsed: false, cloudAiUsed: false, reportPath: reportPath }, null, 2));
+const failures = results.filter(x => String(x.status).startsWith('FAIL')).map(x => ({ sample_id: x.sample_id, format: x.format, status: x.status, errorCode: x.errorCode || '' }));
+console.log(JSON.stringify({ sampleCount: report.sampleCount, processedCount: report.processedCount, counts: counts, failures: failures, cloudOcrUsed: false, cloudAiUsed: false, reportPath: reportPath }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) {
   const lines = [
     '## 提库 PWA：真实样本本地解析验收',
@@ -203,6 +204,9 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     '| 样本 | 格式 | 状态 | 题数 | 用时(ms) |',
     '|---|---|---|---:|---:|',
     ...results.map(x => '| ' + x.sample_id + ' | ' + x.format + ' | ' + x.status + ' | ' + (x.questions == null ? '—' : x.questions) + ' | ' + (x.parseMs == null ? '—' : x.parseMs) + ' |'),
+    '',
+    '### 失败项（仅样本编号与固定错误码）',
+    ...failures.map(x => '- ' + x.sample_id + ' ' + x.format + ': ' + x.errorCode),
   ];
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
 }
