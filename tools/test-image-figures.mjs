@@ -144,6 +144,12 @@ await test('裁图：坏框/小框丢弃，好框按题号裁出', async () => {
   assert.equal(normalizeBox([1, 1, 3, 3], 100, 100), null);
 });
 
+await test('歧义图信息保存在校对草稿', () => {
+  assert.ok(SRC('modules/importer/build-draft.js').includes('figureConflictDetails'));
+  assert.ok(SRC('modules/proof/index.js').includes('figureConflictDetails'));
+  assert.ok(SRC('modules/proof/approval.js').includes('IMAGE_CONFLICT'));
+});
+
 await test('识别层一路透传 figures，AI 在 cleanMd 之前就已读走图片框', () => {
   const ai = SRC('modules/ai/index.js');
   assert.ok(ai.includes('parseFigureBoxes(j.text, j.layout)'), '代理通道要在清洗前读框，并带上 layout 补表格框');
