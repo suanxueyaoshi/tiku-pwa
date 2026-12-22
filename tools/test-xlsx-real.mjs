@@ -16,7 +16,7 @@ const bytes = Uint8Array.from(Buffer.from(workbookBase64, 'base64'));
 const parsed = await parseXlsx(bytes);
 assert.equal(parsed.sheetName, '合成题库');
 assert.equal(parsed.rows.length, 2);
-assert.deepEqual(parsed.rows[0], ['题号', '题干', '选项A', '选项B', '答案']);
+assert.deepEqual(Array.from(parsed.rows[0]), ['题号', '题干', '选项A', '选项B', '答案']);
 const { mapping, headerRow } = mapColumns(parsed.rows);
 assert.equal(headerRow, 0);
 const questions = rowsToQuestions(parsed.rows, mapping, { skipHeader: headerRow });
