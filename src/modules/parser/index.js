@@ -486,6 +486,7 @@ export async function parseDocx(bytes) {
 
   const paragraphs = withTables.split(/<\/w:p>/);
   const lines = [];
+  let docxPage = 1;
 
   for (const p of paragraphs) {
     /**
@@ -511,8 +512,6 @@ export async function parseDocx(bytes) {
     }
 
     const pieces = [];
-    // Word 显式分页符（w:br type=page）计入原文页标记，供切题和校对页回查。
-    let docxPage = 1;
     // 三个坑：
     //  ① <w:tabs>、<w:tab> 也以 <w:t 开头 —— 必须要求 w:t 后面紧跟空格 / > / /，否则会截错
     //  ② <w:t/>（自闭合空文本）不能进"成对匹配"，否则会把后面的 XML 一起吞掉
