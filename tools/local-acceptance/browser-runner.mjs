@@ -46,7 +46,7 @@ function readJpegExifOrientation(filePath) {
     if (offset + 2 > bytes.length) break;
     const length = bytes.readUInt16BE(offset);
     if (length < 2 || offset + length > bytes.length) break;
-    if (marker === 0xe1 && bytes.toString('ascii', offset + 2, offset + 8) === 'Exif\\0\\0') {
+    if (marker === 0xe1 && bytes.toString('ascii', offset + 2, offset + 8) === 'Exif\0\0') {
       const tiff = offset + 8;
       const little = bytes.toString('ascii', tiff, tiff + 2) === 'II';
       const read16 = (at) => little ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at);
@@ -291,7 +291,7 @@ try {
       lowResolution: Math.min(Number(imageStats.width || 0), Number(imageStats.height || 0)) < 200,
       largeFile: Number(sample.file_size || 0) >= 5 * 1024 * 1024,
       exifOrientation: sample.structure_probe?.exif_orientation ?? null,
-      actualExifOrientation: /\\.jpe?g$/i.test(String(sample.relative_path || '')) ? readJpegExifOrientation(imagePath) : null,
+      actualExifOrientation: /\.jpe?g$/i.test(String(sample.relative_path || '')) ? readJpegExifOrientation(imagePath) : null,
     });
   }
   await cdp.evaluate("(()=>{document.querySelector('#tiku-image-preflight')?.remove();return true;})()");
