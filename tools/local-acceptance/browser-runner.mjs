@@ -105,8 +105,8 @@ async function click(selector) {
   if (!result) throw new Error('button not found: ' + selector);
 }
 async function ensureTeacherSession() {
-  const ok = await cdp.evaluate("(async () => { const a=await import('/src/modules/auth/index.js'); let s=await a.session(); if(!s || s.role!=='teacher') { await a.logout().catch(()=>{}); await a.loginTeacher({account:'13900000001',password:'Local-Acceptance-Only-2026!'}); s=await a.session(); } return Boolean(s && s.role==='teacher'); })()");
-  if (!ok) throw new Error('temporary teacher session could not be restored');
+  const ok = await cdp.evaluate("(async () => { const a=await import('/src/modules/auth/index.js'); const s=await a.session(); return Boolean(s && ['teacher','admin'].includes(s.role)); })()");
+  if (!ok) throw new Error('temporary teacher/admin session is not active');
 }
 async function pendingDrafts() {
   return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
