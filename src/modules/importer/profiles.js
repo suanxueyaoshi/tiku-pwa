@@ -85,12 +85,21 @@ export function detectSubjectDetailed(...parts) {
     .replace(/\\[A-Za-z]+/g, ' ');
   const letters = (languageText.match(/[A-Za-z]/g) || []).length;
   const nonSpace = languageText.replace(/\s/g, '').length;
+  const hasCjkText = /[\u3400-\u9fff]/.test(languageText);
   // 单字母变量、A/B/C/D 选项和 PDF 里的数学符号不能算英文语料。
   // 至少出现多个英文功能词，才用字母占比判英语卷。
   const englishFunctionWords = (languageText.match(/\b(?:the|a|an|is|are|was|were|be|been|of|to|in|on|for|from|with|by|and|or|but|if|then|when|where|which|what|who|how|that|this|these|those|not|does|do|did|have|has|had|can|could|will|would|should|must|because|there|their|they|we|you|he|she|it|as|at|after|before|between|each|any|some|all|more|most|less|than|such|other|another)\b/gi) || []).length;
-  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 2) add('english', 6);
+  // 数学公式里常出现 in/is/a 等短词，必须同时看到至少两个非功能英文词，
+  // 才把「英文字符占比高」当作英语试卷信号。
+  const englishContentWords = [...new Set((languageText.match(/\b[A-Za-z]{3,}\b/g) || [])
+    .map((word) => word.toLowerCase())
+    .filter((word) => !/^(?:the|and|for|with|from|that|this|these|those|what|when|where|which|who|how|you|your|they|their|there|was|were|are|is|has|have|had|does|did|can|could|will|would|should|must|not|but|all|any|some|more|most|less|than|then|after|before|between|each|other|another|because|over|under|into|onto|upon|about|also|only|very|such|both|each|every|one|two|three|four|five|six|seven|eight|nine|zero|sin|cos|tan|log|lim|max|min|mod|det|rank|arg|exp|sqrt|frac|int|sum|prod|times|left|right|begin|end|mathrm|mathbb|text|quad|cdot|pi|theta|alpha|beta|infty)$/.test(word)))].length;
+  // 只凭 in/is/a + 数学图形标注仍会误判。要求出现明确英文题目表达，
+  // 如 Choose the best answer / What is your name / Read the following passage。
+  const englishPhraseHits = (languageText.match(/\b(?:choose the|best answer|what is your|is your name|my name is|read the following|according to the|which of the|fill in the|complete the|write a|true or false|the passage|the statement)\b/gi) || []).length;
+  if (!hasCjkText && nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 2 && englishContentWords >= 2 && englishPhraseHits >= 1) add('english', 6);
   const optionLines = (languageText.match(/^[A-D][.、．]\s/gm) || []).length;
-  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2) add('english', 4);
+  if (!hasCjkText && optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2 && englishContentWords >= 2 && englishPhraseHits >= 1) add('english', 4);
   const mathSym = (text.match(/[∫∑√≈∈∩∪≤≥≠±×÷∞π²³∧∨]/g) || []).length;
   const latexCommands = (text.match(/\\(?:frac|sqrt|int|sum|lim|sin|cos|tan|log|ln|cdot|times|leq|geq|neq|infty|pi|alpha|beta|theta|forall|exists|begin|end)\b/g) || []).length;
   const inlineMath = (text.match(/\$[^$\n]+\$/g) || []).length;
