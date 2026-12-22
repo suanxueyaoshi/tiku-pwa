@@ -240,9 +240,12 @@ try {
   stage = 'image decode preflight';
   const imageManifest = JSON.parse(readFileSync(join(root, 'test-data/local-sample-corpus/manifest.json'), 'utf8'));
   const imageSamples = imageManifest.samples.filter(s => /\.(png|jpe?g|webp|bmp)$/i.test(String(s.relative_path || '')));
+  await cdp.evaluate("(()=>{const input=document.createElement('input');input.type='file';input.id='tiku-image-preflight';input.style.display='none';document.body.appendChild(input);return true;})()");
   for (const sample of imageSamples) {
-    const urlPath = String(sample.relative_path).split('/').map(encodeURIComponent).join('/');
-    const imageStats = await cdp.evaluate("(async()=>{const response=await fetch(" + JSON.stringify(baseUrl + urlPath) + ");if(!response.ok)throw new Error('IMAGE_FIXTURE_FETCH_'+response.status);const blob=await response.blob();const bitmap=await createImageBitmap(blob);const width=bitmap.width,height=bitmap.height;const scale=Math.min(1,512/Math.max(width,height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;let dark=0,sum=0,sum2=0,total=pixels.length/4;for(let i=0;i<pixels.length;i+=4){const v=(pixels[i]*299+pixels[i+1]*587+pixels[i+2]*114)/1000;sum+=v;sum2+=v*v;if(v<180)dark++;}bitmap.close();const mean=sum/total;return {decoded:true,width,height,darkRatio:dark/total,meanLuma:mean,lumaVariance:Math.max(0,sum2/total-mean*mean)};})()");
+    const imagePath = join(root, 'test-data/local-sample-corpus', sample.relative_path);
+    await cdp.evaluate("(()=>{const input=document.querySelector('#tiku-image-preflight');if(input)input.value='';return true;})()");
+    await cdp.setInputFiles('#tiku-image-preflight', [imagePath]);
+    const imageStats = await cdp.evaluate("(async()=>{const file=document.querySelector('#tiku-image-preflight').files[0];if(!file)throw new Error('IMAGE_FIXTURE_FILE_MISSING');const bitmap=await createImageBitmap(file);const width=bitmap.width,height=bitmap.height;const scale=Math.min(1,512/Math.max(width,height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;let dark=0,sum=0,sum2=0,total=pixels.length/4;for(let i=0;i<pixels.length;i+=4){const v=(pixels[i]*299+pixels[i+1]*587+pixels[i+2]*114)/1000;sum+=v;sum2+=v*v;if(v<180)dark++;}bitmap.close();const mean=sum/total;return {decoded:true,width,height,darkRatio:dark/total,meanLuma:mean,lumaVariance:Math.max(0,sum2/total-mean*mean)};})()");
     imagePreflightSummary.push({
       sample_id: sample.sample_id,
       format: sample.format,
@@ -256,6 +259,7 @@ try {
       exifOrientation: sample.structure_probe?.exif_orientation ?? null,
     });
   }
+  await cdp.evaluate("(()=>{document.querySelector('#tiku-image-preflight')?.remove();return true;})()");
   if (imagePreflightSummary.length !== imageSamples.length || imagePreflightSummary.some(x => !x.decoded)) {
     throw new Error('one or more image fixtures could not be decoded: ' + JSON.stringify(imagePreflightSummary.filter(x => !x.decoded).map(x => x.sample_id)));
   }
