@@ -56,7 +56,7 @@ export async function loadSampleManifest({ root, manifestPath }) {
 
   for (let index = 0; index < entries.length; index += 1) {
     const item = entries[index] ?? {};
-    const id = pick(item, ['id', 'sample_id', 'sampleId', 'sampleId', 'key']) || `entry-${index + 1}`;
+    const id = pick(item, ['id', 'sample_id', 'sampleId', 'key']) || `entry-${index + 1}`;
     if (seenIds.has(id)) {
       results.push({ id, status: 'invalid', reason: 'duplicate_sample_id' });
       continue;
