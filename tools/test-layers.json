@@ -1387,10 +1387,7 @@
       "id": "test-pdf-vector-boxes.mjs",
       "kind": "test",
       "layer": "cloud",
-      "reason": "合成双页 PDF：默认启用矢量图框提取",
-      "required_assets": [
-        "tools/fixtures/s46-cross-page-vector.pdf"
-      ]
+      "reason": "合成双页 PDF：默认启用矢量图框提取"
     },
     {
       "id": "test-practice.mjs",
