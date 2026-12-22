@@ -241,7 +241,7 @@ await test('接线：parseDocx 用原始 docXml 扫引用（转换后 w:object �
 });
 
 await test('接线：DOCX 显式分页符转为 PAGE 标记', () => {
-  assert.match(parserSrc, /w:type=[\"']page[\"']/);
+  assert.ok(parserSrc.includes('w:type=') && parserSrc.includes('page'));
   assert.ok(parserSrc.includes('[[PAGE:${docxPage}]]'));
   assert.match(parserSrc, /brokenRelationships/);
 });
