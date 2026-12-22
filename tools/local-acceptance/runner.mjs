@@ -1,30 +1,32 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { loadSampleManifest } from './sample-loader.mjs';
+import { inspectSampleManifest, loadSampleManifest } from './sample-loader.mjs';
 import { writeReport } from './report.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const value = (name, fallback = '') => {
-  const arg = args.find((item) => item.startsWith(`--${name}=`));
+  const arg = args.find((item) => item.startsWith('--' + name + '='));
   return arg ? arg.slice(name.length + 3) : fallback;
 };
-const has = (name) => args.includes(`--${name}`);
+const has = (name) => args.includes('--' + name);
 const help = has('help') || has('h');
 
 if (help) {
-  console.log(`Local acceptance runner (safe manifest preflight)
-
-Usage:
-  node tools/local-acceptance/runner.mjs --root="D:\\提库PWA-标准测试样本库"
-    [--manifest="D:\\提库PWA-标准测试样本库\\manifest.json"]
-    [--report-dir=".local-acceptance-reports"]
-
-This first version performs local manifest/path/SHA-256 preflight only.
-It does not open the PWA, import documents, or transmit sample data.
-Dry-run is the only supported mode; browser execution is intentionally not enabled yet.`);
+  console.log([
+    'Local acceptance runner (redacted manifest inspection + safe preflight)',
+    '',
+    'Usage:',
+    '  node tools/local-acceptance/runner.mjs --root="D:\\提库PWA-标准测试样本库" --inspect-schema',
+    '  node tools/local-acceptance/runner.mjs --root="D:\\提库PWA-标准测试样本库"',
+    '    [--manifest="D:\\提库PWA-标准测试样本库\\manifest.json"]',
+    '    [--report-dir="path"]',
+    '',
+    '--inspect-schema prints field names and aggregate counts only. It never prints sample IDs,',
+    'file paths, hash values, or document contents.',
+    'Default mode checks relative paths, file existence and SHA-256 locally, then writes a',
+    'metadata-only report. It does not upload samples or call OCR/AI.',
+  ].join('\\n'));
   process.exit(0);
 }
 
@@ -37,6 +39,18 @@ const manifestPath = value('manifest', path.join(root, 'manifest.json'));
 const reportDir = value('report-dir', path.join(tmpdir(), 'tiku-local-acceptance-reports'));
 
 try {
+  if (has('inspect-schema')) {
+    const shape = await inspectSampleManifest({ root, manifestPath });
+    console.log(JSON.stringify({
+      ...shape,
+      sampleIdsPrinted: false,
+      pathsPrinted: false,
+      hashValuesPrinted: false,
+      documentContentsRead: false,
+    }, null, 2));
+    process.exit(0);
+  }
+
   const result = await loadSampleManifest({ root, manifestPath });
   const report = { ...result, mode: 'preflight-dry-run' };
   const reportPath = await writeReport(report, reportDir);
@@ -51,6 +65,6 @@ try {
   }, null, 2));
   if ((result.counts.invalid || 0) + (result.counts.mismatch || 0) + (result.counts.missing || 0)) process.exitCode = 1;
 } catch (error) {
-  console.error(`BLOCKED: ${error?.message || 'preflight failed'}`);
+  console.error('BLOCKED: ' + (error?.message || 'preflight failed'));
   process.exitCode = 2;
 }
