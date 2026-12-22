@@ -137,12 +137,12 @@ export function parseFigureBoxes(markdown, layout = null) {
   const out = [];
   const seen = new Set();
   const keyOf = (no, bbox) => `${no}|${bbox.join(',')}`;
-  const pushUnassigned = (page, bbox, source, reason) => {
+  const pushUnassigned = (page, bbox, source, reason, candidateNos = []) => {
     if (!bbox) return;
     const k = `unassigned|${bbox.join(',')}`;
     if (seen.has(k)) return;
     seen.add(k);
-    out.push({ no: '', page, bbox, source, unassigned: true, reason });
+    out.push({ no: '', page, bbox, source, unassigned: true, reason, candidateNos: [...new Set(candidateNos.map(String).filter(Boolean))] });
   };
   const push = (no, page, bbox, source) => {
     if (!no || !bbox) return;
@@ -170,7 +170,7 @@ export function parseFigureBoxes(markdown, layout = null) {
       // 判断不了再回退原文本流 nearest。无 layout 时 ownerByLayout 返回 ''，行为不变。
       const spaceOwner = no ? '' : ownerByLayout(b.bbox, bands);
       if (spaceOwner === '__UNASSIGNED__') {
-        pushUnassigned(b.page, b.bbox, 'placeholder', 'ambiguous-layout-owner');
+        pushUnassigned(b.page, b.bbox, 'placeholder', 'ambiguous-layout-owner', bands.filter((band) => {\n          const height = Math.max(0, band.y2 - band.y1);\n          const overlap = Math.max(0, Math.min(b.bbox[3], band.y2) - Math.max(b.bbox[1], band.y1));\n          return height > 0 && overlap >= 20 && overlap >= height * 0.3;\n        }).map((band) => band.no));
         continue;
       }
       push(no || spaceOwner || noBefore(events, i), b.page, b.bbox, 'placeholder');
