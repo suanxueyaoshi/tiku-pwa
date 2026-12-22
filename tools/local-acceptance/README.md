@@ -35,6 +35,14 @@ node tools/local-acceptance/runner.mjs --root="D:\提库PWA-标准测试样本�
 node tools/local-acceptance/browser-runner.mjs
 ~~~
 
+如需在隔离浏览器中额外测试本机样本库，可传入本机目录（样本不会上传）：
+
+~~~powershell
+node tools/local-acceptance/browser-runner.mjs --sample-root="D:\提库PWA-标准测试样本库"
+~~~
+
+此模式先做路径与 SHA-256 预检，再通过浏览器调用 PWA 实际的 `importFile` / `importSheet` 导入函数。支持的 DOCX、DOC、PDF 文字层、Markdown、Excel 和 CSV/TXT 会逐份执行；PDF 禁用 OCR，扫描图片文件不执行 OCR，避免触发付费或外部识别。图片、未支持格式、预检失败样本会标记为未执行，而不是误报成功。输出只含样本序号、格式、状态、错误代码和解析器代码位置，不含文件名、路径、哈希或正文。
+
 也可通过测试入口运行：
 
 ~~~powershell
