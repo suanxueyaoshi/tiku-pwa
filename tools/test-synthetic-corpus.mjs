@@ -11,6 +11,10 @@ for (const item of manifest.cases) {
   seen.add(item.id);
   assert.match(item.test, /^test-[a-z0-9-]+\.mjs$/);
   assert.ok(existsSync(`tools/${item.test}`), `测试脚本不存在：${item.test}`);
+  if (item.fixture) {
+    assert.ok(item.fixture.startsWith('tools/fixtures/synthetic/'), `${item.id} 只能引用合成夹具目录`);
+    assert.ok(existsSync(item.fixture), `合成夹具不存在：${item.fixture}`);
+  }
   assert.ok(item.scenario && !/D:\\\\|C:\\\\|真实试卷|学生姓名|密码|密钥/.test(item.scenario));
 }
 console.log(`合成回归清单：${manifest.cases.length} 个案例均已接入现有测试脚本`);
