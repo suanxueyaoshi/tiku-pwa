@@ -161,8 +161,9 @@ try {
     JSON.stringify(fixture) +
     "; box.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-split]').click(); return true; })()";
   await cdp.evaluate(importExpr);
-  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-go-proof-2]'))"), 'generated draft result', 45000);
-  await cdp.evaluate("document.querySelector('[data-go-proof-2]').click()");
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-preview] tbody tr'))"), 'split preview rows', 45000);
+  await waitFor(() => cdp.evaluate("document.querySelector('[data-count]')?.textContent.includes('1 题')"), 'single synthetic question count');
+  await cdp.send('Page.navigate', { url: baseUrl + '#proof' });
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-main]'))"), 'proof/review screen');
   await waitFor(() => cdp.evaluate("document.querySelector('[data-main]')?.innerText.includes('LOCAL_ACCEPTANCE_TOKEN')"), 'synthetic draft visible in review queue');
 
