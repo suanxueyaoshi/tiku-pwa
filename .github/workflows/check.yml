@@ -47,6 +47,9 @@ jobs:
       - name: Run Windows Edge UI flow
         working-directory: server
         run: npm run test:ui-flow
+      - name: Run isolated local acceptance (synthetic only)
+        working-directory: .
+        run: node tools/local-acceptance/browser-runner.mjs
       - name: Cleanup services and temp data
         if: always()
         shell: pwsh
