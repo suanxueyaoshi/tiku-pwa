@@ -831,7 +831,11 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     }
     if (!answers || !Object.keys(answers).length) warnings.push('没读到参考答案，需要手动补');
   }
-  // 公式是「画」出来的（2023 山东春考数学这种）：文字层里一个公式都没有，
+  if (parsedDoc.brokenRelationships?.length) {
+    const first = parsedDoc.brokenRelationships[0];
+    warnings.unshift(`Word 中有 ${parsedDoc.brokenRelationships.length} 处图片/公式引用断链（${first.rid}，第 ${first.para + 1} 段附近），相关媒体未能读取；请在 Word 原件中核对`);
+  }
+    // 公式是「画」出来的（2023 山东春考数学这种）：文字层里一个公式都没有，
   // 不改规则能变好——必须请老师另存 PDF 再导。这条放在最前面，别被别的提示淹没。
   if (parsedDoc.formulaSignal?.graphOnly) {
     warnings.unshift(vectorFormulaLine(parsedDoc.formulaSignal));
