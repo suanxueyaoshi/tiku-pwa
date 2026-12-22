@@ -198,7 +198,7 @@ try {
   // XLSX: open the actual Excel import dialog and use its file picker + column mapper + import action.
   await navigate('#import');
   await cdp.evaluate("(async () => { const more=document.querySelector('[data-more]'); if(more) more.open=true; const m=await import('/src/screens/bank/excel.js'); m.openExcelImport(); return true; })()");
-  await waitFor(() => cdp.evaluate("document.querySelectorAll('input[data-file]').length >= 2 && Boolean(document.querySelector('[data-do-import]'))"), 'Excel import dialog');
+  await waitFor(() => cdp.evaluate("document.querySelectorAll('input[data-file]').length >= 2"), 'Excel import dialog');
   await cdp.setInputFiles('input[data-file]', [xlsxPath], 'last');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-do-import]') && document.querySelector('[data-do-import]').textContent.includes('1 道题'))"), 'XLSX workbook preview', 45000);
   await click('[data-do-import]');
