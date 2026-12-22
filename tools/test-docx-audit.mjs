@@ -3,7 +3,7 @@
 // 而是 document.xml 里引用的图/公式对象没被解析器认领。这里把对账判据锁住。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { scanDocxRefs, auditDocxObjects, auditLine, vectorFormulaSignal, vectorFormulaLine } from '../src/modules/parser/docx-audit.js';
+import { scanDocxRefs, findBrokenDocxRefs, auditDocxObjects, auditLine, vectorFormulaSignal, vectorFormulaLine } from '../src/modules/parser/docx-audit.js';
 import { uncoveredText, looksLikeBody, coverageLine } from '../src/modules/importer/text-coverage.js';
 import { buildQualityReport } from '../src/modules/importer/quality-report.js';
 
@@ -63,6 +63,20 @@ const RELS = {
 };
 const REFS = scanDocxRefs(DOC);
 const audit = (o = {}) => auditDocxObjects({ refs: REFS, rels: RELS, ...o });
+
+await test('断链提示：缺失 rId 与包内目标缺失都能被定位，外部链接不误报', () => {
+  const refs = [
+    { rid: 'rIdMissing', kind: 'image', para: 2, near: '第3题' },
+    { rid: 'rIdGone', kind: 'image', para: 4, near: '第5题' },
+    { rid: 'rIdExternal', kind: 'image', para: 6, near: '外链' },
+  ];
+  const broken = findBrokenDocxRefs(refs, {
+    rIdGone: 'media/gone.png',
+    rIdExternal: 'https://example.com/image.png',
+  }, (p) => p !== 'media/gone.png');
+  assert.deepEqual(broken.map((x) => x.rid), ['rIdMissing', 'rIdGone']);
+  assert.equal(broken[1].target, 'media/gone.png');
+});
 
 await test('对账：全认领时一个都不报', () => {
   const r = audit({ claimed: new Set(Object.values(RELS)) });
@@ -221,8 +235,15 @@ const importerSrc = readFileSync(new URL('../src/modules/importer/index.js', imp
 const qrSrc = readFileSync(new URL('../src/modules/importer/quality-report.js', import.meta.url), 'utf8');
 
 await test('接线：parseDocx 用原始 docXml 扫引用（转换后 w:object 就没了）', () => {
-  assert.match(parserSrc, /refs:\s*scanDocxRefs\(docXml\)/);
+  assert.match(parserSrc, /const docxRefs = scanDocxRefs\(docXml\)/);
+  assert.match(parserSrc, /refs:\s*docxRefs/);
   assert.match(parserSrc, /audit,\s*\/\/ 对象对账/);
+});
+
+await test('接线：DOCX 显式分页符转为 PAGE 标记', () => {
+  assert.ok(parserSrc.includes('w:type=') && parserSrc.includes('page'));
+  assert.ok(parserSrc.includes('[[PAGE:${docxPage}]]'));
+  assert.match(parserSrc, /brokenRelationships/);
 });
 
 await test('接线：OLE 读了就算消费，解出的公式把预览图记豁免', () => {
@@ -232,6 +253,11 @@ await test('接线：OLE 读了就算消费，解出的公式把预览图记豁�
 
 await test('接线：页眉页脚 rels 单独解析并豁免', () => {
   assert.match(parserSrc, /_rels\\\/\(header\|footer\)/);
+});
+
+await test('跨页原文：DOCX 行区间含末行，并向草稿传递结束页', () => {
+  assert.ok(importerSrc.includes('(q.lineEnd ?? start) + 1'), 'DOCX sourceText 必须包含闭区间最后一行');
+  assert.ok(importerSrc.includes('pageEnd,'), 'DOCX 草稿必须记录结束页');
 });
 
 await test('接线：两条导入通道都算文字覆盖，docx 还带对象对账', () => {

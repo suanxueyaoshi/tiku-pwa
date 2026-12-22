@@ -42,11 +42,22 @@ function noBefore(events, i) {
  * 只认以题号开头的 text 块，避免把选项字母、页眉也算成题。
  * @returns {Array<{no:string, y1:number, y2:number, hint:boolean}>} 按 y 排序
  */
+function layoutItems(layout) {
+  const out = [];
+  const visit = (value) => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!value || typeof value !== 'object') return;
+    const children = ['blocks', 'items', 'layout', 'pages', 'layout_details'].find((key) => Array.isArray(value[key]));
+    if (children) { visit(value[children]); return; }
+    out.push(value);
+  };
+  visit(layout);
+  return out;
+}
+
 function layoutQuestionBands(layout) {
   const bands = [];
-  const groups = Array.isArray(layout) ? layout : [layout];
-  for (const group of groups) {
-    for (const item of (Array.isArray(group) ? group : [group])) {
+  for (const item of layoutItems(layout)) {
       if (!item || typeof item !== 'object') continue;
       const label = String(item.label ?? item.native_label ?? '').toLowerCase();
       if (label && label !== 'text') continue; // 只认文本块（空 label 也放行）
@@ -56,7 +67,6 @@ function layoutQuestionBands(layout) {
       const m = /^(\d{1,3})\s*[.．、](?!\d)/.exec(content);
       if (!m) continue;
       bands.push({ no: String(Number(m[1])), y1: box[1], y2: box[3], hint: FIGURE_HINT.test(content) });
-    }
   }
   bands.sort((a, b) => a.y1 - b.y1);
   return bands;
@@ -73,8 +83,23 @@ function layoutQuestionBands(layout) {
 function ownerByLayout(bbox, bands) {
   if (!bbox || !bands.length) return '';
   const cy = (bbox[1] + bbox[3]) / 2;
-  // 图中心必须落在某两题 band 之间的空隙，且不落在任何题 band 内部。
-  // 落在 band 内部时说明它就在那题的文本流里，交给原逻辑，不动。
+
+  // 并排题图：图框可能纵向压在相邻题号文本 band 上，中心甚至落在下一题 band 内。
+  // 只考虑有实质纵向重叠的 band（至少 20px，且至少占该 band 高度 30%）；
+  // 候选中恰好只有一道题带有图指示词时，才把图归给它。多题都提示/都不提示
+  // 都视为歧义，继续走原文本流，不猜题号。
+  const overlapping = bands.filter((band) => {
+    const height = Math.max(0, band.y2 - band.y1);
+    const overlap = Math.max(0, Math.min(bbox[3], band.y2) - Math.max(bbox[1], band.y1));
+    return height > 0 && overlap >= 20 && overlap >= height * 0.3;
+  });
+  const hinted = overlapping.filter((band) => band.hint);
+  if (hinted.length === 1) return hinted[0].no;
+  // 图框压住题号 band，但提示词不足以唯一归属：明确标记未归属，
+  // 调用方不得再退回 OCR 文本流最近题号，否则会复现本次修复要消除的错挂图。
+  if (overlapping.length) return '__UNASSIGNED__';
+
+  // 原有「图在两题之间的空隙」规则保持不变。
   for (const band of bands) {
     if (cy >= band.y1 - 6 && cy <= band.y2 + 6) return '';
   }
@@ -82,12 +107,11 @@ function ownerByLayout(bbox, bands) {
     const upper = bands[i];
     const lower = bands[i + 1];
     if (cy > upper.y2 + 6 && cy < lower.y1 - 6) {
-      // 只认「下方题要图、上方题不要图」这种明确信号；
-      // 两题都要图、或都不要图，属于歧义，交回原逻辑，不强行改。
       if (lower.hint && !upper.hint) return lower.no;
-      return '';
+      if (upper.hint && !lower.hint) return upper.no;
+      return '__UNASSIGNED__';
     }
-    if (cy <= upper.y2 + 6) break; // 已越过图所在位置，还没找到就放弃
+    if (cy <= upper.y2 + 6) break;
   }
   return '';
 }
@@ -124,6 +148,13 @@ export function parseFigureBoxes(markdown, layout = null) {
   const out = [];
   const seen = new Set();
   const keyOf = (no, bbox) => `${no}|${bbox.join(',')}`;
+  const pushUnassigned = (page, bbox, source, reason, candidateNos = []) => {
+    if (!bbox) return;
+    const k = `unassigned|${bbox.join(',')}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ no: '', page, bbox, source, unassigned: true, reason, candidateNos: [...new Set(candidateNos.map(String).filter(Boolean))] });
+  };
   const push = (no, page, bbox, source) => {
     if (!no || !bbox) return;
     const k = keyOf(no, bbox);
@@ -149,6 +180,24 @@ export function parseFigureBoxes(markdown, layout = null) {
       // 图注没命中时：先用 layout 空间关系纠正「图夹在两题之间被归给上一题」的误判，
       // 判断不了再回退原文本流 nearest。无 layout 时 ownerByLayout 返回 ''，行为不变。
       const spaceOwner = no ? '' : ownerByLayout(b.bbox, bands);
+      if (spaceOwner === '__UNASSIGNED__') {
+        let candidates = bands.filter((band) => {
+          const height = Math.max(0, band.y2 - band.y1);
+          const overlap = Math.max(0, Math.min(b.bbox[3], band.y2) - Math.max(b.bbox[1], band.y1));
+          return height > 0 && overlap >= 20 && overlap >= height * 0.3;
+        });
+        if (!candidates.length) {
+          const cy = (b.bbox[1] + b.bbox[3]) / 2;
+          for (let j = 0; j < bands.length - 1; j += 1) {
+            if (cy > bands[j].y2 + 6 && cy < bands[j + 1].y1 - 6) {
+              candidates = [bands[j], bands[j + 1]];
+              break;
+            }
+          }
+        }
+        pushUnassigned(b.page, b.bbox, 'placeholder', 'ambiguous-layout-owner', candidates.map((band) => band.no));
+        continue;
+      }
       push(no || spaceOwner || noBefore(events, i), b.page, b.bbox, 'placeholder');
     }
   }
@@ -156,26 +205,48 @@ export function parseFigureBoxes(markdown, layout = null) {
   // ② layout 补框：表格/图片若没有占位符，用版面里的真实 bbox；
   //    归属靠 content 片段在原文中的位置（就近题号），找不到就跳过——不猜。
   if (layout) {
-    const groups = Array.isArray(layout) ? layout : [layout];
-    for (const group of groups) {
-      const items = Array.isArray(group) ? group : [group];
-      for (const item of items) {
-        if (!item || typeof item !== 'object') continue;
-        const label = String(item.label ?? item.native_label ?? '').toLowerCase();
-        if (!LAYOUT_KINDS.has(label)) continue;
-        const bbox = toBox(item.bbox_2d ?? item.bbox);
-        if (!bbox) continue;
-        const content = String(item.content ?? '').trim();
-        let no = '';
-        if (content) {
-          const probe = content.slice(0, Math.min(48, content.length));
-          const idx = md.indexOf(probe);
-          if (idx >= 0) {
-            const lineIdx = md.slice(0, idx).split(/\r?\n/).length - 1;
-            no = lineIdx < events.length ? noBefore(events, lineIdx) : '';
+    const defaultPage = Number(layout?.page ?? layout?.page_no ?? 1) || 1;
+    for (const item of layoutItems(layout)) {
+      if (!item || typeof item !== 'object') continue;
+      const label = String(item.label ?? item.native_label ?? '').toLowerCase();
+      if (!LAYOUT_KINDS.has(label)) continue;
+      const bbox = toBox(item.bbox_2d ?? item.bbox);
+      if (!bbox) continue;
+      const content = String(item.content ?? '').trim();
+      let no = '';
+      if (content) {
+        const probe = content.slice(0, Math.min(48, content.length));
+        const idx = md.indexOf(probe);
+        if (idx >= 0) {
+          const lineIdx = md.slice(0, idx).split(/\r?\n/).length - 1;
+          no = lineIdx < events.length ? noBefore(events, lineIdx) : '';
+        }
+      }
+      if (no) {
+        push(no, defaultPage, bbox, 'layout');
+        continue;
+      }
+      const spaceOwner = ownerByLayout(bbox, bands);
+      if (spaceOwner && spaceOwner !== '__UNASSIGNED__') {
+        push(spaceOwner, defaultPage, bbox, 'layout');
+        continue;
+      }
+      const cy = (bbox[1] + bbox[3]) / 2;
+      let candidates = bands.filter((band) => {
+        const height = Math.max(0, band.y2 - band.y1);
+        const overlap = Math.max(0, Math.min(bbox[3], band.y2) - Math.max(bbox[1], band.y1));
+        return height > 0 && overlap >= 20 && overlap >= height * 0.3;
+      });
+      if (!candidates.length) {
+        for (let i = 0; i < bands.length - 1; i += 1) {
+          if (cy > bands[i].y2 + 6 && cy < bands[i + 1].y1 - 6) {
+            candidates = [bands[i], bands[i + 1]];
+            break;
           }
         }
-        push(no, 0, bbox, 'layout');
+      }
+      if (candidates.length) {
+        pushUnassigned(defaultPage, bbox, 'layout', 'ambiguous-layout-owner', candidates.map((band) => band.no));
       }
     }
   }

@@ -116,6 +116,7 @@ export function mergeDuplicateDrafts(items = [], paperBoundaries = []) {
       knowledge: prev.knowledge || q.knowledge,
       imagePending: Boolean(prev.imagePending || q.imagePending),
       figureConflict: Boolean(prev.figureConflict || q.figureConflict),
+      figureConflictDetails: [...(prev.figureConflictDetails ?? []), ...(q.figureConflictDetails ?? [])],
       sourceText: longer(prev.sourceText, q.sourceText),
     };
   }
@@ -195,7 +196,8 @@ export async function splitPaperAssisted(body, opts = {}) {
     const rawSource = lines.join('\n') || String(body ?? '');
     const sourceOf = (q) => {
       const s = Math.max(0, Number(q.lineStart) || 0);
-      const e = Math.min(lines.length, (Number(q.lineEnd) || s) + 1);
+      const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+      const e = Math.min(lines.length, (Number.isFinite(rawEnd) ? rawEnd : s) + 1);
       const slice = lines.slice(s, e).join('\n');
       return slice.length >= 12 ? slice : rawSource;
     };
@@ -383,6 +385,14 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 矢量几何图按图注题号挂到对应题；同题号有题干图和解析图时只用题干图
   const figuresByNo = figuresByNumber(figures);
   let figureConflicts = 0;
+  const unassignedFigures = figures.filter((f) => f?.unassigned);
+  const conflictNos = new Set(unassignedFigures.flatMap((f) => f.candidateNos ?? []).map(String));
+  for (const q of uniqueQuestions) {
+    const no = String(q?.no ?? '');
+    const details = unassignedFigures.filter((f) => (f.candidateNos ?? []).map(String).includes(no))
+      .map((f) => ({ page: f.page ?? null, bbox: Array.isArray(f.bbox) ? f.bbox.slice(0, 4) : null, reason: f.reason || 'ambiguous-layout-owner', candidateNos: [...(f.candidateNos ?? [])] }));
+    if (details.length) { q.figureConflict = true; q.figureConflictDetails = details; }
+  }
   if (figuresByNo.size) {
     for (const q of uniqueQuestions) {
       const add = figuresByNo.get(String(q?.no ?? '').trim());
@@ -465,6 +475,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     warnings.push(`检测到 ${split.paperBoundaries.length} 处疑似多套试卷分界；当前导入会保留全部题目在同一批次，请先分卷核对，不要直接整批入库`);
   }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
+  if (unassignedFigures.length) warnings.push(`有 ${unassignedFigures.length} 张图片无法唯一归属，未挂到任何题目；候选题 ${[...conflictNos].join('、') || '未识别'} 已标记人工确认，请通过原页证据核对`);
   if (figureConflicts) warnings.push(`有 ${figureConflicts} 题同时有题注图和按位置挂的图，两路都保留了，请核对归属`);
   if (formulaPending) warnings.push(`有 ${formulaPending} 题公式没认出（留了占位或渲染失败），原图已保留，请在校对时核对`);
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
@@ -646,8 +657,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const sourceLinesOf = (q) => {
     if (!Array.isArray(lines)) return '';
     const start = Math.max(0, q.lineStart ?? 0);
-    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
-    const end = Math.min(lines.length, Number.isFinite(rawEnd) ? rawEnd + 1 : start + 1);
+    const end = Math.min(lines.length, (q.lineEnd ?? start) + 1);
     return lines.slice(start, end).join('\n').slice(0, 3000);
   };
 
@@ -753,6 +763,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const figsForQ = figuresByNo.get(String(q.no ?? '').trim()) ?? [];
     if (figsForQ.length) captionImgsByNo.set(String(q.no ?? '').trim(), new Set(figsForQ));
     const stemImages = [...marksOf(q.stem).map(srcOf).filter(Boolean), ...figsForQ];
+    const sourceLines = sourceLinesOf(q);
+    const pageMarks = [...sourceLines.matchAll(/\[\[PAGE:(\d+)\]\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
+    const pageEnd = pageMarks.length ? Math.max(...pageMarks) : (q.page ?? null);
     const optionImages = (q.options ?? []).map((o) => marksOf(o).map(srcOf).filter(Boolean));
 
     const key = q.no ? answers[q.no] : null;
@@ -788,7 +801,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
         const url = String(image.dataUrl ?? '');
         return !url || (image.mime === 'image/svg+xml' && !url.includes('name=tiku-figure'));
       }),
-      sourceText: sourceLinesOf(q),
+      sourceText: sourceLines,
+      pageEnd,
     };
   }));
 
@@ -840,7 +854,11 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     }
     if (!answers || !Object.keys(answers).length) warnings.push('没读到参考答案，需要手动补');
   }
-  // 公式是「画」出来的（2023 山东春考数学这种）：文字层里一个公式都没有，
+  if (parsedDoc.brokenRelationships?.length) {
+    const first = parsedDoc.brokenRelationships[0];
+    warnings.unshift(`Word 中有 ${parsedDoc.brokenRelationships.length} 处图片/公式引用断链（${first.rid}，第 ${first.para + 1} 段附近），相关媒体未能读取；请在 Word 原件中核对`);
+  }
+    // 公式是「画」出来的（2023 山东春考数学这种）：文字层里一个公式都没有，
   // 不改规则能变好——必须请老师另存 PDF 再导。这条放在最前面，别被别的提示淹没。
   if (parsedDoc.formulaSignal?.graphOnly) {
     warnings.unshift(vectorFormulaLine(parsedDoc.formulaSignal));
@@ -1064,13 +1082,16 @@ export async function importImage(dataUrl, { source = '图片识别', onProgress
   // 识别结果里带 GLM-OCR 给出的图形框（page/bbox），回原页裁图按题号挂上去。
   // 以前只把文字送进切题，图框在 cleanMd 时被剥掉，所以「认出文字但一张图都没有」。
   const figures = await cropFigureBoxes(dataUrl, routed.figures);
-  if (figures.length) onProgress?.(`识别到 ${figures.length} 处图形，正在按题号裁图…`);
+  const assignedFigures = figures.filter((f) => !f.unassigned);
+  const unassignedFigures = figures.filter((f) => f.unassigned);
+  if (assignedFigures.length) onProgress?.(`识别到 ${assignedFigures.length} 处可归属图形，正在按题号裁图…`);
+  if (unassignedFigures.length) onProgress?.(`另有 ${unassignedFigures.length} 张图无法唯一归属，将保留原页并要求人工确认…`);
   onProgress?.('识别完成，正在切题…');
   // pageStarts [0]：整张图就是一页，草稿带上 page=1，校对页「看原页」才有页码可比
   const out = await createDrafts(text, { source, subject, pageStarts: [0], sourceDocId, figures });
-  if (figures.length) out.warnings = [...(out.warnings ?? []), `已把识别到的 ${figures.length} 处图形按题号裁进题目`];
+  if (assignedFigures.length) out.warnings = [...(out.warnings ?? []), `已把识别到的 ${assignedFigures.length} 处图形按题号裁进题目`];
   const doc = makeDocument({ sourceType: 'image', text, pages: 1, hasTextLayer: false });
-  return { kind: 'image', engine: routed.engine, chars: text.length, blocks: routed.blocks, figures: figures.length, quality: withSplitQuality(doc.quality, out.splitStats), ...out };
+  return { kind: 'image', engine: routed.engine, chars: text.length, blocks: routed.blocks, figures: assignedFigures.length, unassignedFigures: unassignedFigures.length, quality: withSplitQuality(doc.quality, out.splitStats), ...out };
 }
 
 /** Uint8Array → base64（浏览器里没有 Buffer） */
@@ -1226,7 +1247,7 @@ export async function importFile(fileName, bytes, opts = {}) {
     const warnings = [...markdownWarnings(parsed.stats, parsed.external), ...(r.warnings ?? [])];
     return { kind: 'md', ...r, warnings, mdStats: parsed.stats, quality: withSplitQuality(mdDoc.quality, r.splitStats) };
   }
-  if (name.endsWith('.docx') || bytes[0] === 0x50 && bytes[1] === 0x4b) {
+  if (name.endsWith('.docx')) {
     return { kind: 'docx', ...(await importDocx(bytes, { source: `Word 导入 · ${fileName}`, subject: chosen() })) };
   }
   if (name.endsWith('.doc') || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) {
@@ -1292,7 +1313,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       source: `图片导入 · ${fileName}`, enhance, allowManual: manualFallback, subject: o.subject || 'auto',
     });
   }
-  throw new Error('支持 .docx / .doc / .pdf / .md / 图片（png/jpg）');
+  throw new Error('暂不支持这种文件格式，请选择 .docx / .doc / .pdf / .md / 图片（png/jpg）');
 }
 
 /**

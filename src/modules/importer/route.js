@@ -7,7 +7,7 @@ import { makeAttempt, attemptFromThrown, explainRecognitionFailure } from './rec
 export const UNIFIED_IMPORT_OPTIONS = Object.freeze({
   pdfTables: true,
   ocrBadPages: true,
-  pdfVectors: false,
+  pdfVectors: true,
   // 表单模式会把整页按竖排/管道分隔读（成绩单、答题卡专用）。
   // 绝不能当默认：普通试卷开了它，题号后的点号会丢、选项被 `|` 拆碎，
   // 整卷只切出 1 题（2023 中职对口模拟卷 11 份实测）。需要时由调用方显式传 true。

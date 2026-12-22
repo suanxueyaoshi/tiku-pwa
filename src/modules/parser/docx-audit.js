@@ -73,6 +73,19 @@ export function scanDocxRefs(xml = '') {
 }
 
 /**
+ * 找出 document.xml 中引用了但 rels/包内目标已断开的媒体关系。
+ * 外部链接不纳入断链提示。
+ */
+export function findBrokenDocxRefs(refs = [], rels = {}, exists = () => true) {
+  return (refs ?? []).filter((r) => {
+    const path = rels?.[r.rid];
+    if (!path) return true;
+    if (String(path).startsWith('http://') || String(path).startsWith('https://')) return false;
+    return !exists(path);
+  }).map((r) => ({ ...r, target: rels?.[r.rid] ?? '' }));
+}
+
+/**
  * 对账：文档引用的对象，有几个真被解析器吃进去了。
  * @param {object} o
  * @param {Array}  o.refs       scanDocxRefs() 的结果
