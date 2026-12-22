@@ -29,6 +29,8 @@ jobs:
         run: node tools/test-figure-boxes-ambiguous-layout.mjs
       - name: Run S59 approval integration
         run: node tools/test-s59-figure-conflict-integration.mjs
+      - name: Run LaTeX-aware subject detection regression
+        run: node tools/test-subject-detect-math-latex.mjs
       - name: Run T15 layout-details regression
         run: node tools/test-layout-details-figures.mjs
       - name: Run 86-sample local parser acceptance

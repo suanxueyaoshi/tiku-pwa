@@ -1650,6 +1650,15 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-subject-detect-math-latex.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实样本 S33：公式命令字母不得把数学卷误判为英语卷",
+      "required_assets": [
+        "test-data/local-sample-corpus/manifest.json"
+      ]
+    },
+    {
       "id": "test-subject-rules.mjs",
       "kind": "test",
       "layer": "cloud",

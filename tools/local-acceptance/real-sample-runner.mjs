@@ -120,16 +120,14 @@ for (const sample of manifest.samples) {
   }
   await openFresh({ login: { account: '13800000001', password: 'zhang12345' } });
   let output = {};
-  const subjectOverride = ['S33', 'S46'].includes(sample.sample_id) ? 'math' : undefined;
   try {
     if (ext === '.docx') {
       const parsed = await parseDocx(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseDocx', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, formulas: Number(parsed.formulaCount || 0), formulaDecoded: Number(parsed.formulaDecoded || 0), formulaFailed: Number(parsed.formulaFailed || 0), hasText: Boolean(text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, subject: subjectOverride });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
-      if (subjectOverride) output.subjectOverride = subjectOverride;
     } else if (ext === '.pdf') {
       const parsed = await parsePdf(new Uint8Array(bytes), { tables: true });
       const text = String(parsed.text || '');
@@ -192,7 +190,7 @@ for (const sample of manifest.samples) {
         const figures = parseFigureBoxes('', { page: 1, blocks: pageBlocks });
         output = { parser: 'layout_details + parseFigureBoxes', layoutBlocks: Array.isArray(pageBlocks) ? pageBlocks.length : 0, figures: figures.length, assignedQuestions: [...new Set(figures.filter(x => x.no).map(x => x.no))], unassignedFigures: figures.filter(x => x.unassigned).length };
         if (!figures.length) throw Object.assign(new Error('LAYOUT_FIGURES_NOT_EXTRACTED'), { code: 'LAYOUT_FIGURES_NOT_EXTRACTED' });
-        record(sample, { ...output, status: subjectOverride ? 'PASS_LOCAL_PARSE_SUBJECT_OVERRIDE' : 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
+        record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
         continue;
       }
       const paddleModule = await import('../../src/modules/importer/paddle-json.js');
