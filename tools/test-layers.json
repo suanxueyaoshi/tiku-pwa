@@ -1512,7 +1512,10 @@
       "id": "test-s59-figure-conflict-integration.mjs",
       "kind": "test",
       "layer": "local",
-      "reason": "读取私有样本 S59，验证图片歧义经真实草稿队列进入 IMAGE_CONFLICT 人工确认"
+      "reason": "读取私有样本 S59，验证图片歧义经真实草稿队列进入 IMAGE_CONFLICT 人工确认",
+      "required_assets": [
+        "test-data/local-sample-corpus/manifest.json"
+      ]
     },
     {
       "id": "test-seal-split.mjs",
