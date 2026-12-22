@@ -49,6 +49,11 @@ export async function inspectSampleManifest({ root, manifestPath }) {
   const nestedFields = {};
   const semanticFields = new Set();
   const formatCounts = {};
+  const supportedCounts = { true: 0, false: 0, unknown: 0 };
+  const functionalStatusCounts = {};
+  const functionallyVerifiedCounts = { true: 0, false: 0, unknown: 0 };
+  const structureVerifiedCounts = { true: 0, false: 0, unknown: 0 };
+  const verificationResultCounts = {};
   let pathPresent = 0;
   let sha256Present = 0;
   let syntheticTrue = 0;
@@ -81,8 +86,27 @@ export async function inspectSampleManifest({ root, manifestPath }) {
     }
     const rawFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension']);
     const ext = String(rawFormat || path.extname(rel || '').slice(1) || 'unknown').toLowerCase().replace(/^\./, '');
-    const safeFormat = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'md', 'markdown', 'txt'].includes(ext) ? ext : 'other';
+    const safeFormat = /^[a-z0-9][a-z0-9+_-]{0,15}$/.test(ext) ? ext : 'other';
     formatCounts[safeFormat] = (formatCounts[safeFormat] || 0) + 1;
+
+    const countFlag = (target, value) => {
+      if (value === true) target.true += 1;
+      else if (value === false) target.false += 1;
+      else target.unknown += 1;
+    };
+    countFlag(supportedCounts, item.currently_supported);
+    countFlag(functionallyVerifiedCounts, item.functionally_verified);
+    countFlag(structureVerifiedCounts, item.structure_verified);
+    const status = String(item.functional_test_status ?? '').trim().toLowerCase();
+    const safeStatus = /^(pass|passed|success|successful|verified|supported|ready|fail|failed|error|pending|todo|not.?tested|not.?supported|unsupported|manual|unknown|skip|skipped)$/i.test(status)
+      ? status.replace(/[^a-z]/g, '')
+      : (status ? 'other' : 'unknown');
+    functionalStatusCounts[safeStatus] = (functionalStatusCounts[safeStatus] || 0) + 1;
+    const result = String(item.verification_result ?? '').trim().toLowerCase();
+    const safeResult = /^(pass|passed|success|verified|fail|failed|error|pending|manual|unknown|skip|skipped)$/i.test(result)
+      ? result.replace(/[^a-z]/g, '')
+      : (result ? 'other' : 'unknown');
+    verificationResultCounts[safeResult] = (verificationResultCounts[safeResult] || 0) + 1;
   }
 
   return {
@@ -98,6 +122,11 @@ export async function inspectSampleManifest({ root, manifestPath }) {
     synthetic: { true: syntheticTrue, false: syntheticFalse, unknown: syntheticUnknown },
     expectedFailure: { fieldPresent: expectedFailurePresent, true: expectedFailureTrue },
     formatCounts,
+    currentlySupported: supportedCounts,
+    functionalTestStatus: functionalStatusCounts,
+    functionallyVerified: functionallyVerifiedCounts,
+    structureVerified: structureVerifiedCounts,
+    verificationResult: verificationResultCounts,
   };
 }
 
