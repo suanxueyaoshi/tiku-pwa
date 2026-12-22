@@ -18,6 +18,7 @@ let browser = null;
 let cdp = null;
 let port = 0;
 let offline = false;
+let stage = 'startup';
 const checks = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const capture = (child, name) => {
@@ -103,6 +104,10 @@ async function click(selector) {
   const result = await cdp.evaluate("(() => { const node = document.querySelector(" + JSON.stringify(selector) + "); if (!node) return false; node.click(); return true; })()");
   if (!result) throw new Error('button not found: ' + selector);
 }
+async function ensureTeacherSession() {
+  const ok = await cdp.evaluate("(async () => { const a=await import('/src/modules/auth/index.js'); let s=await a.session(); if(!s || s.role!=='teacher') { await a.logout().catch(()=>{}); await a.loginTeacher({account:'13900000001',password:'Local-Acceptance-Only-2026!'}); s=await a.session(); } return Boolean(s && s.role==='teacher'); })()");
+  if (!ok) throw new Error('temporary teacher session could not be restored');
+}
 async function pendingDrafts() {
   return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
 }
@@ -158,12 +163,14 @@ try {
   await cdp.send('Page.navigate', { url: baseUrl });
 
   // Disposable account: exists only in the temporary Edge profile's IndexedDB.
+  stage = 'temporary account setup';
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-setup]'))"), 'first-use setup form');
   await cdp.evaluate("(() => { const set=(s,v)=>{const n=document.querySelector(s);n.value=v;n.dispatchEvent(new Event('input',{bubbles:true}));}; set('[data-f=\"name\"]','本机自动验收'); set('[data-f=\"account\"]','13900000001'); set('[data-f=\"password\"]','Local-Acceptance-Only-2026!'); document.querySelector('[data-setup]').click(); return true; })()");
   await waitFor(() => cdp.evaluate("location.hash !== '#login' && Boolean(document.querySelector('.app'))"), 'isolated teacher session', 45000);
   pass('isolated temporary account setup');
 
   // Image ambiguity: feed synthetic layout ownership evidence through the real draft builder.
+  stage = 'image ambiguity draft creation';
   await navigate('#import');
   const ambiguity = await cdp.evaluate("(async () => { const imp=await import('/src/modules/importer/index.js'); return await imp.createDrafts('1. LOCAL_IMAGE_AMBIGUITY_TOKEN_A 求直线 m 与 l 的关系。\\n2. LOCAL_IMAGE_AMBIGUITY_TOKEN_B 某运动队进行接力赛排列组合。',{source:'粘贴导入 · synthetic layout',subject:'math',figures:[{no:'',page:1,bbox:[120,220,360,460],unassigned:true,reason:'ambiguous-layout-owner',candidateNos:['1','2']}]}); })()");
   if (!ambiguity?.created) throw new Error('ambiguous-image synthetic drafts were not created');
@@ -172,6 +179,7 @@ try {
   if (!conflict?.figureConflict || conflict.details?.[0]?.candidateNos?.length !== 2) throw new Error('ambiguous image ownership metadata did not reach the pending draft');
   const verdict = await cdp.evaluate("(async () => { const p=await import('/src/modules/proof/approval.js'); const rows=await (await import('/src/modules/proof/index.js')).list(); const d=rows.find(x=>String(x.stem).includes('LOCAL_IMAGE_AMBIGUITY_TOKEN_A')); return p.evaluateApproval(d).warnings.map(x=>x.code); })()");
   if (!verdict.includes('IMAGE_CONFLICT')) throw new Error('approval gate did not report IMAGE_CONFLICT');
+  stage = 'image ambiguity human approval';
   await navigate('#proof');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-approve]'))"), 'pending draft approval action');
   await click('[data-approve]');
@@ -185,7 +193,9 @@ try {
   pass('ambiguous figure metadata reaches drafts and requires explicit human confirmation');
 
   // DOCX: real file chooser -> real preflight -> local parser -> pending review queue.
+  stage = 'DOCX file import';
   await navigate('#import');
+  await ensureTeacherSession();
   await cdp.setInputFiles('input[data-file]', [docxPath]);
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-pre-start]'))"), 'DOCX preflight');
   await click('[data-pre-start]');
@@ -196,11 +206,14 @@ try {
   pass('synthetic DOCX file upload, local parse and source-linked draft');
 
   // XLSX: open the actual Excel import dialog and use its file picker + column mapper + import action.
+  stage = 'XLSX import dialog';
   await navigate('#import');
+  await ensureTeacherSession();
   await cdp.evaluate("(async () => { const more=document.querySelector('[data-more]'); if(more) more.open=true; const m=await import('/src/screens/bank/excel.js'); m.openExcelImport(); return true; })()");
   await waitFor(() => cdp.evaluate("document.querySelectorAll('input[data-file]').length >= 2"), 'Excel import dialog');
   await cdp.setInputFiles('input[data-file]', [xlsxPath], 'last');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-do-import]') && document.querySelector('[data-do-import]').textContent.includes('1 道题'))"), 'XLSX workbook preview', 45000);
+  stage = 'XLSX import execution';
   await click('[data-do-import]');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-report-go-proof]'))"), 'XLSX import completion', 45000);
   rows = await pendingDrafts();
@@ -209,6 +222,7 @@ try {
   await click('[data-report-close]');
 
   // Save/reopen: verify every synthetic route survived a full browser page reload.
+  stage = 'save and reopen';
   await navigate('#proof');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-main]'))"), 'review queue');
   await cdp.send('Page.reload');
@@ -220,6 +234,7 @@ try {
   pass('IndexedDB draft persistence across page reload');
 
   // Offline: let the service worker control one online reload so all loaded modules are cached.
+  stage = 'offline reload and recovery';
   await waitFor(() => cdp.evaluate("Boolean(navigator.serviceWorker?.controller)"), 'service worker control', 45000);
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && navigator.serviceWorker?.controller)"), 'online reload under service worker', 45000);
@@ -247,7 +262,7 @@ try {
     profileIsTemporary: true,
   }, null, 2));
 } catch (error) {
-  console.error('local browser acceptance failed: ' + (error?.message || error));
+  console.error('local browser acceptance failed at stage=' + stage + ': ' + (error?.message || error));
   const runtimeErrors = cdp?.events?.filter((event) => event.method === 'Runtime.exceptionThrown').length ?? 0;
   console.error('browserRuntimeExceptions=' + runtimeErrors);
   process.exitCode = 1;
