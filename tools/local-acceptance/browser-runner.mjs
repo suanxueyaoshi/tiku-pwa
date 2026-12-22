@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { writeSyntheticFixtures } from './fixtures.mjs';
+import { loadSampleFiles } from './sample-loader.mjs';
 
 const edge = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const root = process.cwd();
@@ -20,6 +21,8 @@ let port = 0;
 let offline = false;
 let stage = 'startup';
 const checks = [];
+const sampleRootArg = process.argv.slice(2).find((arg) => arg.startsWith('--sample-root='));
+const sampleRoot = sampleRootArg ? sampleRootArg.slice('--sample-root='.length) : '';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const capture = (child, name) => {
   child.stdout?.on('data', (data) => logs.push('[' + name + '] ' + data));
@@ -237,6 +240,79 @@ try {
   }
   pass('IndexedDB draft persistence across page reload');
 
+  // Optional real local corpus: use the PWA's actual import functions in this disposable browser.
+  // OCR/image imports are deliberately not invoked because they may call a paid recognition service.
+  let corpusSummary = null;
+  if (sampleRoot) {
+    stage = 'local corpus preflight';
+    const samples = await loadSampleFiles({ root: sampleRoot });
+    await cdp.evaluate("(() => { const i=document.createElement('input'); i.type='file'; i.hidden=true; i.setAttribute('data-corpus-file',''); document.body.append(i); return true; })()");
+    const outcomes = [];
+    const sheetFormats = new Set(['xlsx', 'xls', 'csv', 'txt', 'tsv']);
+    const documentFormats = new Set(['docx', 'doc', 'pdf', 'md', 'markdown']);
+    const imageFormats = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp']);
+    for (const sample of samples) {
+      const base = { sample: sample.sampleNumber, format: sample.format };
+      if (sample.preflightStatus !== 'ready') {
+        outcomes.push({ ...base, status: 'not_executed', reason: 'preflight_' + sample.preflightStatus });
+        continue;
+      }
+      if (sample.currentlySupported === false) {
+        outcomes.push({ ...base, status: 'not_executed', reason: 'manifest_marks_unsupported' });
+        continue;
+      }
+      if (imageFormats.has(sample.format)) {
+        outcomes.push({ ...base, status: 'not_executed', reason: 'ocr_not_invoked_to_avoid_external_or_paid_service' });
+        continue;
+      }
+      if (!sheetFormats.has(sample.format) && !documentFormats.has(sample.format)) {
+        outcomes.push({ ...base, status: 'not_executed', reason: 'no_local_import_route_for_format' });
+        continue;
+      }
+      try {
+        stage = 'local corpus sample ' + sample.sampleNumber;
+        await cdp.setInputFiles('input[data-corpus-file]', [sample.absolutePath]);
+        const imported = await cdp.evaluate(`(async () => {
+          const file=document.querySelector('input[data-corpus-file]').files?.[0];
+          if(!file) throw new Error('sample file was not attached');
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          try {
+            const importer=await import('/src/modules/importer/index.js');
+            const result=${sheetFormats.has(sample.format) ? "await importer.importSheet(bytes,{fileName:file.name})" : "await importer.importFile(file.name,bytes,{subject:'auto',manualFallback:true,ocrBadPages:false,pdfTables:false,pdfVectors:false,pdfForms:false,enhance:false})"};
+            const created=Number(result?.created ?? 0);
+            const parsed=Number(result?.parsed ?? result?.questions ?? created ?? 0);
+            const skipped=Number(result?.skipped ?? 0);
+            const warnings=Array.isArray(result?.warnings) ? result.warnings.length : 0;
+            const manual=Boolean(result?.manual || result?.kind==='pdf-manual');
+            return {ok:true,kind:String(result?.kind||''),created,parsed,skipped,warnings,manual,pages:Number(result?.pages||0)};
+          } catch(e) {
+            const stack=String(e?.stack||'').split('\\n');
+            const location=stack.map(x=>x.match(/(\\/src\\/[^ )]+?:\\d+:\\d+)/)?.[1]).find(Boolean)||'';
+            return {ok:false,code:String(e?.code||e?.name||'parse_error').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,48)||'parse_error',location};
+          }
+        })()`);
+        if (!imported?.ok) {
+          outcomes.push({ ...base, status: 'failed', errorCode: imported?.code || 'parse_error', parserLocation: imported?.location || null });
+        } else if (imported.manual || imported.created === 0 || imported.skipped > 0 || imported.warnings > 0) {
+          outcomes.push({ ...base, status: 'partial', kind: imported.kind, created: imported.created, parsed: imported.parsed, skipped: imported.skipped, warnings: imported.warnings, manual: imported.manual, pages: imported.pages });
+        } else {
+          outcomes.push({ ...base, status: 'success', kind: imported.kind, created: imported.created, parsed: imported.parsed });
+        }
+      } catch (error) {
+        outcomes.push({ ...base, status: 'failed', errorCode: 'browser_import_error' });
+      }
+    }
+    corpusSummary = {
+      total: outcomes.length,
+      counts: outcomes.reduce((acc, item) => { acc[item.status] = (acc[item.status] || 0) + 1; return acc; }, {}),
+      outcomes,
+      originalFilesUploaded: false,
+      cloudOcrCalled: false,
+      imageSamplesExecuted: false,
+    };
+    pass('local corpus safe preflight and real PWA import routes');
+  }
+
   // Offline: let the service worker control one online reload so all loaded modules are cached.
   stage = 'offline reload and recovery';
   await waitFor(() => cdp.evaluate("Boolean(navigator.serviceWorker?.controller)"), 'service worker control', 45000);
@@ -264,6 +340,7 @@ try {
     externalNetworkUsedForFixtures: false,
     offlineReloadVerified: true,
     profileIsTemporary: true,
+    corpusSummary,
   }, null, 2));
 } catch (error) {
   console.error('local browser acceptance failed at stage=' + stage + ': ' + (error?.message || error));
