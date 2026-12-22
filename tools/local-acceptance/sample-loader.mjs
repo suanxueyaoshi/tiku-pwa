@@ -29,6 +29,78 @@ function sampleHash(item) {
   ]) || pick(checksum, ['sha256', 'sha_256']);
 }
 
+/**
+ * Return a schema fingerprint only: field names and aggregate counts, never IDs,
+ * file paths, hashes, sample values, or document contents.
+ */
+export async function inspectSampleManifest({ root, manifestPath }) {
+  const absoluteRoot = await realpath(path.resolve(root));
+  const absoluteManifest = path.resolve(manifestPath || path.join(absoluteRoot, 'manifest.json'));
+  if (!inside(absoluteRoot, absoluteManifest)) throw new Error('manifest must be inside sample root');
+  const manifestReal = await realpath(absoluteManifest);
+  if (!inside(absoluteRoot, manifestReal)) throw new Error('manifest symlink escapes sample root');
+
+  const { readFile } = await import('node:fs/promises');
+  const manifest = JSON.parse(await readFile(manifestReal, 'utf8'));
+  const collectionField = ['samples', 'items', 'files', 'records', 'entries'].find((key) => Array.isArray(manifest?.[key]));
+  if (!collectionField) throw new Error('manifest schema unsupported: expected samples/items/files/records/entries array');
+  const entries = manifest[collectionField];
+  const sampleFields = new Set();
+  const nestedFields = {};
+  const semanticFields = new Set();
+  const formatCounts = {};
+  let pathPresent = 0;
+  let sha256Present = 0;
+  let syntheticTrue = 0;
+  let syntheticFalse = 0;
+  let syntheticUnknown = 0;
+  let expectedFailurePresent = 0;
+  let expectedFailureTrue = 0;
+
+  for (const raw of entries) {
+    const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    for (const key of Object.keys(item)) {
+      sampleFields.add(key);
+      if (/scenario|expected|expect|failure|coverage|case|format|type|synthetic|priority|source/i.test(key)) semanticFields.add(key);
+      const value = item[key];
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        nestedFields[key] ??= new Set();
+        for (const nested of Object.keys(value)) nestedFields[key].add(nested);
+      }
+    }
+    const rel = samplePath(item);
+    if (rel) pathPresent += 1;
+    if (sampleHash(item)) sha256Present += 1;
+    if (item.synthetic === true) syntheticTrue += 1;
+    else if (item.synthetic === false) syntheticFalse += 1;
+    else syntheticUnknown += 1;
+    const failureKey = ['expected_failure', 'expectedFailure', 'expect_failure', 'expectFailure'].find((key) => Object.hasOwn(item, key));
+    if (failureKey) {
+      expectedFailurePresent += 1;
+      if (item[failureKey] === true) expectedFailureTrue += 1;
+    }
+    const rawFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension']);
+    const ext = String(rawFormat || path.extname(rel || '').slice(1) || 'unknown').toLowerCase().replace(/^\./, '');
+    const safeFormat = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'md', 'markdown', 'txt'].includes(ext) ? ext : 'other';
+    formatCounts[safeFormat] = (formatCounts[safeFormat] || 0) + 1;
+  }
+
+  return {
+    mode: 'manifest-schema-only',
+    collectionField,
+    sampleCount: entries.length,
+    topLevelFields: Object.keys(manifest).sort(),
+    sampleFields: [...sampleFields].sort(),
+    nestedFields: Object.fromEntries(Object.entries(nestedFields).map(([key, values]) => [key, [...values].sort()])),
+    semanticFields: [...semanticFields].sort(),
+    pathPresentCount: pathPresent,
+    sha256PresentCount: sha256Present,
+    synthetic: { true: syntheticTrue, false: syntheticFalse, unknown: syntheticUnknown },
+    expectedFailure: { fieldPresent: expectedFailurePresent, true: expectedFailureTrue },
+    formatCounts,
+  };
+}
+
 async function sha256(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
