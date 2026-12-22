@@ -254,6 +254,11 @@ await test('接线：页眉页脚 rels 单独解析并豁免', () => {
   assert.match(parserSrc, /_rels\\\/\(header\|footer\)/);
 });
 
+await test('跨页原文：DOCX 行区间含末行，并向草稿传递结束页', () => {
+  assert.ok(importerSrc.includes('(q.lineEnd ?? start) + 1'), 'DOCX sourceText 必须包含闭区间最后一行');
+  assert.ok(importerSrc.includes('pageEnd,'), 'DOCX 草稿必须记录结束页');
+});
+
 await test('接线：两条导入通道都算文字覆盖，docx 还带对象对账', () => {
   assert.match(importerSrc, /objectAudit:\s*parsedDoc\.audit/);
   assert.equal((importerSrc.match(/coverage:\s*uncoveredText\(/g) ?? []).length, 2);
