@@ -9,7 +9,7 @@ for (const item of manifest.cases) {
   assert.equal(item.synthetic, true, `${item.id} 必须明确标记为合成`);
   assert.ok(item.id && !seen.has(item.id), `案例 ID 缺失或重复：${item.id}`);
   seen.add(item.id);
-  assert.match(item.test, /^test-[a-z0-9-]+\\.mjs$/);
+  assert.match(item.test, /^test-[a-z0-9-]+\.mjs$/);
   assert.ok(existsSync(`tools/${item.test}`), `测试脚本不存在：${item.test}`);
   assert.ok(item.scenario && !/D:\\\\|C:\\\\|真实试卷|学生姓名|密码|密钥/.test(item.scenario));
 }
