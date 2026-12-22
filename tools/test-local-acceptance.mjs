@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { inspectSampleManifest, loadSampleManifest } from './local-acceptance/sample-loader.mjs';
+import { inspectSampleManifest, loadSampleManifest, loadSampleFiles } from './local-acceptance/sample-loader.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'tiku-local-acceptance-test-'));
 try {
@@ -49,6 +49,14 @@ try {
   const aliased = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
   assert.equal(aliased.results[0].status, 'ready');
   assert.equal(aliased.results[1].reason, 'duplicate_sample_id');
+  const localFiles = await loadSampleFiles({ root, manifestPath: path.join(root, 'manifest.json') });
+  assert.equal(localFiles.length, 2);
+  assert.equal(localFiles[0].sampleNumber, 1);
+  assert.equal(localFiles[0].preflightStatus, 'ready');
+  assert.equal(localFiles[0].format, 'txt');
+  assert.equal(localFiles[0].currentlySupported, true);
+  assert.equal(localFiles[1].absolutePath, null, 'invalid duplicate sample must not expose a file path');
+
   const shape = await inspectSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
   assert.equal(shape.collectionField, 'entries');
   assert.equal(shape.sampleCount, 2);
