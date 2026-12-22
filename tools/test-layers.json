@@ -1836,13 +1836,10 @@
       "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
     },
     {
-      "id": "test-proof-bulk-browser.mjs",
+      "id": "test-batch-acceptance.mjs",
       "kind": "test",
-      "layer": "local",
-      "reason": "需要本机 Chromium/Chrome 跑真实批量快速入库交互",
-      "required_assets": [
-        "tools/test-proof-bulk-browser.mjs"
-      ]
+      "layer": "cloud",
+      "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
     }
   ]
 }

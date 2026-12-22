@@ -188,9 +188,12 @@ export async function addDrafts(items) {
   return { created, skipped, refreshed, ids: made };
 }
 
-export async function list({ status = 'pending', limit = 500 } = {}) {
+export async function list({ status = 'pending', limit = 500, strict = false } = {}) {
   await me();
-  const { rows } = await data.list('draft', { limit });
+  const { rows, total } = await data.list('draft', { limit });
+  if (strict && rows.length < total) {
+    throw fail('E_LIST_TRUNCATED', `草稿记录共 ${total} 条，本次只读取 ${rows.length} 条；为避免漏审，请提高读取上限后重试`, { total, returned: rows.length });
+  }
   return rows
     .filter((d) => (status === 'all' ? true : d.status === status))
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
