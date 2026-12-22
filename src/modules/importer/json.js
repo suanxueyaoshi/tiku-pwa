@@ -12,7 +12,7 @@ import { mergeOptionImages, normalizeOptionImages } from '../render/image-list.j
 import { attachTables } from './markers.js';
 import { humanError } from '../../ui/errors.js';
 import {
-  attachPaddleImages, attachPaddleMarkdownImages,
+  applyPaddleFigureConflicts, attachPaddleImages, attachPaddleMarkdownImages,
   findMarkdownImages, isPaddleResult, parsePaddleResult,
 } from './paddle-json.js';
 
@@ -222,7 +222,7 @@ export async function importJson(fileName, bytes, opts = {}) {
   if (list.length < items.length) {
     warnings.push(`有 ${items.length - list.length} 条没有题干也没有选项，已跳过`);
   }
-  const questions = mergeByNo(list);
+  const questions = applyPaddleFigureConflicts(mergeByNo(list), paddle?.imageBlocks ?? []);
   if (questions.length < list.length) {
     warnings.push(`同题号重复 ${list.length - questions.length} 条，已合并：题干取最长、选项和图片合并`);
   }
@@ -251,8 +251,13 @@ export async function importJson(fileName, bytes, opts = {}) {
       remaining = cropped.remaining;
     }
     if (attached) warnings.push(`已补回 ${attached} 张题图`);
-    if (remaining.length) {
-      warnings.push(`还有 ${remaining.length} 张图没补上：JSON 里这张图既没内容也没可用链接，点「选原图补图」选同一张原页图再导一次即可`);
+    const unassignedCount = remaining.filter((x) => x?.unassigned).length;
+    const missingCount = remaining.length - unassignedCount;
+    if (unassignedCount) {
+      warnings.push(`${unassignedCount} 张图的题目归属无法唯一确定，已保持未归属；候选题已标记「题图归属冲突」，请老师对照原页人工确认`);
+    }
+    if (missingCount) {
+      warnings.push(`还有 ${missingCount} 张图没有可用图像内容或链接，点「选原图补图」选同一张原页图再导一次即可`);
     }
   }
   const title = asText(paddle?.title ?? raw?.title ?? raw?.name ?? '').trim()

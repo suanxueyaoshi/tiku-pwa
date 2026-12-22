@@ -108,6 +108,101 @@ const cleanField = (s) => String(s ?? '')
   .replace(/\n{2,}/g, '\n')
   .trim();
 
+const FIGURE_HINT = /(?:如|下|上|右|左)图|图中|图象|图像|图形|所示|示意图|三视图/;
+
+/** 从同页文字块建立题目纵向区域；图片归属必须有坐标证据。 */
+function questionBandsForPage(blocks) {
+  const bands = [];
+  let current = null;
+  for (const block of blocks ?? []) {
+    if (!block || typeof block !== 'object') continue;
+    const label = String(block.block_label ?? 'text');
+    if (IMAGE_LABELS.has(label) || SKIP_LABELS.has(label)) continue;
+    const text = cleanText(block.block_content);
+    if (!text) continue;
+    const bbox = Array.isArray(block.block_bbox) ? block.block_bbox.slice(0, 4).map(Number) : null;
+    const validBox = bbox?.length === 4 && bbox.every(Number.isFinite) && bbox[3] > bbox[1];
+    const head = /^\\s*(\\d{1,3})\\s*[.．、](?!\\d)/.exec(text);
+    if (head) {
+      if (current) bands.push(current);
+      current = {
+        no: String(Number(head[1])),
+        y1: validBox ? bbox[1] : null,
+        y2: validBox ? bbox[3] : null,
+        hint: FIGURE_HINT.test(text),
+      };
+      continue;
+    }
+    if (current) {
+      if (validBox) {
+        current.y1 = current.y1 == null ? bbox[1] : Math.min(current.y1, bbox[1]);
+        current.y2 = current.y2 == null ? bbox[3] : Math.max(current.y2, bbox[3]);
+      }
+      current.hint ||= FIGURE_HINT.test(text);
+    }
+  }
+  if (current) bands.push(current);
+  return bands.filter((x) => x.y1 != null && x.y2 != null && x.y2 > x.y1);
+}
+
+/** 无法唯一归属时返回未归属证据，不再退回 OCR 块顺序中的最近题号。 */
+function figureOwnership(block, bands, fallbackNo = '') {
+  const bbox = Array.isArray(block?.block_bbox) ? block.block_bbox.slice(0, 4).map(Number) : null;
+  const valid = bbox?.length === 4 && bbox.every(Number.isFinite) && bbox[3] > bbox[1] && bbox[2] > bbox[0];
+  const unassigned = (candidateNos, reason = 'ambiguous-layout-owner') => ({
+    no: '', unassigned: true, reason,
+    candidateNos: [...new Set(candidateNos.map(String).filter(Boolean))],
+  });
+  if (!valid || !bands.length) {
+    return unassigned(fallbackNo ? [fallbackNo] : [], 'missing-layout-owner');
+  }
+  const overlap = (band) => Math.max(0, Math.min(bbox[3], band.y2) - Math.max(bbox[1], band.y1));
+  const touching = bands.filter((band) => {
+    const h = band.y2 - band.y1;
+    const n = overlap(band);
+    return h > 0 && n >= 12 && n >= h * 0.2;
+  });
+  if (touching.length === 1) return { no: touching[0].no, unassigned: false, candidateNos: [] };
+  if (touching.length > 1) {
+    const hinted = touching.filter((band) => band.hint);
+    if (hinted.length === 1) return { no: hinted[0].no, unassigned: false, candidateNos: [] };
+    return unassigned(touching.map((band) => band.no));
+  }
+  const cy = (bbox[1] + bbox[3]) / 2;
+  for (let i = 0; i < bands.length - 1; i += 1) {
+    const upper = bands[i], lower = bands[i + 1];
+    if (cy > upper.y2 && cy < lower.y1) {
+      const candidates = [upper, lower];
+      const hinted = candidates.filter((band) => band.hint);
+      if (hinted.length === 1) return { no: hinted[0].no, unassigned: false, candidateNos: [] };
+      return unassigned(candidates.map((band) => band.no));
+    }
+  }
+  return unassigned(bands.map((band) => band.no), 'no-confident-layout-owner');
+}
+
+/** 将未归属图片风险写回所有候选题，供审批闸门强制人工确认。 */
+export function applyPaddleFigureConflicts(questions, imageBlocks = []) {
+  const out = (questions ?? []).map((q) => ({ ...q }));
+  for (const block of (imageBlocks ?? []).filter((x) => x?.unassigned)) {
+    const candidates = new Set((block.candidateNos ?? []).map(String));
+    for (const q of out) {
+      if (!candidates.has(String(q.no ?? ''))) continue;
+      q.figureConflict = true;
+      q.figureConflictDetails = [
+        ...(q.figureConflictDetails ?? []),
+        {
+          page: Number(block.page) || 1,
+          bbox: Array.isArray(block.bbox) ? block.bbox.slice(0, 4) : null,
+          candidateNos: [...candidates],
+          reason: block.reason || 'ambiguous-layout-owner',
+        },
+      ];
+    }
+  }
+  return out;
+}
+
 /**
  * @returns {null|{title:string, questions:Array, imageCount:number}}
  *   null 表示这份 JSON 不是 PaddleOCR-VL 结果，交给普通 JSON 题卡通道。
@@ -141,6 +236,7 @@ export function parsePaddleResult(raw, { subject = 'auto' } = {}) {
   for (let pi = 0; pi < pages.length; pi += 1) {
     if (pi > 0) lines.push(`[[PAGE:${pi + 1}]]`);
     const blocks = pages[pi];
+    const questionBands = questionBandsForPage(blocks);
     for (let bi = 0; bi < blocks.length; bi += 1) {
       const block = blocks[bi];
       if (!block || typeof block !== 'object') continue;
@@ -153,8 +249,14 @@ export function parsePaddleResult(raw, { subject = 'auto' } = {}) {
         if (!opt && optionLabels.size) opt = optionLabelAfter(blocks, bi);
         if (opt) optionLabels.add(opt);
         const src = /<img[^>]+src=["']([^"']+)["']/i.exec(String(block.block_content ?? ''))?.[1] ?? '';
+        const ownership = figureOwnership(block, questionBands, currentNo);
         imageBlocks.push({
-          page: pi + 1, bbox, no: currentNo,
+          page: pi + 1, bbox, no: ownership.no,
+          ...(ownership.unassigned ? {
+            unassigned: true,
+            reason: ownership.reason,
+            candidateNos: ownership.candidateNos,
+          } : {}),
           optionLabel: opt, order: imageCount, src,
         });
         // 占位符只用于切题器判断"这题有图、空选项写（见图）"，最终会剥掉。
