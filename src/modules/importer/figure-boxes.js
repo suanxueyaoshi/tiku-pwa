@@ -47,7 +47,7 @@ function layoutItems(layout) {
   const visit = (value) => {
     if (Array.isArray(value)) { value.forEach(visit); return; }
     if (!value || typeof value !== 'object') return;
-    const children = ['blocks', 'items', 'layout', 'pages'].find((key) => Array.isArray(value[key]));
+    const children = ['blocks', 'items', 'layout', 'pages', 'layout_details'].find((key) => Array.isArray(value[key]));
     if (children) { visit(value[children]); return; }
     out.push(value);
   };
@@ -108,6 +108,7 @@ function ownerByLayout(bbox, bands) {
     const lower = bands[i + 1];
     if (cy > upper.y2 + 6 && cy < lower.y1 - 6) {
       if (lower.hint && !upper.hint) return lower.no;
+      if (upper.hint && !lower.hint) return upper.no;
       return '__UNASSIGNED__';
     }
     if (cy <= upper.y2 + 6) break;
@@ -204,23 +205,49 @@ export function parseFigureBoxes(markdown, layout = null) {
   // ② layout 补框：表格/图片若没有占位符，用版面里的真实 bbox；
   //    归属靠 content 片段在原文中的位置（就近题号），找不到就跳过——不猜。
   if (layout) {
+    const defaultPage = Number(layout?.page ?? layout?.page_no ?? 1) || 1;
     for (const item of layoutItems(layout)) {
-        if (!item || typeof item !== 'object') continue;
-        const label = String(item.label ?? item.native_label ?? '').toLowerCase();
-        if (!LAYOUT_KINDS.has(label)) continue;
-        const bbox = toBox(item.bbox_2d ?? item.bbox);
-        if (!bbox) continue;
-        const content = String(item.content ?? '').trim();
-        let no = '';
-        if (content) {
-          const probe = content.slice(0, Math.min(48, content.length));
-          const idx = md.indexOf(probe);
-          if (idx >= 0) {
-            const lineIdx = md.slice(0, idx).split(/\r?\n/).length - 1;
-            no = lineIdx < events.length ? noBefore(events, lineIdx) : '';
+      if (!item || typeof item !== 'object') continue;
+      const label = String(item.label ?? item.native_label ?? '').toLowerCase();
+      if (!LAYOUT_KINDS.has(label)) continue;
+      const bbox = toBox(item.bbox_2d ?? item.bbox);
+      if (!bbox) continue;
+      const content = String(item.content ?? '').trim();
+      let no = '';
+      if (content) {
+        const probe = content.slice(0, Math.min(48, content.length));
+        const idx = md.indexOf(probe);
+        if (idx >= 0) {
+          const lineIdx = md.slice(0, idx).split(/\r?\n/).length - 1;
+          no = lineIdx < events.length ? noBefore(events, lineIdx) : '';
+        }
+      }
+      if (no) {
+        push(no, defaultPage, bbox, 'layout');
+        continue;
+      }
+      const spaceOwner = ownerByLayout(bbox, bands);
+      if (spaceOwner && spaceOwner !== '__UNASSIGNED__') {
+        push(spaceOwner, defaultPage, bbox, 'layout');
+        continue;
+      }
+      const cy = (bbox[1] + bbox[3]) / 2;
+      let candidates = bands.filter((band) => {
+        const height = Math.max(0, band.y2 - band.y1);
+        const overlap = Math.max(0, Math.min(bbox[3], band.y2) - Math.max(bbox[1], band.y1));
+        return height > 0 && overlap >= 20 && overlap >= height * 0.3;
+      });
+      if (!candidates.length) {
+        for (let i = 0; i < bands.length - 1; i += 1) {
+          if (cy > bands[i].y2 + 6 && cy < bands[i + 1].y1 - 6) {
+            candidates = [bands[i], bands[i + 1]];
+            break;
           }
         }
-        push(no, 0, bbox, 'layout');
+      }
+      if (candidates.length) {
+        pushUnassigned(defaultPage, bbox, 'layout', 'ambiguous-layout-owner', candidates.map((band) => band.no));
+      }
     }
   }
   return out;

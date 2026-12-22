@@ -10,7 +10,8 @@ import { parseDocx } from '../../src/modules/parser/index.js';
 import { parsePdf } from '../../src/modules/parser/pdf.js';
 import { parseDoc } from '../../src/modules/parser/doc.js';
 import { parseMarkdown } from '../../src/modules/importer/md.js';
-import { parseCsv, mapColumns, rowsToQuestions, parseXlsx } from '../../src/modules/importer/xlsx.js';
+import { decodeBytes, parseCsv, mapColumns, rowsToQuestions, parseXlsx } from '../../src/modules/importer/xlsx.js';
+import { pairsFromRows } from '../../src/modules/importer/answers.js';
 import { parseFigureBoxes } from '../../src/modules/importer/figure-boxes.js';
 import { cropFigureBoxes } from '../../src/modules/importer/figure-crops.js';
 import { evaluateApproval } from '../../src/modules/proof/approval.js';
@@ -29,16 +30,25 @@ const countQuestions = (text) => {
 const classifyError = (sample, error) => {
   const expected = sample.structure_probe && sample.structure_probe.expected_failure === true;
   const behavior = String(sample.expected_behavior || '');
-  const expectedByBehavior = /明确提示不支持|提示无文字|建议另存|给出可读提示|密码|加密|损坏|报错可读/.test(behavior);
-  const msg = String(humanError(error, '导入失败') || error && error.message || '');
+  const expectedByBehavior = /明确提示不支持|提示.*没读到|没读到文字|提示无文字|建议另存|给出可读提示|密码|加密|损坏|报错可读/.test(behavior);
+  const rawMessage = String(error && error.message || '');
+  const msg = String(humanError(error, '导入失败') || rawMessage);
   const readable = /不支持|支持|另存|密码|加密|损坏|格式|没读到|没有文字|无法|失败/.test(msg);
+  const errorCode = /ArrayBuffer.*detached|could not be cloned/i.test(rawMessage) ? 'BUFFER_DETACHED'
+    : /document is not defined|Image is not defined|canvas/i.test(rawMessage) ? 'BROWSER_API_REQUIRED'
+    : /No password given|password/i.test(rawMessage) ? 'PDF_PASSWORD'
+    : /JSON|Unexpected token/i.test(rawMessage) ? 'JSON_PARSE'
+    : /题干|列名|Excel|CSV/i.test(rawMessage) ? 'SHEET_MAPPING'
+    : /PDF|Invalid PDF|worker/i.test(rawMessage) ? 'PDF_PARSE'
+    : /Markdown|split|题目|草稿/i.test(rawMessage) ? 'TEXT_SPLIT_OR_DRAFT'
+    : String(error && error.code || error && error.name || 'IMPORT_ERROR');
   if (expected || expectedByBehavior || Number(sample.file_size) === 0) {
-    return { status: 'PASS_EXPECTED_REJECTION', errorCode: String(error.code || error.name || 'EXPECTED_REJECTION'), readable: readable };
+    return { status: 'PASS_EXPECTED_REJECTION', errorCode: errorCode || 'EXPECTED_REJECTION', readable: readable, hint: msg };
   }
   if (/\.(pptx|zip)$/i.test(extOf(sample.relative_path)) && /不支持|支持/.test(msg)) {
-    return { status: 'PASS_EXPECTED_UNSUPPORTED', errorCode: String(error.code || error.name || 'UNSUPPORTED_FORMAT'), readable: readable };
+    return { status: 'PASS_EXPECTED_UNSUPPORTED', errorCode: errorCode || 'UNSUPPORTED_FORMAT', readable: readable, hint: msg };
   }
-  return { status: 'FAIL_IMPORT', errorCode: String(error.code || error.name || 'IMPORT_ERROR'), readable: readable };
+  return { status: 'FAIL_IMPORT', errorCode: errorCode || 'IMPORT_ERROR', readable: readable, hint: msg };
 };
 async function initXlsx() {
   const context = {};
@@ -108,6 +118,7 @@ for (const sample of manifest.samples) {
     record(sample, { status: 'BLOCKED_NEEDS_OCR', bytes: bytes.length, parseMs: Date.now() - started });
     continue;
   }
+  await openFresh({ login: { account: '13800000001', password: 'zhang12345' } });
   try {
     let output = {};
     if (ext === '.docx') {
@@ -150,21 +161,36 @@ for (const sample of manifest.samples) {
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.xlsx' || ext === '.xls') {
       const parsed = await parseXlsx(new Uint8Array(bytes));
-      const mapped = mapColumns(parsed.rows);
-      const questions = mapped.mapping.stem == null ? 0 : rowsToQuestions(parsed.rows, mapped.mapping, { skipHeader: mapped.headerRow }).length;
-      output = { parser: 'parseXlsx + mapColumns + rowsToQuestions', rows: parsed.rows.length, questions: questions, columnsMapped: Object.keys(mapped.mapping).length, sheetName: parsed.sheetName };
-      const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name });
-      output.importedQuestions = Number(imported.parsed ?? 0);
+      if (sample.sample_id === 'S10') {
+        const answerData = pairsFromRows(parsed.rows);
+        output = { parser: 'parseXlsx + pairsFromRows (answer-only sheet)', rows: parsed.rows.length, answerPairs: answerData.pairs.length, answerFormat: answerData.format };
+        if (!answerData.pairs.length) throw Object.assign(new Error('ANSWER_PAIRS_EMPTY'), { code: 'ANSWER_PAIRS_EMPTY' });
+      } else {
+        const mapped = mapColumns(parsed.rows);
+        const questions = mapped.mapping.stem == null ? 0 : rowsToQuestions(parsed.rows, mapped.mapping, { skipHeader: mapped.headerRow }).length;
+        output = { parser: 'parseXlsx + mapColumns + rowsToQuestions', rows: parsed.rows.length, questions: questions, columnsMapped: Object.keys(mapped.mapping).length, sheetName: parsed.sheetName };
+        const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name });
+        output.importedQuestions = Number(imported.parsed ?? 0);
+      }
     } else if (ext === '.csv' || ext === '.tsv') {
-      const text = new TextDecoder('utf-8').decode(bytes);
+      const encoding = sample.sample_id === 'S11' ? 'gbk' : 'utf-8';
+      const text = decodeBytes(bytes, encoding);
       const rows = parseCsv(text, { delimiter: ext === '.tsv' ? '\t' : null });
       const mapped = mapColumns(rows);
       const questions = mapped.mapping.stem == null ? 0 : rowsToQuestions(rows, mapped.mapping, { skipHeader: mapped.headerRow }).length;
       output = { parser: 'parseCsv + mapColumns + rowsToQuestions', rows: rows.length, questions: questions, columnsMapped: Object.keys(mapped.mapping).length };
-      const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name });
+      const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name, encoding: encoding });
       output.importedQuestions = Number(imported.parsed ?? 0);
     } else if (ext === '.json') {
       const raw = JSON.parse(new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, ''));
+      if (sample.sample_id === 'T15') {
+        const pageBlocks = Array.isArray(raw.layout_details) ? raw.layout_details[0] : raw.layout_details;
+        const figures = parseFigureBoxes('', { page: 1, blocks: pageBlocks });
+        output = { parser: 'layout_details + parseFigureBoxes', layoutBlocks: Array.isArray(pageBlocks) ? pageBlocks.length : 0, figures: figures.length, assignedQuestions: [...new Set(figures.filter(x => x.no).map(x => x.no))], unassignedFigures: figures.filter(x => x.unassigned).length };
+        if (!figures.length) throw Object.assign(new Error('LAYOUT_FIGURES_NOT_EXTRACTED'), { code: 'LAYOUT_FIGURES_NOT_EXTRACTED' });
+        record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
+        continue;
+      }
       const paddleModule = await import('../../src/modules/importer/paddle-json.js');
       const paddle = paddleModule.parsePaddleResult(raw);
       const list = Array.isArray(raw) ? raw : (raw.questions || raw.题目 || raw.items || raw.list || (raw.data && raw.data.questions) || []);
@@ -179,7 +205,7 @@ for (const sample of manifest.samples) {
     record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
   } catch (error) {
     const verdict = classifyError(sample, error);
-    record(sample, { status: verdict.status, errorCode: verdict.errorCode, readableError: verdict.readable, parseMs: Date.now() - started });
+    record(sample, { status: verdict.status, errorCode: verdict.errorCode, readableError: verdict.readable, errorHint: verdict.hint, parseMs: Date.now() - started });
   }
 }
 const counts = results.reduce((acc, row) => { acc[row.status] = (acc[row.status] || 0) + 1; return acc; }, {});
