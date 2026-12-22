@@ -257,7 +257,7 @@ export async function importJson(fileName, bytes, opts = {}) {
       warnings.push(`${unassignedCount} 张图的题目归属无法唯一确定，已保持未归属；候选题已标记「题图归属冲突」，请老师对照原页人工确认`);
     }
     if (missingCount) {
-      warnings.push(`还有 ${missingCount} 张图没有可用图像内容或链接，点「选原图补图」选同一张原页图再导一次即可`);
+      warnings.push(`还有 ${missingCount} 张图没补上：JSON 里这张图既没内容也没可用链接，点「选原图补图」选同一张原页图再导一次即可`);
     }
   }
   const title = asText(paddle?.title ?? raw?.title ?? raw?.name ?? '').trim()

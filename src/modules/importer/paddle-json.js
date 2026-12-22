@@ -122,7 +122,7 @@ function questionBandsForPage(blocks) {
     if (!text) continue;
     const bbox = Array.isArray(block.block_bbox) ? block.block_bbox.slice(0, 4).map(Number) : null;
     const validBox = bbox?.length === 4 && bbox.every(Number.isFinite) && bbox[3] > bbox[1];
-    const head = /^\\s*(\\d{1,3})\\s*[.．、](?!\\d)/.exec(text);
+    const head = /^\s*(\d{1,3})\s*[.．、](?!\d)/.exec(text);
     if (head) {
       if (current) bands.push(current);
       current = {
