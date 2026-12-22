@@ -198,15 +198,15 @@ try {
   // XLSX: open the actual Excel import dialog and use its file picker + column mapper + import action.
   await navigate('#import');
   await cdp.evaluate("(async () => { const more=document.querySelector('[data-more]'); if(more) more.open=true; const m=await import('/src/screens/bank/excel.js'); m.openExcelImport(); return true; })()");
-  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.modal-back input[data-file]'))"), 'Excel import dialog');
-  await cdp.setInputFiles('.modal-back input[data-file]', [xlsxPath]);
-  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.modal-back [data-do-import]') && document.querySelector('.modal-back [data-do-import]').textContent.includes('1 道题'))"), 'XLSX workbook preview', 45000);
-  await click('.modal-back [data-do-import]');
-  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.modal-back [data-report-go-proof]'))"), 'XLSX import completion', 45000);
+  await waitFor(() => cdp.evaluate("document.querySelectorAll('input[data-file]').length >= 2 && Boolean(document.querySelector('[data-do-import]'))"), 'Excel import dialog');
+  await cdp.setInputFiles('input[data-file]', [xlsxPath], 'last');
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-do-import]') && document.querySelector('[data-do-import]').textContent.includes('1 道题'))"), 'XLSX workbook preview', 45000);
+  await click('[data-do-import]');
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-report-go-proof]'))"), 'XLSX import completion', 45000);
   rows = await pendingDrafts();
   if (!rows.some((d) => String(d.stem).includes('LOCAL_XLSX_ACCEPTANCE_TOKEN'))) throw new Error('XLSX import did not create the expected pending draft');
   pass('synthetic XLSX workbook upload, sheet parsing and draft import');
-  await click('.modal-back [data-report-close]');
+  await click('[data-report-close]');
 
   // Save/reopen: verify every synthetic route survived a full browser page reload.
   await navigate('#proof');
