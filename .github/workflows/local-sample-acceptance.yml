@@ -1,5 +1,16 @@
 name: local sample acceptance
 on:
+  pull_request:
+    branches:
+      - test/local-sample-corpus
+    paths:
+      - 'test-data/local-sample-corpus/**'
+      - 'tools/local-acceptance/real-sample-runner.mjs'
+      - 'tools/test-*.mjs'
+      - 'src/modules/parser/**'
+      - 'src/modules/importer/**'
+      - 'src/ui/errors.js'
+      - '.github/workflows/local-sample-acceptance.yml'
   push:
     branches:
       - test/local-sample-corpus
@@ -11,6 +22,8 @@ on:
       - 'tools/test-layout-details-figures.mjs'
       - 'tools/test-subject-detect-math-latex.mjs'
       - 'tools/test-s46-pdf-page-vector.mjs'
+      - 'tools/test-local-acceptance-findings.mjs'
+      - 'src/ui/errors.js'
       - 'src/modules/parser/**'
       - 'src/modules/importer/**'
       - 'src/modules/proof/approval.js'

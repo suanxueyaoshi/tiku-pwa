@@ -86,6 +86,7 @@ export function humanError(err, fallback = '操作没成功，再试一次') {
   const text = stripPrefix(raw);
   if (!text) return fallback;
   if (/^E_[A-Z_]+$/.test(text) && BY_CODE[text]) return BY_CODE[text];
+  if (text === 'UNSUPPORTED_FORMAT') return BY_CODE.UNSUPPORTED_FORMAT;
 
   // AI 上游错误码兜底：绝不让 ai_http_500 / xxx_key_invalid 这类英文码漏给老师
   if (/(?:^|_)(?:key_invalid|quota|http_\d+|rate_limited|not_configured|timeout)$/.test(text)) {
