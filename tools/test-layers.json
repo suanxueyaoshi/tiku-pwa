@@ -1776,6 +1776,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-local-acceptance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时目录中的合成样本；只验证本机manifest预检、安全路径和SHA-256，不访问真实样本"
     }
   ]
 }
