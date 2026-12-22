@@ -19,7 +19,7 @@ export const SUBJECTS = CUT_PROFILES;
 const SUBJECT_NAME_RULES = [
   ['english', /english|英语|英文/i],
   ['chinese', /语文/],
-  ['math', /数学/],
+  ['math', /math(?:ematics?)?|数学/i],
   ['physics', /物理/],
   ['chemistry', /化学/],
   ['biology', /生物/],

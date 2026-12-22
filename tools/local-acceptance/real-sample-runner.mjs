@@ -149,7 +149,7 @@ for (const sample of manifest.samples) {
       const text = String(parsed.text || '');
       output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), pageTextCount: parsed.pageTexts ? parsed.pageTexts.length : 0, pageTextQuestionMarkers: (parsed.pageTexts || []).map((page) => (String(page).match(/^\s*\d{1,3}\s*[.．、]/gm) || []).length), images: parsed.images ? parsed.images.length : 0, vectorBoxes: parsed.vectorBoxes ? parsed.vectorBoxes.length : 0, vectorPages: [...new Set((parsed.vectorBoxes || []).map((x) => x.page))], tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
       if (sample.sample_id === 'S46') {
-        if (output.subjectDetection && output.subjectDetection.id === 'english') throw Object.assign(new Error('MATH_PDF_MISCLASSIFIED_AS_ENGLISH'), { code: 'SUBJECT_MISCLASSIFICATION' });
+        if (!output.subjectDetection || output.subjectDetection.id !== 'math') throw Object.assign(new Error('MATH_PDF_SUBJECT_MISCLASSIFIED'), { code: 'SUBJECT_MISCLASSIFICATION' });
         if (parsed.pages !== 2 || !parsed.pageTexts || parsed.pageTexts.length !== 2) throw Object.assign(new Error('PDF_PAGE_TEXT_NOT_SEPARATED'), { code: 'PDF_PAGE_TEXT_NOT_SEPARATED' });
         if (!parsed.vectorBoxes || !parsed.vectorBoxes.length) throw Object.assign(new Error('PDF_VECTOR_BOXES_NOT_FOUND'), { code: 'PDF_VECTOR_BOXES_NOT_FOUND' });
         record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });

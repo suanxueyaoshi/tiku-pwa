@@ -17,6 +17,7 @@ assert.match(humanError(new Error('UNSUPPORTED_FORMAT')), /暂不支持这种文
 
 const mathPdfText = 'A. x = 1\nB. y = 2\nsin x + cos y = 1\n积分与函数关系';
 assert.notEqual(detectSubjectDetailed(mathPdfText).id, 'english');
+assert.equal(detectSubjectDetailed('Math Paper (SYNTHETIC)\\nA. x = 1\\nB. y = 2').id, 'math');
 const englishText = 'Read the following passage and choose the correct answer. The students are asked to explain why the result is different from the example.';
 assert.equal(detectSubjectDetailed(englishText).id, 'english');
 console.log('local acceptance findings regression passed');
