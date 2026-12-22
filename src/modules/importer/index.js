@@ -641,7 +641,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const sourceLinesOf = (q) => {
     if (!Array.isArray(lines)) return '';
     const start = Math.max(0, q.lineStart ?? 0);
-    const end = Math.min(lines.length, q.lineEnd ?? start + 1);
+    const end = Math.min(lines.length, (q.lineEnd ?? start) + 1);
     return lines.slice(start, end).join('\n').slice(0, 3000);
   };
 
@@ -747,6 +747,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const figsForQ = figuresByNo.get(String(q.no ?? '').trim()) ?? [];
     if (figsForQ.length) captionImgsByNo.set(String(q.no ?? '').trim(), new Set(figsForQ));
     const stemImages = [...marksOf(q.stem).map(srcOf).filter(Boolean), ...figsForQ];
+    const sourceLines = sourceLinesOf(q);
+    const pageMarks = [...sourceLines.matchAll(/\\[\\[PAGE:(\\d+)\\]\\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
+    const pageEnd = pageMarks.length ? Math.max(...pageMarks) : (q.page ?? null);
     const optionImages = (q.options ?? []).map((o) => marksOf(o).map(srcOf).filter(Boolean));
 
     const key = q.no ? answers[q.no] : null;
@@ -782,7 +785,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
         const url = String(image.dataUrl ?? '');
         return !url || (image.mime === 'image/svg+xml' && !url.includes('name=tiku-figure'));
       }),
-      sourceText: sourceLinesOf(q),
+      sourceText: sourceLines,
+      pageEnd,
     };
   }));
 
