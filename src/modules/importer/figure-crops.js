@@ -40,7 +40,7 @@ export async function cropFigureBoxes(dataUrl, figures = [], { cropper = undefin
       if (box) out.push({ no: '', page: (Number(f?.page) || 0) + 1, bbox: box, unassigned: true, reason: f.reason || 'ambiguous-layout-owner', candidateNos: [...new Set((f.candidateNos ?? []).map(String).filter(Boolean))] });
       continue;
     }
-    const no = String(f?.no ?? '').replace(/[^\\d]/g, '');
+    const no = String(f?.no ?? '').replace(/[^\d]/g, '');
     if (!no) continue;
     const box = normalizeBox(f?.bbox, pc.width, pc.height);
     if (!box) continue;
