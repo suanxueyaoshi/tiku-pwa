@@ -103,6 +103,23 @@ await test('原有两题之间的 R2 空隙规则保持不变', () => {
   assert.equal(figs[0].no, '13');
 });
 
+await test('S59 回归：相邻两题都声明需要图片、无图注时必须保留未归属', () => {
+  const md = [
+    '8. 如图所示，求直线 m 与 l 的关系。',
+    '9. 图中阴影部分的面积。',
+    '![](page=2,bbox=[981,1163,1191,1347])',
+  ].join('\\n');
+  const layout = [[
+    { label: 'text', bbox_2d: [10, 1155, 973, 1242], content: '8. 如图所示，求直线 m 与 l 的关系。' },
+    { label: 'text', bbox_2d: [10, 1220, 973, 1300], content: '9. 图中阴影部分的面积。' },
+  ]];
+  const figs = parseFigureBoxes(md, layout);
+  assert.equal(figs.length, 1, '歧义图片必须保留，不能丢弃');
+  assert.equal(figs[0].no, '', '不能静默挂到最近题号（尤其不能挂给第9题）');
+  assert.equal(figs[0].unassigned, true);
+  assert.equal(figs[0].reason, 'ambiguous-layout-owner');
+});
+
 await test('裁图：坏框/小框丢弃，好框按题号裁出', async () => {
   const cropper = {
     width: 1468, height: 2052,
