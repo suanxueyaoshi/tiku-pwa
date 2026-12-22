@@ -17,6 +17,7 @@ export function parseDoc(bytes) {
   if (!ole.has('WordDocument')) throw new Error('这个文件里没有 Word 正文流');
 
   const word = ole.get('WordDocument');
+  if (word.byteLength < 0x1aa) throw new Error('这个 .doc 文件结构不完整或已损坏，请用 Word 打开后另存为 .docx 再导入');
   const dv = new DataView(word.buffer, word.byteOffset, word.byteLength);
 
   const wIdent = dv.getUint16(0, true);

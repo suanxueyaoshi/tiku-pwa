@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parsePdf } from '../src/modules/parser/pdf.js';
+import { detectSubjectDetailed } from '../src/modules/importer/profiles.js';
 import { UNIFIED_IMPORT_OPTIONS } from '../src/modules/importer/route.js';
 
 const manifest = JSON.parse(readFileSync('test-data/local-sample-corpus/manifest.json', 'utf8'));
@@ -11,6 +12,7 @@ assert.equal(UNIFIED_IMPORT_OPTIONS.pdfVectors, true, '正常 PDF 导入默认�
 const bytes = readFileSync(path.resolve('test-data/local-sample-corpus', sample.relative_path));
 const parsed = await parsePdf(new Uint8Array(bytes), { vectors: true });
 assert.equal(parsed.pages, 2);
+assert.notEqual(detectSubjectDetailed(parsed.text).id, 'english', '数学公式与 A/B 选项不得把 S46 误判为英语卷');
 assert.equal(parsed.pageTexts.length, 2, '每页文字必须独立保留，不能把第 2 页图注并到第 1 页');
 assert.ok(parsed.pageTexts[0].trim().length > 0, '第 1 页文字不能丢失');
 assert.ok(parsed.pageTexts[1].trim().length > 0, '第 2 页图注所在页文字不能丢失');

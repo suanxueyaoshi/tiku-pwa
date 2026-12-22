@@ -38,6 +38,8 @@ jobs:
         run: node tools/test-layout-details-figures.mjs
       - name: Run S46 PDF page/vector regression
         run: node tools/test-s46-pdf-page-vector.mjs
+      - name: Run local acceptance findings regression
+        run: node tools/test-local-acceptance-findings.mjs
       - name: Run 86-sample local parser acceptance
         run: node tools/local-acceptance/real-sample-runner.mjs
       - name: Upload redacted acceptance report

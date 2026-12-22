@@ -1108,6 +1108,12 @@
       ]
     },
     {
+      "id": "test-local-acceptance-findings.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "回归真实样本暴露的 .doc 截断、损坏 Word ZIP、加密 Excel 和错误信息可读性"
+    },
+    {
       "id": "test-local-acceptance-fixtures.mjs",
       "kind": "test",
       "layer": "cloud",

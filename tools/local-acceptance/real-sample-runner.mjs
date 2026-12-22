@@ -34,7 +34,7 @@ const classifyError = (sample, error) => {
   const expectedByBehavior = /明确提示不支持|提示.*没读到|没读到文字|提示无文字|建议另存|给出可读提示|密码|加密|损坏|报错可读/.test(behavior);
   const rawMessage = String(error && error.message || '');
   const msg = String(humanError(error, '导入失败') || rawMessage);
-  const readable = /不支持|支持|另存|密码|加密|损坏|格式|没读到|没有文字|无法|失败/.test(msg);
+  const readable = /[\u4e00-\u9fff]/.test(msg) && !/Unsupported ZIP encryption|Offset is outside|DataView|找不到中央目录|not a valid zip/i.test(msg);
   const errorCode = /ArrayBuffer.*detached|could not be cloned/i.test(rawMessage) ? 'BUFFER_DETACHED'
     : /document is not defined|Image is not defined|canvas/i.test(rawMessage) ? 'BROWSER_API_REQUIRED'
     : /No password given|password/i.test(rawMessage) ? 'PDF_PASSWORD'
@@ -44,7 +44,7 @@ const classifyError = (sample, error) => {
     : /Markdown|split|题目|草稿/i.test(rawMessage) ? 'TEXT_SPLIT_OR_DRAFT'
     : String(error && error.code || error && error.name || 'IMPORT_ERROR');
   if (expected || expectedByBehavior || Number(sample.file_size) === 0) {
-    return { status: 'PASS_EXPECTED_REJECTION', errorCode: errorCode || 'EXPECTED_REJECTION', readable: readable, hint: msg };
+    return { status: readable ? 'PASS_EXPECTED_REJECTION' : 'FAIL_UNREADABLE_ERROR', errorCode: errorCode || 'EXPECTED_REJECTION', readable: readable, hint: msg };
   }
   if (/\.(pptx|zip)$/i.test(extOf(sample.relative_path)) && /不支持|支持/.test(msg)) {
     return { status: 'PASS_EXPECTED_UNSUPPORTED', errorCode: errorCode || 'UNSUPPORTED_FORMAT', readable: readable, hint: msg };
@@ -111,8 +111,23 @@ for (const sample of manifest.samples) {
     continue;
   }
   const ext = extOf(rel);
-  if (sample.currently_supported === false) {
+  if (/隔离区不进入普通测试流程/.test(String(sample.expected_behavior || ''))) {
+    record(sample, { status: 'SKIP_ISOLATED_SAMPLE', parseMs: Date.now() - started });
+    continue;
+  }
+  if (sample.currently_supported === false && !(/当前不支持.*ZIP/i.test(String(sample.expected_behavior || '')) && ext === '.zip')) {
     record(sample, { status: 'BLOCKED_NOT_IN_IMPORT_SCOPE', parseMs: Date.now() - started });
+    continue;
+  }
+  if (sample.currently_supported === false && ext === '.zip') {
+    try {
+      await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      record(sample, { status: 'FAIL_UNSUPPORTED_FORMAT_ACCEPTED', parseMs: Date.now() - started });
+    } catch (error) {
+      const hint = humanError(error, '导入失败');
+      const rejected = /UNSUPPORTED_FORMAT|暂不支持|不支持/.test(String(error.code || error.message || '') + ' ' + hint);
+      record(sample, { status: rejected ? 'PASS_EXPECTED_UNSUPPORTED' : 'FAIL_UNEXPECTED_REJECTION', errorCode: String(error.code || error.name || 'IMPORT_ERROR'), readableError: /[\u4e00-\u9fff]/.test(hint), errorHint: hint, parseMs: Date.now() - started });
+    }
     continue;
   }
   if (/\.(png|jpe?g|webp|bmp)$/i.test(ext)) {
@@ -134,6 +149,7 @@ for (const sample of manifest.samples) {
       const text = String(parsed.text || '');
       output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), pageTextCount: parsed.pageTexts ? parsed.pageTexts.length : 0, pageTextQuestionMarkers: (parsed.pageTexts || []).map((page) => (String(page).match(/^\s*\d{1,3}\s*[.．、]/gm) || []).length), images: parsed.images ? parsed.images.length : 0, vectorBoxes: parsed.vectorBoxes ? parsed.vectorBoxes.length : 0, vectorPages: [...new Set((parsed.vectorBoxes || []).map((x) => x.page))], tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
       if (sample.sample_id === 'S46') {
+        if (output.subjectDetection && output.subjectDetection.id === 'english') throw Object.assign(new Error('MATH_PDF_MISCLASSIFIED_AS_ENGLISH'), { code: 'SUBJECT_MISCLASSIFICATION' });
         if (parsed.pages !== 2 || !parsed.pageTexts || parsed.pageTexts.length !== 2) throw Object.assign(new Error('PDF_PAGE_TEXT_NOT_SEPARATED'), { code: 'PDF_PAGE_TEXT_NOT_SEPARATED' });
         if (!parsed.vectorBoxes || !parsed.vectorBoxes.length) throw Object.assign(new Error('PDF_VECTOR_BOXES_NOT_FOUND'), { code: 'PDF_VECTOR_BOXES_NOT_FOUND' });
         record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
@@ -146,6 +162,8 @@ for (const sample of manifest.samples) {
       const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
+      output.questionCountMatches = output.questions === output.importedQuestions;
+      output.questionCountDelta = output.importedQuestions - output.questions;
     } else if (ext === '.doc') {
       const parsed = parseDoc(new Uint8Array(bytes));
       const text = String(parsed.text || '');
