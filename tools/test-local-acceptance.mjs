@@ -40,7 +40,16 @@ try {
   } finally {
     await rm(outside, { recursive: true, force: true });
   }
-  console.log('local acceptance preflight: 6 assertions passed');
+  await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+    entries: [
+      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true },
+      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true },
+    ],
+  }));
+  const aliased = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+  assert.equal(aliased.results[0].status, 'ready');
+  assert.equal(aliased.results[1].reason, 'duplicate_sample_id');
+  console.log('local acceptance preflight: 8 assertions passed');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
