@@ -1828,6 +1828,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-sw-offline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
     }
   ]
 }

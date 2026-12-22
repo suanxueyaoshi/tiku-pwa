@@ -23,27 +23,51 @@ if (process.env.STORE === 'pglite') {
 }
 const dbFile = process.env.DB_FILE || file.replace(/\.json$/i, '.db');
 if (resolve(dbFile) === resolve(file)) throw new Error('STATE_FILE 与 DB_FILE 不能指向同一文件，请把 STATE_FILE 改成 .json 结尾');
+const strictStoragePreflight = process.env.STRICT_STORAGE_PREFLIGHT === '1';
 let db = null;
-try { db = new DatabaseSync(dbFile); db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)'); } catch { db = null; }
-function load() {
+if (!pg) {
+  if (!strictStoragePreflight) mkdirSync(dirname(dbFile), { recursive: true });
   try {
-    if (db) {
-      const row = db.prepare('SELECT json FROM state WHERE id=1').get();
-      if (row?.json) { state = { ...empty, ...JSON.parse(row.json) }; return; }
+    db = new DatabaseSync(dbFile);
+    if (!strictStoragePreflight) {
+      // 兼容普通开发模式；安全启动器必须先预检，随后以 strict 模式禁止 DDL。
+      db.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
     }
-  } catch { /* fallback */ }
-  if (!existsSync(file)) return;
-  try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; } catch { state = empty; }
+  } catch (error) {
+    if (strictStoragePreflight) throw error;
+    // 普通开发模式保留旧版 JSON 兜底；安全启动器绝不允许静默切换。
+    db = null;
+  }
+}
+function load() {
+  if (pg) return;
+  try {
+    const row = db.prepare('SELECT json FROM state WHERE id=1').get();
+    if (!row?.json) throw new Error('SQLite 状态记录缺失');
+    const parsed = JSON.parse(String(row.json));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('SQLite 状态记录结构无效');
+    state = { ...empty, ...parsed };
+  } catch (error) {
+    if (strictStoragePreflight) throw new Error(`严格存储预检模式下 SQLite 读取失败：${error.message}`);
+    if (!existsSync(file)) return;
+    try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; }
+    catch { state = empty; }
+  }
 }
 let saveTimer = null; let dirty = false;
 function flush() {
-  if (!dirty) return;
+  if (pg || !dirty) return;
   dirty = false;
   mkdirSync(dirname(file), { recursive: true });
   const json = JSON.stringify(state);
   try {
-    if (db) { db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json); }
-  } catch { /* fallback */ }
+    db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json);
+  } catch (error) {
+    if (strictStoragePreflight) throw error;
+    // 仅普通开发模式保留历史 JSON 兼容回退；安全启动器绝不切换数据源。
+    writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
+    return;
+  }
   writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
 }
 function save() {
