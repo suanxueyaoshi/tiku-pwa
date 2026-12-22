@@ -42,8 +42,8 @@ try {
   }
   await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
     entries: [
-      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true },
-      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true },
+      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true, currently_supported: true, functionally_verified: true, structure_verified: false, functional_test_status: 'passed', verification_result: 'pass' },
+      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true, currently_supported: false, functionally_verified: false, structure_verified: true, functional_test_status: 'pending', verification_result: 'manual' },
     ],
   }));
   const aliased = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
@@ -58,6 +58,11 @@ try {
   assert.equal(shape.pathPresentCount, 2);
   assert.equal(shape.sha256PresentCount, 2);
   assert.equal(shape.synthetic.true, 2);
+  assert.deepEqual(shape.currentlySupported, { true: 1, false: 1, unknown: 0 });
+  assert.deepEqual(shape.functionallyVerified, { true: 1, false: 1, unknown: 0 });
+  assert.deepEqual(shape.structureVerified, { true: 1, false: 1, unknown: 0 });
+  assert.deepEqual(shape.functionalTestStatus, { passed: 1, pending: 1 });
+  assert.deepEqual(shape.verificationResult, { pass: 1, manual: 1 });
   assert.equal(JSON.stringify(shape).includes('docs/fixture.txt'), false, 'schema fingerprint must not expose sample paths');
   assert.equal(JSON.stringify(shape).includes('SYN-NESTED'), false, 'schema fingerprint must not expose sample IDs');
   console.log('local acceptance preflight + redacted schema inspection: 18 assertions passed');
