@@ -749,7 +749,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     if (figsForQ.length) captionImgsByNo.set(String(q.no ?? '').trim(), new Set(figsForQ));
     const stemImages = [...marksOf(q.stem).map(srcOf).filter(Boolean), ...figsForQ];
     const sourceLines = sourceLinesOf(q);
-    const pageMarks = [...sourceLines.matchAll(/\\[\\[PAGE:(\\d+)\\]\\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
+    const pageMarks = [...sourceLines.matchAll(/\[\[PAGE:(\d+)\]\]/g)].map((m) => Number(m[1])).filter((n) => n > 0);
     const pageEnd = pageMarks.length ? Math.max(...pageMarks) : (q.page ?? null);
     const optionImages = (q.options ?? []).map((o) => marksOf(o).map(srcOf).filter(Boolean));
 
