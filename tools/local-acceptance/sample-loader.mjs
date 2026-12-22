@@ -4,12 +4,29 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 const pick = (obj, keys) => keys.map((key) => obj?.[key]).find((value) => typeof value === 'string' && value.trim());
+const firstObject = (...values) => values.find((value) => value && typeof value === 'object' && !Array.isArray(value));
 
 function entriesFrom(manifest) {
-  for (const key of ['samples', 'items', 'files', 'records']) {
+  for (const key of ['samples', 'items', 'files', 'records', 'entries']) {
     if (Array.isArray(manifest?.[key])) return manifest[key];
   }
-  throw new Error('manifest schema unsupported: expected samples/items/files/records array');
+  throw new Error('manifest schema unsupported: expected samples/items/files/records/entries array');
+}
+
+function samplePath(item) {
+  const file = firstObject(item.file, item.source, item.asset);
+  return pick(item, [
+    'path', 'relative_path', 'relativePath', 'relative_file', 'relativeFile',
+    'file_path', 'filePath', 'filename', 'file_name', 'file',
+  ]) || pick(file, ['path', 'relative_path', 'relativePath', 'filename', 'name']);
+}
+
+function sampleHash(item) {
+  const checksum = firstObject(item.checksum, item.hashes);
+  return pick(item, [
+    'sha256', 'sha_256', 'sha256sum', 'sha256_hash', 'content_sha256',
+    'hash_sha256', 'hash',
+  ]) || pick(checksum, ['sha256', 'sha_256']);
 }
 
 async function sha256(file) {
@@ -35,12 +52,18 @@ export async function loadSampleManifest({ root, manifestPath }) {
   const manifest = JSON.parse(await readFile(manifestReal, 'utf8'));
   const entries = entriesFrom(manifest);
   const results = [];
+  const seenIds = new Set();
 
   for (let index = 0; index < entries.length; index += 1) {
     const item = entries[index] ?? {};
-    const id = pick(item, ['id', 'sample_id', 'sampleId', 'key']) || `entry-${index + 1}`;
-    const relative = pick(item, ['path', 'file', 'relative_path', 'relativePath', 'filename']);
-    const expected = pick(item, ['sha256', 'sha256sum', 'hash'])?.replace(/^sha256:/i, '').toLowerCase() || null;
+    const id = pick(item, ['id', 'sample_id', 'sampleId', 'sampleId', 'key']) || `entry-${index + 1}`;
+    if (seenIds.has(id)) {
+      results.push({ id, status: 'invalid', reason: 'duplicate_sample_id' });
+      continue;
+    }
+    seenIds.add(id);
+    const relative = samplePath(item);
+    const expected = sampleHash(item)?.replace(/^sha256:/i, '').toLowerCase() || null;
     if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {
       results.push({ id, status: 'invalid', reason: 'unsafe_or_missing_path' });
       continue;
