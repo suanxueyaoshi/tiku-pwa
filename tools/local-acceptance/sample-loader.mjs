@@ -141,6 +141,46 @@ function inside(parent, child) {
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 }
 
+/**
+ * Return validated local sample paths for the isolated browser runner.
+ * Paths and semantic metadata stay in-process and must never be serialized to reports.
+ */
+export async function loadSampleFiles({ root, manifestPath }) {
+  const preflight = await loadSampleManifest({ root, manifestPath });
+  const absoluteRoot = await realpath(path.resolve(root));
+  const absoluteManifest = path.resolve(manifestPath || path.join(absoluteRoot, 'manifest.json'));
+  const manifestReal = await realpath(absoluteManifest);
+  const { readFile } = await import('node:fs/promises');
+  const manifest = JSON.parse(await readFile(manifestReal, 'utf8'));
+  const entries = entriesFrom(manifest);
+  return Promise.all(entries.map(async (raw, index) => {
+    const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const result = preflight.results[index] ?? { status: 'invalid', reason: 'missing_preflight_result' };
+    const relative = samplePath(item);
+    const file = firstObject(item.file, item.source, item.asset);
+    const rawFormat = pick(item, ['format', 'type', 'file_type', 'fileType', 'extension'])
+      || path.extname(relative || '').slice(1);
+    let absolutePath = null;
+    if (result.status === 'ready' && relative) {
+      const target = path.resolve(absoluteRoot, relative);
+      if (!inside(absoluteRoot, target)) throw new Error('sample path escaped root after preflight');
+      const resolved = await realpath(target);
+      if (!inside(absoluteRoot, resolved)) throw new Error('sample symlink escaped root after preflight');
+      absolutePath = resolved;
+    }
+    return {
+      sampleNumber: index + 1,
+      absolutePath,
+      format: String(rawFormat || 'unknown').toLowerCase().replace(/^\./, ''),
+      preflightStatus: result.status,
+      preflightReason: result.reason || null,
+      currentlySupported: typeof item.currently_supported === 'boolean' ? item.currently_supported : null,
+      expectedBehavior: String(item.expected_behavior ?? ''),
+      functionalTestStatus: String(item.functional_test_status ?? ''),
+    };
+  }));
+}
+
 /** Read metadata and hash files without parsing or printing their contents. */
 export async function loadSampleManifest({ root, manifestPath }) {
   const absoluteRoot = await realpath(path.resolve(root));
