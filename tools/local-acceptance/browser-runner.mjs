@@ -300,6 +300,7 @@ try {
     ok: true,
     mode: 'isolated-edge-synthetic-and-S46-browser',
     checks,
+    imagePreflightSummary,
     sampleDataRead: true,
     sampleDataScope: 'checked-in private test corpus; output contains metadata only',
     cloudOcrCalled: false,
