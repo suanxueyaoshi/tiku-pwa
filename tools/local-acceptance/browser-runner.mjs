@@ -19,6 +19,7 @@ let cdp = null;
 let port = 0;
 let offline = false;
 let stage = 'startup';
+let imagePreflightSummary = [];
 const checks = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const capture = (child, name) => {
