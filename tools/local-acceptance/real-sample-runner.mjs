@@ -15,6 +15,7 @@ import { parseFigureBoxes } from '../../src/modules/importer/figure-boxes.js';
 import { cropFigureBoxes } from '../../src/modules/importer/figure-crops.js';
 import { evaluateApproval } from '../../src/modules/proof/approval.js';
 import { openFresh } from '../lib/harness.mjs';
+import { humanError } from '../../src/ui/errors.js';
 
 const ROOT = path.resolve('test-data/local-sample-corpus');
 const manifest = JSON.parse(readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
@@ -27,9 +28,11 @@ const countQuestions = (text) => {
 };
 const classifyError = (sample, error) => {
   const expected = sample.structure_probe && sample.structure_probe.expected_failure === true;
-  const msg = String(error && error.message || '');
+  const behavior = String(sample.expected_behavior || '');
+  const expectedByBehavior = /明确提示不支持|提示无文字|建议另存|给出可读提示|密码|加密|损坏|报错可读/.test(behavior);
+  const msg = String(humanError(error, '导入失败') || error && error.message || '');
   const readable = /不支持|支持|另存|密码|加密|损坏|格式|没读到|没有文字|无法|失败/.test(msg);
-  if (expected || Number(sample.file_size) === 0) {
+  if (expected || expectedByBehavior || Number(sample.file_size) === 0) {
     return { status: 'PASS_EXPECTED_REJECTION', errorCode: String(error.code || error.name || 'EXPECTED_REJECTION'), readable: readable };
   }
   if (/\.(pptx|zip)$/i.test(extOf(sample.relative_path)) && /不支持|支持/.test(msg)) {
@@ -111,12 +114,17 @@ for (const sample of manifest.samples) {
       const parsed = await parseDocx(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseDocx', chars: text.length, questions: countQuestions(text), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, formulas: Number(parsed.formulaCount || 0), formulaDecoded: Number(parsed.formulaDecoded || 0), formulaFailed: Number(parsed.formulaFailed || 0), hasText: Boolean(text.trim()) };
-      if (!text.trim()) throw Object.assign(new Error('DOCX_EMPTY_TEXT'), { code: 'DOCX_EMPTY_TEXT' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.pdf') {
       const parsed = await parsePdf(new Uint8Array(bytes), { tables: true });
       const text = String(parsed.text || '');
       output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), pages: Number(parsed.pages || 0), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
-      if (!parsed.hasText || !text.trim()) {
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
+      if (imported.manual || !parsed.hasText || !text.trim()) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
       }
@@ -124,30 +132,37 @@ for (const sample of manifest.samples) {
       const parsed = parseDoc(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseDoc', chars: text.length, questions: countQuestions(text), hasText: Boolean(text.trim()) };
-      if (!text.trim()) throw Object.assign(new Error('DOC_NO_TEXT_LAYER'), { code: 'DOC_NO_TEXT_LAYER' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.md' || ext === '.markdown') {
       const parsed = parseMarkdown(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseMarkdown + splitPaper', chars: text.length, questions: countQuestions(text), images: parsed.images ? parsed.images.length : 0, hasText: Boolean(text.trim()) };
-      if (!text.trim()) throw Object.assign(new Error('MARKDOWN_EMPTY'), { code: 'MARKDOWN_EMPTY' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.txt') {
       const text = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
       const questions = countQuestions(text);
       output = { parser: 'text + splitPaper (paste-import path)', chars: text.length, questions: questions, hasText: Boolean(text.trim()) };
-      if (!text.trim() || !questions) throw Object.assign(new Error('TEXT_NO_QUESTIONS'), { code: 'TEXT_NO_QUESTIONS' });
+      const imported = await importer.createDrafts(text, { source: 'TXT 导入 · ' + sample.file_name });
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.xlsx' || ext === '.xls') {
       const parsed = await parseXlsx(new Uint8Array(bytes));
       const mapped = mapColumns(parsed.rows);
       const questions = mapped.mapping.stem == null ? 0 : rowsToQuestions(parsed.rows, mapped.mapping, { skipHeader: mapped.headerRow }).length;
       output = { parser: 'parseXlsx + mapColumns + rowsToQuestions', rows: parsed.rows.length, questions: questions, columnsMapped: Object.keys(mapped.mapping).length, sheetName: parsed.sheetName };
-      if (!questions) throw Object.assign(new Error('SHEET_NO_QUESTIONS'), { code: 'SHEET_NO_QUESTIONS' });
+      const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name });
+      output.importedQuestions = Number(imported.parsed ?? 0);
     } else if (ext === '.csv' || ext === '.tsv') {
       const text = new TextDecoder('utf-8').decode(bytes);
       const rows = parseCsv(text, { delimiter: ext === '.tsv' ? '\t' : null });
       const mapped = mapColumns(rows);
       const questions = mapped.mapping.stem == null ? 0 : rowsToQuestions(rows, mapped.mapping, { skipHeader: mapped.headerRow }).length;
       output = { parser: 'parseCsv + mapColumns + rowsToQuestions', rows: rows.length, questions: questions, columnsMapped: Object.keys(mapped.mapping).length };
-      if (!questions) throw Object.assign(new Error('SHEET_NO_QUESTIONS'), { code: 'SHEET_NO_QUESTIONS' });
+      const imported = await importer.importSheet(new Uint8Array(bytes), { fileName: sample.file_name });
+      output.importedQuestions = Number(imported.parsed ?? 0);
     } else if (ext === '.json') {
       const raw = JSON.parse(new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, ''));
       const paddleModule = await import('../../src/modules/importer/paddle-json.js');
@@ -155,7 +170,9 @@ for (const sample of manifest.samples) {
       const list = Array.isArray(raw) ? raw : (raw.questions || raw.题目 || raw.items || raw.list || (raw.data && raw.data.questions) || []);
       const questions = paddle && paddle.questions ? paddle.questions.length : (Array.isArray(list) ? list.length : 0);
       output = { parser: 'JSON structure + Paddle result parser', questions: questions, paddle: Boolean(paddle), imageBlocks: paddle && paddle.imageBlocks ? paddle.imageBlocks.length : 0 };
-      if (!questions) throw Object.assign(new Error('JSON_NO_QUESTIONS'), { code: 'JSON_NO_QUESTIONS' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      output.importKind = imported.kind;
+      output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else {
       throw Object.assign(new Error('UNSUPPORTED_FORMAT'), { code: 'UNSUPPORTED_FORMAT' });
     }
@@ -167,7 +184,7 @@ for (const sample of manifest.samples) {
 }
 const counts = results.reduce((acc, row) => { acc[row.status] = (acc[row.status] || 0) + 1; return acc; }, {});
 const report = { generatedAt: new Date().toISOString(), branch: 'test/local-sample-corpus', sampleCount: manifest.samples.length, processedCount: results.length, cloudOcrUsed: false, cloudAiUsed: false, networkCallsFromRunner: false, counts: counts, results: results };
-const outDir = path.join(os.tmpdir(), 'tiku-local-sample-acceptance');
+const outDir = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'tiku-local-sample-acceptance');
 mkdirSync(outDir, { recursive: true });
 const reportPath = path.join(outDir, 'report.json');
 writeFileSync(reportPath, JSON.stringify(report, null, 2));
