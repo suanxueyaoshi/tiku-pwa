@@ -1,4 +1,4 @@
-// Isolated Windows Edge acceptance: synthetic DOCX/XLSX, figure ambiguity approval, persistence and offline reload.
+// Isolated Windows Edge acceptance: synthetic DOCX/XLSX/PDF, figure ambiguity approval, persistence and offline reload.
 // Never reads the user's sample library or sends document contents to a network service.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -224,6 +224,16 @@ try {
   if (!rows.some((d) => String(d.stem).includes('LOCAL_XLSX_ACCEPTANCE_TOKEN'))) throw new Error('XLSX import did not create the expected pending draft');
   pass('synthetic XLSX workbook upload, sheet parsing and draft import');
   await click('[data-report-close]');
+
+  // PDF vectors: run the actual parser in Edge, where canvas rendering is available.
+  stage = 'PDF vector rendering';
+  const pdfPath = join(root, 'tools/fixtures/s46-cross-page-vector.pdf');
+  const pdfBase64 = readFileSync(pdfPath).toString('base64');
+  const pdfResult = await cdp.evaluate("(async () => { const m=await import('/src/modules/parser/pdf.js'); const raw=atob(" + JSON.stringify(pdfBase64) + "); const bytes=Uint8Array.from(raw, c => c.charCodeAt(0)); const p=await m.parsePdf(bytes,{vectors:true}); return {pages:p.pages,pageTexts:p.pageTexts?.length || 0,vectorBoxes:p.vectorBoxes?.length || 0,images:p.images?.length || 0}; })()");
+  if (pdfResult.pages !== 2 || pdfResult.pageTexts !== 2 || pdfResult.vectorBoxes < 1 || pdfResult.images < 1) {
+    throw new Error('Edge PDF vector rendering failed: ' + JSON.stringify(pdfResult));
+  }
+  pass('synthetic two-page PDF: vector box detection and browser canvas crop');
 
   // Save/reopen: verify every synthetic route survived a full browser page reload.
   stage = 'save and reopen';
