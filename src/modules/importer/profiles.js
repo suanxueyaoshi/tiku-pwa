@@ -94,9 +94,9 @@ export function detectSubjectDetailed(...parts) {
     .filter((word) => !mathWords.has(word));
   const distinctContentWords = new Set(englishContentWords);
   // 公式里的 sin/cos/log、变量和 A/B/C/D 选项不是英语语料。
-  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 6);
+  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 3 && distinctContentWords.size >= 3) add('english', 6);
   const optionLines = (languageText.match(/^[A-D][.、．]\s/gm) || []).length;
-  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 4);
+  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 3 && distinctContentWords.size >= 3) add('english', 4);
   const mathSym = (text.match(/[∫∑√≈∈∩∪≤≥≠±×÷∞π²³∧∨]/g) || []).length;
   const latexCommands = (text.match(/\\(?:frac|sqrt|int|sum|lim|sin|cos|tan|log|ln|cdot|times|leq|geq|neq|infty|pi|alpha|beta|theta|forall|exists|begin|end)\b/g) || []).length;
   const inlineMath = (text.match(/\$[^$\n]+\$/g) || []).length;
