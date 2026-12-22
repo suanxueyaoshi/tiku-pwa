@@ -132,12 +132,18 @@ for (const sample of manifest.samples) {
     } else if (ext === '.pdf') {
       const parsed = await parsePdf(new Uint8Array(bytes), { tables: true, vectors: sample.sample_id === 'S46' });
       const text = String(parsed.text || '');
-      output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), images: parsed.images ? parsed.images.length : 0, vectors: parsed.vectors ? parsed.vectors.length : 0, tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
+      output = { parser: 'parsePdf', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), subjectDetection: detectSubjectDetailed(text), pages: Number(parsed.pages || 0), pageTextCount: parsed.pageTexts ? parsed.pageTexts.length : 0, pageTextQuestionMarkers: (parsed.pageTexts || []).map((page) => (String(page).match(/^\\s*\\d{1,3}\\s*[.．、]/gm) || []).length), images: parsed.images ? parsed.images.length : 0, vectorBoxes: parsed.vectorBoxes ? parsed.vectorBoxes.length : 0, vectorPages: [...new Set((parsed.vectorBoxes || []).map((x) => x.page))], tables: parsed.tables ? parsed.tables.length : 0, hasText: Boolean(parsed.hasText && text.trim()) };
+      if (sample.sample_id === 'S46') {
+        if (parsed.pages !== 2 || !parsed.pageTexts || parsed.pageTexts.length !== 2) throw Object.assign(new Error('PDF_PAGE_TEXT_NOT_SEPARATED'), { code: 'PDF_PAGE_TEXT_NOT_SEPARATED' });
+        if (!parsed.vectorBoxes || !parsed.vectorBoxes.length) throw Object.assign(new Error('PDF_VECTOR_BOXES_NOT_FOUND'), { code: 'PDF_VECTOR_BOXES_NOT_FOUND' });
+        record(sample, { ...output, status: 'PASS_LOCAL_PARSE', parseMs: Date.now() - started });
+        continue;
+      }
       if (!parsed.hasText || !text.trim()) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
       }
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, pdfVectors: sample.sample_id === 'S46' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.doc') {

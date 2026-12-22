@@ -33,6 +33,8 @@ jobs:
         run: node tools/test-subject-detect-math-latex.mjs
       - name: Run T15 layout-details regression
         run: node tools/test-layout-details-figures.mjs
+      - name: Run S46 PDF page/vector regression
+        run: node tools/test-s46-pdf-page-vector.mjs
       - name: Run 86-sample local parser acceptance
         run: node tools/local-acceptance/real-sample-runner.mjs
       - name: Upload redacted acceptance report

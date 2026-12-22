@@ -1524,6 +1524,15 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-s46-pdf-page-vector.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "真实样本 S46：验证 PDF 双页文本分离与矢量图框定位",
+      "required_assets": [
+        "test-data/local-sample-corpus/manifest.json"
+      ]
+    },
+    {
       "id": "test-s59-figure-conflict-integration.mjs",
       "kind": "test",
       "layer": "local",
