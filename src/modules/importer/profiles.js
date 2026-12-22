@@ -69,6 +69,7 @@ export function detectSubjectDetailed(...parts) {
   const add = (id, n) => { scores[id] = (scores[id] || 0) + n; };
 
   for (const [id, re] of SUBJECT_NAME_RULES) if (re.test(text)) add(id, 8);
+  if (/\\bmath(?:ematics?)?\\s+(?:paper|test|exam)\\b/i.test(text)) add('math', 4);
   for (const [id, rules] of TERM_RULES) {
     const hit = rules.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);
     if (hit) add(id, Math.min(hit, 5) * 3);
@@ -93,12 +94,11 @@ export function detectSubjectDetailed(...parts) {
     .map((m) => m[0].toLowerCase())
     .filter((word) => !mathWords.has(word));
   const distinctContentWords = new Set(englishContentWords);
-  const hasExplicitSubjectName = SUBJECT_NAME_RULES.some(([, re]) => re.test(text));
-  // 公式里的 sin/cos/log、变量和 A/B/C/D 选项不是英语语料；卷面已有明确学科标题时，不再用语言比例覆盖它。
+  // 公式里的 sin/cos/log、变量和 A/B/C/D 选项不是英语语料。
 
-  if (!hasExplicitSubjectName && nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 3 && distinctContentWords.size >= 3) add('english', 6);
+  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 6);
   const optionLines = (languageText.match(/^[A-D][.、．]\s/gm) || []).length;
-  if (!hasExplicitSubjectName && optionLines >= 2 && letters >= 20 && englishFunctionWords >= 3 && distinctContentWords.size >= 3) add('english', 4);
+  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 4);
   const mathSym = (text.match(/[∫∑√≈∈∩∪≤≥≠±×÷∞π²³∧∨]/g) || []).length;
   const latexCommands = (text.match(/\\(?:frac|sqrt|int|sum|lim|sin|cos|tan|log|ln|cdot|times|leq|geq|neq|infty|pi|alpha|beta|theta|forall|exists|begin|end)\b/g) || []).length;
   const inlineMath = (text.match(/\$[^$\n]+\$/g) || []).length;
