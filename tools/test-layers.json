@@ -1784,7 +1784,7 @@
       "reason": "临时目录中的合成样本；只验证本机manifest预检、安全路径和SHA-256，不访问真实样本"
     },
     {
-      "id": "test-local-acceptance-browser",
+      "id": "test-local-acceptance-browser.mjs",
       "kind": "test",
       "layer": "local",
       "reason": "需要 Windows + Edge；只用隔离临时用户目录和合成粘贴文本，不读取真实样本库"
