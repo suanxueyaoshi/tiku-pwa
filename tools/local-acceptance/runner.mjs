@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadSampleManifest } from './sample-loader.mjs';
 import { writeReport } from './report.mjs';
@@ -33,7 +34,7 @@ if (!root) {
   process.exit(2);
 }
 const manifestPath = value('manifest', path.join(root, 'manifest.json'));
-const reportDir = value('report-dir', path.join(here, '.reports'));
+const reportDir = value('report-dir', path.join(tmpdir(), 'tiku-local-acceptance-reports'));
 
 try {
   const result = await loadSampleManifest({ root, manifestPath });
