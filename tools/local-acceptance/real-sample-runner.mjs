@@ -136,10 +136,9 @@ for (const sample of manifest.samples) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
       }
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, subject: subjectOverride });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
-      if (subjectOverride) output.subjectOverride = subjectOverride;
     } else if (ext === '.doc') {
       const parsed = parseDoc(new Uint8Array(bytes));
       const text = String(parsed.text || '');
@@ -151,10 +150,9 @@ for (const sample of manifest.samples) {
       const parsed = parseMarkdown(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseMarkdown + splitPaper', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), images: parsed.images ? parsed.images.length : 0, hasText: Boolean(text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, subject: subjectOverride });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
-      if (subjectOverride) output.subjectOverride = subjectOverride;
     } else if (ext === '.txt') {
       const text = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
       const questions = countQuestions(text);
