@@ -16,6 +16,7 @@ jobs:
       - run: node tools/test-figure-boxes-ambiguous-layout.mjs
       - run: node tools/test-layout-details-figures.mjs
       - run: node tools/test-subject-detect-math-latex.mjs
+      - run: node tools/test-legacy-import-errors.mjs
       - run: node tools/test-pdf-vector-boxes.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js

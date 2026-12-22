@@ -1232,7 +1232,7 @@ export async function importFile(fileName, bytes, opts = {}) {
     const warnings = [...markdownWarnings(parsed.stats, parsed.external), ...(r.warnings ?? [])];
     return { kind: 'md', ...r, warnings, mdStats: parsed.stats, quality: withSplitQuality(mdDoc.quality, r.splitStats) };
   }
-  if (name.endsWith('.docx') || bytes[0] === 0x50 && bytes[1] === 0x4b) {
+  if (name.endsWith('.docx')) {
     return { kind: 'docx', ...(await importDocx(bytes, { source: `Word 导入 · ${fileName}`, subject: chosen() })) };
   }
   if (name.endsWith('.doc') || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) {
@@ -1298,7 +1298,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       source: `图片导入 · ${fileName}`, enhance, allowManual: manualFallback, subject: o.subject || 'auto',
     });
   }
-  throw new Error('支持 .docx / .doc / .pdf / .md / 图片（png/jpg）');
+  throw new Error('暂不支持这种文件格式，请选择 .docx / .doc / .pdf / .md / 图片（png/jpg）');
 }
 
 /**
