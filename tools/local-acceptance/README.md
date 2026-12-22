@@ -4,18 +4,18 @@
 
 ## 1. 样本库安全预检
 
-\`\`\`powershell
+~~~powershell
 node tools/local-acceptance/runner.mjs --root="D:\提库PWA-标准测试样本库"
-\`\`\`
+~~~
 
-可选参数：\`--manifest=\`、\`--report-dir=\`、\`--help\`。
+可选参数：--manifest=、--report-dir=、--help。
 
 - 读取 manifest 中的样本元数据。
 - 支持常见样本数组、ID、相对路径和 SHA-256 字段别名。
 - 拒绝绝对路径、目录穿越、越界符号链接、重复样本 ID。
 - 只检查文件存在性并计算 SHA-256；不解析、不输出样本正文。
 - 报告只包含样本 ID、状态和固定原因码，默认写到系统临时目录。
-- \`ready\` 才表示路径和 SHA-256 都核对通过；缺哈希为 \`unverified\`，不能算通过。
+- ready 才表示路径和 SHA-256 都核对通过；缺哈希为 unverified，不能算通过。
 
 当前尚未取得用户本机 manifest 的完整实际结构，因此不能把字段兼容性说成已对86个真实样本完成验证。
 
@@ -23,17 +23,17 @@ node tools/local-acceptance/runner.mjs --root="D:\提库PWA-标准测试样本�
 
 环境：Windows、Microsoft Edge、Node.js 22 或更新版本。
 
-\`\`\`powershell
+~~~powershell
 node tools/local-acceptance/browser-runner.mjs
-\`\`\`
+~~~
 
 也可通过测试入口运行：
 
-\`\`\`powershell
+~~~powershell
 node tools/test-local-acceptance-browser.mjs
-\`\`\`
+~~~
 
-执行器会在系统临时目录生成一个新的 Edge 用户目录和两份最小合成 Office 文件，然后启动只监听 \`127.0.0.1\` 的临时 PWA 静态服务。验收覆盖：
+执行器会在系统临时目录生成一个新的 Edge 用户目录和两份最小合成 Office 文件，然后启动只监听 127.0.0.1 的临时 PWA 静态服务。验收覆盖：
 
 1. 创建一次性测试账号，账号只存在于临时浏览器 IndexedDB。
 2. 通过真实文件选择入口导入合成 DOCX，检查本机解析并生成带原件引用的待校对草稿。
@@ -47,13 +47,13 @@ node tools/test-local-acceptance-browser.mjs
 
 ### 安全边界与测试边界
 
-- 不读取 \`D:\提库PWA-标准测试样本库\`。
+- 不读取 D:\提库PWA-标准测试样本库。
 - 不上传任何文件，不调用 OCR、AI 或云端识别，不使用真实试卷和答案。
 - DOCX / XLSX 使用运行时生成的合成文件，不把 Office 文件样本提交到仓库。
 - 图片歧义测试通过合成版面归属元数据验证“未归属 → 草稿风险标记 → 人工二次确认”链路；它不冒充真实图片 OCR 准确率测试。
 - 浏览器使用全新临时 Edge profile，不碰日常浏览器数据。
-- 临时 HTTP 服务只绑定 \`127.0.0.1\`，不开放公网入口。
-- 只有测试输出显示 \`offlineReloadVerified: true\` 才算离线恢复检查通过。
+- 临时 HTTP 服务只绑定 127.0.0.1，不开放公网入口。
+- 只有测试输出显示 offlineReloadVerified: true 才算离线恢复检查通过。
 
 ## 3. 目前仍未完成的工作
 
