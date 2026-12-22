@@ -34,6 +34,40 @@ const stopTree = (child) => {
 const recentLogs = () => logs.join('').slice(-3000);
 const pass = (name) => checks.push(name);
 
+function readJpegExifOrientation(filePath) {
+  const bytes = readFileSync(filePath);
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    const marker = bytes[offset + 1];
+    offset += 2;
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (offset + 2 > bytes.length) break;
+    const length = bytes.readUInt16BE(offset);
+    if (length < 2 || offset + length > bytes.length) break;
+    if (marker === 0xe1 && bytes.toString('ascii', offset + 2, offset + 8) === 'Exif\\0\\0') {
+      const tiff = offset + 8;
+      const little = bytes.toString('ascii', tiff, tiff + 2) === 'II';
+      const read16 = (at) => little ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at);
+      const read32 = (at) => little ? bytes.readUInt32LE(at) : bytes.readUInt32BE(at);
+      if (read16(tiff + 2) !== 42) return null;
+      const ifd = tiff + read32(tiff + 4);
+      if (ifd + 2 > bytes.length) return null;
+      const count = read16(ifd);
+      for (let i = 0; i < count; i++) {
+        const entry = ifd + 2 + i * 12;
+        if (entry + 12 > bytes.length) break;
+        if (read16(entry) === 0x0112 && read16(entry + 2) === 3 && read32(entry + 4) >= 1) return read16(entry + 8);
+      }
+      return null;
+    }
+    offset += length;
+  }
+  return null;
+}
+
+
 class Cdp {
   constructor(url) {
     this.id = 0;
@@ -257,6 +291,7 @@ try {
       lowResolution: Math.min(Number(imageStats.width || 0), Number(imageStats.height || 0)) < 200,
       largeFile: Number(sample.file_size || 0) >= 5 * 1024 * 1024,
       exifOrientation: sample.structure_probe?.exif_orientation ?? null,
+      actualExifOrientation: /\\.jpe?g$/i.test(String(sample.relative_path || '')) ? readJpegExifOrientation(imagePath) : null,
     });
   }
   await cdp.evaluate("(()=>{document.querySelector('#tiku-image-preflight')?.remove();return true;})()");
