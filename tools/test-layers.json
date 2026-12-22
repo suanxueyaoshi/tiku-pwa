@@ -1384,6 +1384,15 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-pdf-vector-boxes.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "合成双页 PDF：默认启用矢量图框提取",
+      "required_assets": [
+        "tools/fixtures/s46-cross-page-vector.pdf"
+      ]
+    },
+    {
       "id": "test-practice.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1642,6 +1651,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-subject-detect-math-latex.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "公式命令与变量字母不能把数学题误判为英语卷"
     },
     {
       "id": "test-subject-rules.mjs",

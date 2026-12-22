@@ -222,6 +222,7 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
 
   const pages = [];
   const images = [];
+  const vectorBoxes = [];
   const tableImages = [];
   const tableList = [];
   let charCount = 0;
@@ -368,8 +369,9 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
           });
         }
       }
-      let boxes = [...found.images];
-      if (vectors) boxes.push(...pickVectorFigures(found.vectors, [...found.images, ...found.tables]));
+      const selectedVectors = vectors ? pickVectorFigures(found.vectors, [...found.images, ...found.tables]) : [];
+      vectorBoxes.push(...selectedVectors.map((box) => ({ ...box, page: p })));
+      let boxes = [...found.images, ...selectedVectors];
       const tableImgs = await cropBoxes(page, viewport, imageTables);
       tableImages.push(...tableImgs.map((im) => im.dataUrl));
       pageImgs = [...await cropBoxes(page, viewport, boxes), ...tableImgs];
@@ -495,7 +497,7 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
   }
   return {
     text: cleaned.join('\n'), pages: numPages, pageStarts, pageTexts: cleanedPages.map((x) => x.join('\n')),
-    hasText: charCount > 50, images, tableImages, tables: tableList, pageLayout: pages,
+    hasText: charCount > 50, images, vectorBoxes, tableImages, tables: tableList, pageLayout: pages,
     tableMerge,
   };
 }
