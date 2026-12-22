@@ -126,7 +126,7 @@ for (const sample of manifest.samples) {
       const parsed = await parseDocx(new Uint8Array(bytes));
       const text = String(parsed.text || '');
       output = { parser: 'parseDocx', chars: text.length, questions: countQuestions(text), mathQuestions: countQuestions(text, 'math'), images: parsed.images ? parsed.images.length : 0, tables: parsed.tables ? parsed.tables.length : 0, formulas: Number(parsed.formulaCount || 0), formulaDecoded: Number(parsed.formulaDecoded || 0), formulaFailed: Number(parsed.formulaFailed || 0), hasText: Boolean(text.trim()) };
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, pdfVectors: sample.sample_id === 'S46' });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.pdf') {
@@ -137,7 +137,7 @@ for (const sample of manifest.samples) {
         record(sample, { ...output, status: sample.structure_probe && sample.structure_probe.expected_failure ? 'PASS_EXPECTED_REJECTION' : 'BLOCKED_NEEDS_OCR', parseMs: Date.now() - started });
         continue;
       }
-      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true });
+      const imported = await importer.importFile(sample.file_name, new Uint8Array(bytes), { ocrBadPages: false, manualFallback: true, pdfVectors: sample.sample_id === 'S46' });
       output.importKind = imported.kind;
       output.importedQuestions = Number(imported.parsed ?? imported.questions ?? 0);
     } else if (ext === '.doc') {
