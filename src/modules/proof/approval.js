@@ -13,6 +13,7 @@
 //   有原件但缺预切图 → 软提醒「入库后仍可从原文件回指」，不误伤。
 // ---------------------------------------------------------------------------
 import { integrityIssues } from './integrity.js';
+import { auditDraft } from './audit.js';
 import { fieldConfidence } from './confidence.js';
 import { THRESHOLDS as T } from '../parser/thresholds.js';
 
@@ -106,12 +107,31 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
     const page = Number(detail?.page) > 0 ? `，原页第 ${detail.page} 页` : '';
     warnings.push(warning('IMAGE_CONFLICT', `题图归属不唯一${candidates}${page}；图片没有挂到任何候选题，请打开原页人工确认`));
   }
-  // 「低置信 / 缺题号 / 标疑」是排序信号，不是入库闸门：
-  // 正常导入（批量、材料题、没题号的整段文字）常常天然缺题号或低分，
-  // 若把它们也当"必须二次确认"，等于给每一道正常题都加一道确认框。
-  // 所以它们只进 riskScore（校对台据此把疑点题排前面），不进 warnings。
-  const conf = Number.isFinite(Number(d.confidence)) ? Number(d.confidence) : null;
-  const lowConf = conf != null && conf < lowConfidence;
+  // 将明确的公式、图片、解析错位升级为入库确认；
+  // 「原文数字漂移」目前会把题号/分值也算作缺失数字，只保留在校对提示，不单独拦入库。
+  const auditedMessages = new Set(warnings.map((w) => w.msg));
+  for (const issue of auditDraft(d)) {
+    const contentRisk = ['formula', 'image', 'solution'].includes(issue.cat);
+    if (contentRisk && !auditedMessages.has(issue.msg)) {
+      warnings.push(warning('CONTENT_AUDIT', issue.msg));
+      auditedMessages.add(issue.msg);
+    }
+  }
+  // 低可信度必须进入人工确认闸门，不能只用于排序。
+  // 机器置信度缺失时，不把「答案尚未导入」当作识别失败；仅按题干和选项结构评估。
+  // 选择题缺选项仍会显著降分；答案缺失由 auditDraft 的独立提醒处理。
+  const hasSuppliedConfidence = d.confidence !== undefined && d.confidence !== null && d.confidence !== ''
+    && Number.isFinite(Number(d.confidence));
+  const suppliedConfidence = hasSuppliedConfidence ? Number(d.confidence) : null;
+  const fields = fieldConfidence(d);
+  const measuredConfidence = Math.round(fields.stem * 0.625 + fields.options * 0.375);
+  const effectiveConfidence = suppliedConfidence == null
+    ? measuredConfidence
+    : Math.min(suppliedConfidence, measuredConfidence);
+  const lowConf = effectiveConfidence < lowConfidence;
+  if (lowConf) {
+    warnings.push(warning('LOW_CONFIDENCE', `综合可信度 ${Math.round(effectiveConfidence)}，低于 ${lowConfidence}；请对照原卷检查题干、选项和答案后再入库`));
+  }
   const noNumber = !str(d.no);
 
   // ---- 风险分：校对台「异常优先」用同一套分，保证闸门和排序口径一致 ----
