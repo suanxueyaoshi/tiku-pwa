@@ -17,7 +17,7 @@ const { parseFigureBoxes } = await import('../src/modules/importer/figure-boxes.
 const { cropFigureBoxes, normalizeBox } = await import('../src/modules/importer/figure-crops.js');
 const SRC = (p) => readFileSync(new URL('../src/' + p, import.meta.url), 'utf8');
 
-await test('从真实 GLM-OCR 占位读出 3 张图，题号按最近的「5.」「9.」归属', () => {
+await test('从合成 GLM-OCR 占位读出 3 张图，题号按最近的「5.」「9.」归属', () => {
   const figs = parseFigureBoxes(OCR);
   assert.equal(figs.length, 3);
   // 新版多带 source 字段（标识框来自占位符还是 layout），核心三字段不变
