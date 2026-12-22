@@ -189,7 +189,7 @@ try {
   await cdp.setInputFiles('input[data-file]', [docxPath]);
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-pre-start]'))"), 'DOCX preflight');
   await click('[data-pre-start]');
-  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-file-out] [data-go-proof-2]))"), 'DOCX import result', 45000);
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-file-out] [data-go-proof-2]'))"), 'DOCX import result', 45000);
   let rows = await pendingDrafts();
   const docxDraft = rows.find((d) => String(d.stem).includes('LOCAL_DOCX_ACCEPTANCE_TOKEN'));
   if (!docxDraft || !docxDraft.sourceDocId) throw new Error('DOCX import did not create a source-linked draft');
