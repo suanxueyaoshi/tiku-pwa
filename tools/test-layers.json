@@ -422,16 +422,16 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
-      "id": "test-check-layers.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
-    },
-    {
       "id": "test-check-latex.mjs",
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-check-layers.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "临时沙箱内自测清单校验与调度，不依赖被排除资产"
     },
     {
       "id": "test-check-syntax.mjs",
@@ -1631,6 +1631,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-synthetic-corpus.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "校验经审核的合成回归清单与测试脚本接线，不读取本机真实样本库"
+    },
+    {
       "id": "test-table-parse.mjs",
       "kind": "test",
       "layer": "local",
@@ -1758,6 +1764,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-xlsx-real.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "真实合成 OOXML XLSX 二进制夹具，使用项目自带 SheetJS 内核解析"
     },
     {
       "id": "test-zero-cost-import.mjs",
