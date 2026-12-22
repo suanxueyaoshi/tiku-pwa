@@ -1834,6 +1834,15 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
+    },
+    {
+      "id": "test-proof-bulk-browser.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "需要本机 Chromium/Chrome 跑真实批量快速入库交互",
+      "required_assets": [
+        "tools/test-proof-bulk-browser.mjs"
+      ]
     }
   ]
 }
