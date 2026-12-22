@@ -1,7 +1,8 @@
 // Isolated Windows Edge acceptance: synthetic DOCX/XLSX, figure ambiguity approval, persistence and offline reload.
 // Never reads the user's sample library or sends document contents to a network service.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -243,9 +244,26 @@ try {
   // Optional real local corpus: use the PWA's actual import functions in this disposable browser.
   // OCR/image imports are deliberately not invoked because they may call a paid recognition service.
   let corpusSummary = null;
-  if (sampleRoot) {
+  {
     stage = 'local corpus preflight';
-    const samples = await loadSampleFiles({ root: sampleRoot });
+    // CI exercises this exact path with generated fixtures; a user-supplied root replaces it locally.
+    let corpusRoot = sampleRoot;
+    if (!corpusRoot) {
+      const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+      writeFileSync(join(fixtureDir, 'manifest.json'), JSON.stringify({
+        version: 1,
+        samples: [
+          { sample_id: 'SYNTHETIC-DOCX', relative_path: 'acceptance.docx', sha256: digest(docxPath), currently_supported: true },
+          { sample_id: 'SYNTHETIC-XLSX', relative_path: 'acceptance.xlsx', sha256: digest(xlsxPath), currently_supported: true },
+        ],
+      }));
+      // Copy generated fixtures to manifest-relative names without exposing them outside temp storage.
+      const { copyFileSync } = await import('node:fs');
+      copyFileSync(docxPath, join(fixtureDir, 'acceptance.docx'));
+      copyFileSync(xlsxPath, join(fixtureDir, 'acceptance.xlsx'));
+      corpusRoot = fixtureDir;
+    }
+    const samples = await loadSampleFiles({ root: corpusRoot });
     await cdp.evaluate("(() => { const i=document.createElement('input'); i.type='file'; i.hidden=true; i.setAttribute('data-corpus-file',''); document.body.append(i); return true; })()");
     const outcomes = [];
     const sheetFormats = new Set(['xlsx', 'xls', 'csv', 'txt', 'tsv']);
@@ -309,6 +327,7 @@ try {
       originalFilesUploaded: false,
       cloudOcrCalled: false,
       imageSamplesExecuted: false,
+      source: sampleRoot ? 'user-local-library' : 'synthetic-ci-fixtures',
     };
     pass('local corpus safe preflight and real PWA import routes');
   }
@@ -336,6 +355,7 @@ try {
     mode: sampleRoot ? 'isolated-edge-synthetic-browser-with-local-corpus' : 'isolated-edge-synthetic-browser',
     checks,
     sampleDataRead: Boolean(sampleRoot),
+    syntheticCorpusExecuted: true,
     sampleFilesRemainLocal: true,
     cloudOcrCalled: false,
     externalNetworkUsedForFixtures: false,
