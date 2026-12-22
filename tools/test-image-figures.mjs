@@ -11,7 +11,7 @@ globalThis.localStorage = {
   setItem: (k, v) => mem.set(k, String(v)),
   removeItem: (k) => mem.delete(k),
 };
-const OCR = readFileSync(new URL('./fixtures/2023山东春考数学-第1页-GLMOCR.md', import.meta.url), 'utf8');
+const OCR = readFileSync(new URL('./fixtures/synthetic/figure-ocr.md', import.meta.url), 'utf8');
 
 const { parseFigureBoxes } = await import('../src/modules/importer/figure-boxes.js');
 const { cropFigureBoxes, normalizeBox } = await import('../src/modules/importer/figure-crops.js');
