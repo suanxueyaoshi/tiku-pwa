@@ -372,6 +372,11 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 矢量几何图按图注题号挂到对应题；同题号有题干图和解析图时只用题干图
   const figuresByNo = figuresByNumber(figures);
   let figureConflicts = 0;
+  const unassignedFigures = figures.filter((f) => f?.unassigned);
+  const conflictNos = new Set(unassignedFigures.flatMap((f) => f.candidateNos ?? []).map(String));
+  for (const q of uniqueQuestions) {
+    if (conflictNos.has(String(q?.no ?? ''))) q.figureConflict = true;
+  }
   if (figuresByNo.size) {
     for (const q of uniqueQuestions) {
       const add = figuresByNo.get(String(q?.no ?? '').trim());
@@ -451,6 +456,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 体检报告（文字导入也用同一套）
   const warnings = [];
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
+  if (unassignedFigures.length) warnings.push(`有 ${unassignedFigures.length} 张图片无法唯一归属，未挂到任何题目；候选题 ${[...conflictNos].join('、') || '未识别'} 已标记人工确认，请通过原页证据核对`);
   if (figureConflicts) warnings.push(`有 ${figureConflicts} 题同时有题注图和按位置挂的图，两路都保留了，请核对归属`);
   if (formulaPending) warnings.push(`有 ${formulaPending} 题公式没认出（留了占位或渲染失败），原图已保留，请在校对时核对`);
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
@@ -1049,13 +1055,16 @@ export async function importImage(dataUrl, { source = '图片识别', onProgress
   // 识别结果里带 GLM-OCR 给出的图形框（page/bbox），回原页裁图按题号挂上去。
   // 以前只把文字送进切题，图框在 cleanMd 时被剥掉，所以「认出文字但一张图都没有」。
   const figures = await cropFigureBoxes(dataUrl, routed.figures);
-  if (figures.length) onProgress?.(`识别到 ${figures.length} 处图形，正在按题号裁图…`);
+  const assignedFigures = figures.filter((f) => !f.unassigned);
+  const unassignedFigures = figures.filter((f) => f.unassigned);
+  if (assignedFigures.length) onProgress?.(`识别到 ${assignedFigures.length} 处可归属图形，正在按题号裁图…`);
+  if (unassignedFigures.length) onProgress?.(`另有 ${unassignedFigures.length} 张图无法唯一归属，将保留原页并要求人工确认…`);
   onProgress?.('识别完成，正在切题…');
   // pageStarts [0]：整张图就是一页，草稿带上 page=1，校对页「看原页」才有页码可比
   const out = await createDrafts(text, { source, subject, pageStarts: [0], sourceDocId, figures });
-  if (figures.length) out.warnings = [...(out.warnings ?? []), `已把识别到的 ${figures.length} 处图形按题号裁进题目`];
+  if (assignedFigures.length) out.warnings = [...(out.warnings ?? []), `已把识别到的 ${assignedFigures.length} 处图形按题号裁进题目`];
   const doc = makeDocument({ sourceType: 'image', text, pages: 1, hasTextLayer: false });
-  return { kind: 'image', engine: routed.engine, chars: text.length, blocks: routed.blocks, figures: figures.length, quality: withSplitQuality(doc.quality, out.splitStats), ...out };
+  return { kind: 'image', engine: routed.engine, chars: text.length, blocks: routed.blocks, figures: assignedFigures.length, unassignedFigures: unassignedFigures.length, quality: withSplitQuality(doc.quality, out.splitStats), ...out };
 }
 
 /** Uint8Array → base64（浏览器里没有 Buffer） */
