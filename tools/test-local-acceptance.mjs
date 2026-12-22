@@ -42,7 +42,7 @@ try {
   }
   await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
     entries: [
-      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true, currently_supported: true, functionally_verified: true, structure_verified: false, functional_test_status: 'passed', verification_result: 'pass' },
+      { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true, format: 'other', currently_supported: true, functionally_verified: true, structure_verified: false, functional_test_status: 'passed', verification_result: 'pass' },
       { sample_id: 'SYN-NESTED', file: { relative_path: 'docs/fixture.txt' }, checksum: { sha256: digest }, synthetic: true, currently_supported: false, functionally_verified: false, structure_verified: true, functional_test_status: 'pending', verification_result: 'manual' },
     ],
   }));
