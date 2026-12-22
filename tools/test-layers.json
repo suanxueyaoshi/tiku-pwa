@@ -1653,7 +1653,7 @@
       "id": "test-subject-detect-math-latex.mjs",
       "kind": "test",
       "layer": "local",
-      "reason": "真实样本 S33：公式命令字母不得把数学卷误判为英语卷",
+      "reason": "真实样本 S33/S46：公式命令字母和 PDF 数学变量不得把数学卷误判为英语卷",
       "required_assets": [
         "test-data/local-sample-corpus/manifest.json"
       ]

@@ -85,9 +85,12 @@ export function detectSubjectDetailed(...parts) {
     .replace(/\\[A-Za-z]+/g, ' ');
   const letters = (languageText.match(/[A-Za-z]/g) || []).length;
   const nonSpace = languageText.replace(/\s/g, '').length;
-  if (nonSpace >= 30 && letters / nonSpace >= 0.28) add('english', 6);
+  // 单字母变量、A/B/C/D 选项和 PDF 里的数学符号不能算英文语料。
+  // 至少出现多个英文功能词，才用字母占比判英语卷。
+  const englishFunctionWords = (languageText.match(/\b(?:the|a|an|is|are|was|were|be|been|of|to|in|on|for|from|with|by|and|or|but|if|then|when|where|which|what|who|how|that|this|these|those|not|does|do|did|have|has|had|can|could|will|would|should|must|because|there|their|they|we|you|he|she|it|as|at|after|before|between|each|any|some|all|more|most|less|than|such|other|another)\b/gi) || []).length;
+  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 3) add('english', 6);
   const optionLines = (languageText.match(/^[A-D][.、．]\s/gm) || []).length;
-  if (optionLines >= 2 && letters >= 20) add('english', 4);
+  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2) add('english', 4);
   const mathSym = (text.match(/[∫∑√≈∈∩∪≤≥≠±×÷∞π²³∧∨]/g) || []).length;
   const latexCommands = (text.match(/\\(?:frac|sqrt|int|sum|lim|sin|cos|tan|log|ln|cdot|times|leq|geq|neq|infty|pi|alpha|beta|theta|forall|exists|begin|end)\b/g) || []).length;
   const inlineMath = (text.match(/\$[^$\n]+\$/g) || []).length;
