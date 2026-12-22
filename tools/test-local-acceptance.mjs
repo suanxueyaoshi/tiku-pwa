@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { loadSampleManifest } from './local-acceptance/sample-loader.mjs';
+import { inspectSampleManifest, loadSampleManifest } from './local-acceptance/sample-loader.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'tiku-local-acceptance-test-'));
 try {
@@ -49,7 +49,18 @@ try {
   const aliased = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
   assert.equal(aliased.results[0].status, 'ready');
   assert.equal(aliased.results[1].reason, 'duplicate_sample_id');
-  console.log('local acceptance preflight: 8 assertions passed');
+  const shape = await inspectSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+  assert.equal(shape.collectionField, 'entries');
+  assert.equal(shape.sampleCount, 2);
+  assert.ok(shape.sampleFields.includes('sample_id'));
+  assert.deepEqual(shape.nestedFields.file, ['relative_path']);
+  assert.deepEqual(shape.nestedFields.checksum, ['sha256']);
+  assert.equal(shape.pathPresentCount, 2);
+  assert.equal(shape.sha256PresentCount, 2);
+  assert.equal(shape.synthetic.true, 2);
+  assert.equal(JSON.stringify(shape).includes('docs/fixture.txt'), false, 'schema fingerprint must not expose sample paths');
+  assert.equal(JSON.stringify(shape).includes('SYN-NESTED'), false, 'schema fingerprint must not expose sample IDs');
+  console.log('local acceptance preflight + redacted schema inspection: 18 assertions passed');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
