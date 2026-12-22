@@ -62,6 +62,7 @@ export function buildDraft(q, {
     ...(q.formulaPending ? { formulaPending: true } : {}),
     ...(q.imagePending ? { imagePending: true } : {}),
     ...(q.figureConflict ? { figureConflict: true } : {}),
+    ...(Array.isArray(q.figureConflictDetails) && q.figureConflictDetails.length ? { figureConflictDetails: q.figureConflictDetails.map((x) => ({ page: x.page ?? null, bbox: Array.isArray(x.bbox) ? x.bbox.slice(0, 4) : null, reason: String(x.reason ?? ''), candidateNos: [...(x.candidateNos ?? [])] })) } : {}),
     // 第 0 批：渲染回读失败数（0 不写，老草稿形状不变）；校对页据此标「公式渲染不出来」
     ...(q.mathFailed ? { mathFailed: q.mathFailed } : {}),
     tags: q.tags ?? (answerKey?.knowledge ? answerKey.knowledge.split(/[、,，]/).map((x) => x.trim()).filter(Boolean) : []),
