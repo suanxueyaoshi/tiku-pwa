@@ -19,7 +19,7 @@ export const SUBJECTS = CUT_PROFILES;
 const SUBJECT_NAME_RULES = [
   ['english', /english|英语|英文/i],
   ['chinese', /语文/],
-  ['math', /数学/],
+  ['math', /math(?:ematics?)?|数学/i],
   ['physics', /物理/],
   ['chemistry', /化学/],
   ['biology', /生物/],
@@ -69,19 +69,41 @@ export function detectSubjectDetailed(...parts) {
   const add = (id, n) => { scores[id] = (scores[id] || 0) + n; };
 
   for (const [id, re] of SUBJECT_NAME_RULES) if (re.test(text)) add(id, 8);
+  if (/\bmath(?:ematics?)?\s+(?:paper|test|exam)\b/i.test(text)) add('math', 4);
   for (const [id, rules] of TERM_RULES) {
     const hit = rules.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);
     if (hit) add(id, Math.min(hit, 5) * 3);
   }
 
-  // 结构特征：纯英文题干没有中文关键词，靠字母占比识别；数学靠符号密度补强。
-  const letters = (text.match(/[A-Za-z]/g) || []).length;
-  const nonSpace = text.replace(/\s/g, '').length;
-  if (nonSpace >= 30 && letters / nonSpace >= 0.28) add('english', 6);
-  const optionLines = (text.match(/^[A-D][.、．]\s/gm) || []).length;
-  if (optionLines >= 2 && letters >= 20) add('english', 4);
+  // 结构特征：纯英文题干没有中文关键词，靠正文英文占比识别。
+  // 先剔除 LaTeX/数学分隔符中的命令字母，避免 \frac / \sqrt / E=mc^2
+  // 把公式题误判成英语卷（真实样本 S33、S46 暴露）。
+  const languageText = text
+    .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    .replace(/\$[^$\n]+\$/g, ' ')
+    .replace(/\\\([\s\S]*?\\\)/g, ' ')
+    .replace(/\\\[[\s\S]*?\\\]/g, ' ')
+    .replace(/\\[A-Za-z]+/g, ' ');
+  const letters = (languageText.match(/[A-Za-z]/g) || []).length;
+  const nonSpace = languageText.replace(/\s/g, '').length;
+  // 单字母变量、A/B/C/D 选项和 PDF 里的数学符号不能算英文语料。
+  // 至少出现多个英文功能词，才用字母占比判英语卷。
+  const englishFunctionWords = (languageText.match(/\b(?:the|a|an|is|are|was|were|be|been|of|to|in|on|for|from|with|by|and|or|but|if|then|when|where|which|what|who|how|that|this|these|those|not|does|do|did|have|has|had|can|could|will|would|should|must|because|there|their|they|we|you|he|she|it|as|at|after|before|between|each|any|some|all|more|most|less|than|such|other|another)\b/gi) || []).length;
+  const mathWords = new Set(['sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'log', 'ln', 'lim', 'max', 'min', 'mod', 'gcd', 'lcm', 'det', 'arg']);
+  const englishContentWords = [...languageText.matchAll(/\b[A-Za-z]{3,}\b/g)]
+    .map((m) => m[0].toLowerCase())
+    .filter((word) => !mathWords.has(word));
+  const distinctContentWords = new Set(englishContentWords);
+  // 公式里的 sin/cos/log、变量和 A/B/C/D 选项不是英语语料。
+
+  if (nonSpace >= 30 && letters / nonSpace >= 0.28 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 6);
+  const optionLines = (languageText.match(/^[A-D][.、．]\s/gm) || []).length;
+  if (optionLines >= 2 && letters >= 20 && englishFunctionWords >= 2 && distinctContentWords.size >= 2) add('english', 4);
   const mathSym = (text.match(/[∫∑√≈∈∩∪≤≥≠±×÷∞π²³∧∨]/g) || []).length;
-  if (mathSym >= 3) add('math', 4);
+  const latexCommands = (text.match(/\\(?:frac|sqrt|int|sum|lim|sin|cos|tan|log|ln|cdot|times|leq|geq|neq|infty|pi|alpha|beta|theta|forall|exists|begin|end)\b/g) || []).length;
+  const inlineMath = (text.match(/\$[^$\n]+\$/g) || []).length;
+  const blockMath = (text.match(/\$\$[\s\S]*?\$\$/g) || []).length;
+  if (mathSym >= 3 || latexCommands >= 2 || inlineMath >= 3 || blockMath >= 1) add('math', 4);
 
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   const top = ranked[0];

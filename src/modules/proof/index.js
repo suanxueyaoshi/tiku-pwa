@@ -61,6 +61,8 @@ const figurePatchOf = (it, old = {}) => ({
   id: old.id,
   images: it.images ?? [],
   stemImages: it.stemImages ?? [],
+  figureConflict: Boolean(it.figureConflict),
+  figureConflictDetails: it.figureConflictDetails ?? [],
   optionImages: normalizeOptionImages(it.optionImages ?? old.optionImages ?? []),
   formulaImages: it.formulaImages ?? [],
   formulaLatex: it.formulaLatex ?? [],
@@ -155,6 +157,7 @@ export async function addDrafts(items) {
       ...(it.formulaPending ? { formulaPending: true } : {}),
       ...(it.imagePending ? { imagePending: true } : {}),
       ...(it.figureConflict ? { figureConflict: true } : {}),
+      ...(Array.isArray(it.figureConflictDetails) && it.figureConflictDetails.length ? { figureConflictDetails: it.figureConflictDetails } : {}),
       // 第 0 批：导入时渲染回读失败的公式数（0 / 没有这个字段都表示没发现问题）
       ...(Number(it.mathFailed) > 0 ? { mathFailed: Number(it.mathFailed) } : {}),
       source: it.source ?? '',

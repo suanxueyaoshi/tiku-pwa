@@ -101,7 +101,10 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
     warnings.push(warning('IMAGE_PENDING', '原卷题图未完整显示或挂载，入库前请对照原页核实'));
   }
   if (d.figureConflict) {
-    warnings.push(warning('IMAGE_CONFLICT', '题图有多个候选归属，入库前请确认图片对应本题'));
+    const detail = Array.isArray(d.figureConflictDetails) ? d.figureConflictDetails[0] : null;
+    const candidates = detail?.candidateNos?.length ? `（候选题 ${detail.candidateNos.join('、')}）` : '';
+    const page = Number(detail?.page) > 0 ? `，原页第 ${detail.page} 页` : '';
+    warnings.push(warning('IMAGE_CONFLICT', `题图归属不唯一${candidates}${page}；图片没有挂到任何候选题，请打开原页人工确认`));
   }
   // 「低置信 / 缺题号 / 标疑」是排序信号，不是入库闸门：
   // 正常导入（批量、材料题、没题号的整段文字）常常天然缺题号或低分，
