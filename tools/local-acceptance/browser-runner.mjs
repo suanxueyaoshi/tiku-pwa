@@ -163,6 +163,7 @@ try {
   await cdp.evaluate(importExpr);
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-preview] tbody tr'))"), 'split preview rows', 45000);
   await waitFor(() => cdp.evaluate("document.querySelector('[data-count]')?.textContent.includes('1 题')"), 'single synthetic question count');
+  await waitFor(() => cdp.evaluate("document.querySelector('.toast-wrap')?.innerText.includes('已生成')"), 'draft write completion', 45000);
   await cdp.send('Page.navigate', { url: baseUrl + '#proof' });
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-main]'))"), 'proof/review screen');
   await waitFor(() => cdp.evaluate("document.querySelector('[data-main]')?.innerText.includes('LOCAL_ACCEPTANCE_TOKEN')"), 'synthetic draft visible in review queue');
