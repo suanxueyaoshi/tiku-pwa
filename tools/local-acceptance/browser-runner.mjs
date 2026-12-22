@@ -165,7 +165,7 @@ try {
 
   // Image ambiguity: feed synthetic layout ownership evidence through the real draft builder.
   await navigate('#import');
-  const ambiguity = await cdp.evaluate("(async () => { const imp=await import('/src/modules/importer/index.js'); return await imp.createDrafts('1. LOCAL_IMAGE_AMBIGUITY_TOKEN_A 求直线 m 与 l 的关系。\\n2. LOCAL_IMAGE_AMBIGUITY_TOKEN_B 某运动队进行接力赛排列组合。',{source:'粘贴导入 · synthetic layout',figures:[{no:'',page:1,bbox:[120,220,360,460],unassigned:true,reason:'ambiguous-layout-owner',candidateNos:['1','2']}]}); })()");
+  const ambiguity = await cdp.evaluate("(async () => { const imp=await import('/src/modules/importer/index.js'); return await imp.createDrafts('1. LOCAL_IMAGE_AMBIGUITY_TOKEN_A 求直线 m 与 l 的关系。\\n2. LOCAL_IMAGE_AMBIGUITY_TOKEN_B 某运动队进行接力赛排列组合。',{source:'粘贴导入 · synthetic layout',subject:'math',figures:[{no:'',page:1,bbox:[120,220,360,460],unassigned:true,reason:'ambiguous-layout-owner',candidateNos:['1','2']}]}); })()");
   if (!ambiguity?.created) throw new Error('ambiguous-image synthetic drafts were not created');
   const ambiguityRows = await pendingDrafts();
   const conflict = ambiguityRows.find((d) => String(d.stem).includes('LOCAL_IMAGE_AMBIGUITY_TOKEN_A'));
