@@ -38,4 +38,4 @@ const unique = parseFigureBoxes(sampleS59.markdown, uniqueLayout);
 assert.equal(unique[0].no, '2');
 assert.notEqual(unique[0].unassigned, true);
 
-console.log('S59 figure ambiguity regression: 9 assertions passed');
+console.log('S59 figure ambiguity regression: 10 assertions passed');

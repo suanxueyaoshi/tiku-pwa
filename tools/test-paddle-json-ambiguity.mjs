@@ -56,4 +56,4 @@ const noBoxParsed = parsePaddleResult(noCoordinates);
 assert.equal(noBoxParsed.imageBlocks[0].no, '');
 assert.equal(noBoxParsed.imageBlocks[0].unassigned, true, 'missing coordinates must not silently fall back to OCR order');
 
-console.log('Paddle figure ambiguity: 14 assertions passed');
+console.log('Paddle figure ambiguity: 15 assertions passed');
