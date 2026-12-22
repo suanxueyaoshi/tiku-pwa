@@ -239,7 +239,7 @@ try {
   // Decode the image fixtures locally in Edge. This is pixel/format preflight only, not OCR.
   stage = 'image decode preflight';
   const imageManifest = JSON.parse(readFileSync(join(root, 'test-data/local-sample-corpus/manifest.json'), 'utf8'));
-  const imageSamples = imageManifest.samples.filter(s => /\\.(png|jpe?g|webp|bmp)$/i.test(String(s.relative_path || '')));
+  const imageSamples = imageManifest.samples.filter(s => /\.(png|jpe?g|webp|bmp)$/i.test(String(s.relative_path || '')));
   for (const sample of imageSamples) {
     const urlPath = String(sample.relative_path).split('/').map(encodeURIComponent).join('/');
     const imageStats = await cdp.evaluate("(async()=>{const response=await fetch(" + JSON.stringify(baseUrl + urlPath) + ");if(!response.ok)throw new Error('IMAGE_FIXTURE_FETCH_'+response.status);const blob=await response.blob();const bitmap=await createImageBitmap(blob);const width=bitmap.width,height=bitmap.height;const scale=Math.min(1,512/Math.max(width,height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;let dark=0,sum=0,sum2=0,total=pixels.length/4;for(let i=0;i<pixels.length;i+=4){const v=(pixels[i]*299+pixels[i+1]*587+pixels[i+2]*114)/1000;sum+=v;sum2+=v*v;if(v<180)dark++;}bitmap.close();const mean=sum/total;return {decoded:true,width,height,darkRatio:dark/total,meanLuma:mean,lumaVariance:Math.max(0,sum2/total-mean*mean)};})()");
