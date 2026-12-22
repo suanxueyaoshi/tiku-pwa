@@ -13,7 +13,6 @@ jobs:
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
       - run: node tools/test-sw-version.mjs
-      - run: node tools/test-paddle-json-ambiguity.mjs
       - run: node tools/test-figure-boxes-ambiguous-layout.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js

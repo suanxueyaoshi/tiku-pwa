@@ -149,7 +149,7 @@ await test('PaddleOCR-VL 结果 JSON：parsing_res_list 直接切成题，图片
   assert.equal(r.parsed, 3);
   assert.equal(r.created, 3);
   assert.match(r.title, /山东省 2021/);
-  assert.ok(r.warnings.some((w) => w.includes('还有 4 张图没补上')), JSON.stringify(r.warnings));
+  assert.ok(r.warnings.some((w) => w.includes('还有 4 张图没补上')));
   const q1 = await row(1);
   const q2 = await row(2);
   const q3 = await row(3);
@@ -177,7 +177,7 @@ await test('Paddle 服务结果 markdown.images 自带图片：base64 / 签名 U
   } }];
   const r = await importJson('自带图.json', bytes(base64Paddle), { subject: 'math' });
   assert.equal(r.created, 1);
-  assert.ok(r.warnings.some((w) => w.includes('补回 2 张题图')), JSON.stringify(r.warnings));
+  assert.ok(r.warnings.some((w) => w.includes('补回 2 张题图')));
   const q = await row(12);
   assert.deepEqual(q.stemImages, [stem]);
   assert.deepEqual(q.optionImages[0], [option], '选项图必须按选项槽位存二维数组，否则校对页 .map 会炸');

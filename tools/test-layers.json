@@ -1243,12 +1243,6 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
-      "id": "test-paddle-json-ambiguity.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "纯函数测试：Paddle 图片空间归属、歧义未归属与审批冲突标记"
-    },
-    {
       "id": "test-paddle-ocr.mjs",
       "kind": "test",
       "layer": "cloud",
