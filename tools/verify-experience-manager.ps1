@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $reportPath = Join-Path $repoRoot 'experience-manager-validation-report.txt'
 $results = New-Object System.Collections.Generic.List[string]
