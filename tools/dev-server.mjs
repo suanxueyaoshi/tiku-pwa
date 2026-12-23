@@ -13,7 +13,62 @@ const HOST = process.env.HOST || '127.0.0.1';
 // 线上部署时前后端本来就同域，行为一致。
 const BACKEND = process.env.AI_BACKEND || 'http://127.0.0.1:8787';
 
+// 本地运行环境诊断（只读）：网页服务不读写数据库，只报自身进程/目录/端口。
+// 与同步后端同一套门槛：本机回环 + 本地 Host + 无转发头 + 非 production，不回任何密钥。
+const DIAG_PATH = '/__diag/runtime';
+const OTHER_PROXY_HEADERS = new Set(['forwarded', 'via', 'x-real-ip', 'x-client-ip', 'x-cluster-client-ip', 'true-client-ip', 'cf-connecting-ip']);
+function hasProxyHeaders(req) {
+  return Object.keys(req.headers).some((h) => h.startsWith('x-forwarded-') || OTHER_PROXY_HEADERS.has(h));
+}
+function hostOf(req) {
+  const h = String(req.headers.host || '').trim().toLowerCase();
+  if (!h) return '';
+  // IPv6 只接受 [::1] 或 [::1]:合法端口(1-65535，无前导 0)；] 后多任何字符一律拒绝。
+  const m = /^(\[::1\]|127\.0\.0\.1|localhost)(?::([1-9]\d{0,4}))?$/.exec(h);
+  if (!m) return '';
+  if (m[2] !== undefined && Number(m[2]) > 65535) return '';
+  return m[1];
+}
+function isLocalDiag(req) {
+  const remote = String(req.socket?.remoteAddress || '').toLowerCase();
+  const loopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (!loopback) return false;
+  const host = hostOf(req);
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]') return false;
+  if (hasProxyHeaders(req)) return false;
+  if (String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production') return false;
+  return true;
+}
+function webDiagPayload() {
+  const addr = server.address();
+  return {
+    ok: true,
+    pid: process.pid,
+    role: 'web',
+    projectRoot: ROOT,
+    dataDir: null,
+    storageType: null,
+    dbFile: null,
+    stateFile: null,
+    aiConfigExists: null,
+    port: typeof addr === 'object' && addr ? addr.port : PORT,
+  };
+}
+
 async function proxyApi(req, res, pathAndQuery) {
+  // 先按 URL 规范归一化再决定转发目标：`/api/../__diag/runtime` 这类路径穿越
+  // 归一化后已不在 /api/ 下，必须直接 404，不能借代理打到后端本机诊断端点。
+  let target = null;
+  try {
+    const base = new URL(BACKEND);
+    target = new URL(pathAndQuery, base);
+    if (target.origin !== base.origin || !target.pathname.startsWith('/api/')) target = null;
+  } catch { target = null; }
+  if (!target) {
+    res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'not_found' }));
+    return;
+  }
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
@@ -21,7 +76,7 @@ async function proxyApi(req, res, pathAndQuery) {
   delete headers.host;
   delete headers['content-length'];
   try {
-    const r = await fetch(BACKEND + pathAndQuery, {
+    const r = await fetch(target, {
       method: req.method,
       headers,
       body: (req.method === 'GET' || req.method === 'HEAD') ? undefined : body,
@@ -78,6 +133,27 @@ function safeJoin(root, urlPath) {
 const server = createServer(async (req, res) => {
   try {
     const rawPath = (req.url || '/').split(/[?#]/)[0] || '/';
+    if (rawPath === DIAG_PATH) {
+      if (!isLocalDiag(req)) {
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'not_found' }));
+        return;
+      }
+      if (req.method !== 'GET') {
+        res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' }));
+        return;
+      }
+      const body = JSON.stringify(webDiagPayload());
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'content-length': Buffer.byteLength(body),
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end(body);
+      return;
+    }
     if (rawPath.startsWith('/api/')) {
       lastHit = Date.now();
       hits++;

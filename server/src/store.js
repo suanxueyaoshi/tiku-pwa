@@ -39,6 +39,11 @@ if (!pg) {
     db = null;
   }
 }
+// 运行诊断：记录运行时实际生效的存储来源，不能仅凭 db 对象存在就认定数据来源。
+// - pglite：STORE=pglite 且 PGlite 实例化成功，主存储为 PGlite 目录
+// - sqlite：SQLite 打开且读取成功（严格存储预检模式下只会是这个状态，失败则拒绝启动）
+// - json：SQLite 不可用或读取失败后，普通开发模式实际回退到 JSON 快照
+let activeStorageType = pg ? 'pglite' : (db ? 'sqlite' : 'json');
 function load() {
   if (pg) return;
   try {
@@ -47,9 +52,11 @@ function load() {
     const parsed = JSON.parse(String(row.json));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('SQLite 状态记录结构无效');
     state = { ...empty, ...parsed };
+    activeStorageType = 'sqlite';
   } catch (error) {
     if (strictStoragePreflight) throw new Error(`严格存储预检模式下 SQLite 读取失败：${error.message}`);
     if (!existsSync(file)) return;
+    activeStorageType = 'json';
     try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; }
     catch { state = empty; }
   }
@@ -62,9 +69,11 @@ function flush() {
   const json = JSON.stringify(state);
   try {
     db.prepare('INSERT INTO state(id,json) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json').run(json);
+    activeStorageType = 'sqlite';
   } catch (error) {
     if (strictStoragePreflight) throw error;
     // 仅普通开发模式保留历史 JSON 兼容回退；安全启动器绝不切换数据源。
+    activeStorageType = 'json';
     writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
     return;
   }
@@ -307,6 +316,18 @@ export const audit = {
 };
 
 export function snapshot() { return state; }
+
+// 只读运行诊断：回报运行时实际生效的存储类型与路径，绝不返回任何业务数据/密钥。
+// storageType=json 时没有在用中的数据库文件（dbFile=null），只有 JSON 状态文件；
+// pglite 模式 dbFile 是 PGlite 目录；sqlite 模式 dbFile 是实际 SQLite 文件。
+export function runtimeStorage() {
+  const type = activeStorageType;
+  return {
+    storageType: type,
+    dbFile: type === 'pglite' ? resolve(pgDir) : (type === 'sqlite' ? resolve(dbFile) : null),
+    stateFile: resolve(file),
+  };
+}
 export function restoreState(next) {
   if (!validSnapshot(next)) throw new Error('bad_backup');
   state = { ...empty, ...next };

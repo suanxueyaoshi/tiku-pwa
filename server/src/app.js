@@ -11,6 +11,7 @@ import { handleSync } from './routes/sync.js';
 import { handleAi } from './routes/ai.js';
 import { handleMisc } from './routes/misc.js';
 import { handleAdmin } from './routes/admin.js';
+import { handleDiag } from './routes/diag.js';
 
 const port = Number(process.env.PORT || 8787);
 const CORS_CONFIGURED = process.env.CORS_ORIGIN || '';
@@ -29,9 +30,12 @@ const server = createServer(async (req, res) => {
   res.setHeader('vary', 'Origin');
   res.setHeader('access-control-allow-headers', 'authorization,content-type');
   res.setHeader('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const url = new URL(req.url || '/', 'http://localhost');
   try {
+    // 本地运行环境诊断先于全局 OPTIONS：诊断端点非 GET（含 OPTIONS）统一回 405；
+    // 非本机 / production 访问 handleDiag 返回 false，继续走原有 OPTIONS 与路由流程。
+    if (handleDiag(req, res, url, { port: server.address()?.port ?? port })) return;
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     for (const h of HANDLERS) {
       if (await h(req, res, url)) return;
     }
