@@ -5,13 +5,26 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { assertOwnedExperienceHome, initializeExperienceHome, isInside, rollbackExperience, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
+import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
   const app = join(root, 'app'), home = join(root, 'experience');
   mkdirSync(app);
   assert.equal(validateExperienceHome(home, app), home);
+  // 临时目录清理逐项执行，并且只允许删除本管理器命名的 releases 直接子项。
+  const cleanupReleases = join(root, 'cleanup-releases');
+  const cleanupStage = join(cleanupReleases, '.staging-12345-12345678-1234-1234-1234-123456789012');
+  mkdirSync(join(cleanupStage, 'nested'), { recursive: true });
+  for (let i = 0; i < 75; i++) writeFileSync(join(cleanupStage, 'nested', 'file-' + i + '.txt'), 'temporary');
+  cleanupOwnedTemporaryPath(cleanupStage, cleanupReleases);
+  assert.equal(existsSync(cleanupStage), false);
+  const protectedCleanup = join(cleanupReleases, 'keep-me');
+  mkdirSync(protectedCleanup, { recursive: true });
+  writeFileSync(join(protectedCleanup, 'keep.txt'), 'protected');
+  assert.throws(() => cleanupOwnedTemporaryPath(protectedCleanup, cleanupReleases), /拒绝删除/);
+  assert.equal(readFileSync(join(protectedCleanup, 'keep.txt'), 'utf8'), 'protected');
+
   initializeExperienceHome(home);
   assertOwnedExperienceHome(home);
   const foreignHome = join(root, 'foreign-home');
