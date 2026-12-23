@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,9 @@ try {
   mkdirSync(app);
   assert.equal(validateExperienceHome(home, app), home);
   assert.throws(() => validateExperienceHome(join(app, 'inside'), app), /必须与当前代码目录完全分离/);
+  const junction = join(root, 'app-junction');
+  symlinkSync(app, junction, 'junction');
+  assert.throws(() => validateExperienceHome(join(junction, 'experience'), app), /符号链接或目录联接/);
   assert.equal(isInside(home, join(home, 'data')), true);
   assert.equal(isInside(home, join(root, 'other')), false);
   const oldSecret = process.env.OPENAI_API_KEY;
@@ -62,6 +65,7 @@ try {
   writeFileSync(join(rollbackHome, 'previous.json'), JSON.stringify({ sha: 'old', releaseDir: oldRelease }));
   const rolled = await rollbackExperience({ home: rollbackHome });
   assert.equal(rolled.sha, 'old');
+  assert.equal(rolled.dataDir, join(rollbackHome, 'data'));
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'active.json'), 'utf8')).sha, 'old');
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'previous.json'), 'utf8')).sha, 'new');
   // 端口占用必须拒绝启动，不尝试连接或终止占用端口的未知服务。
@@ -95,6 +99,15 @@ try {
   }));
   try {
     await assert.rejects(() => stopExperience({ home: stopHome }), /服务身份与体验记录不一致/);
+    process.kill(process.pid, 0);
+    const malformedHome = join(root, 'malformed-runtime-home');
+    mkdirSync(malformedHome);
+    writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
+      instanceId: '12345678-1234-1234-1234-123456789012',
+      sha: 'a'.repeat(40), apiPid: process.pid, webPid: process.pid,
+      apiPort: apiProbe.address().port, webPort: webProbe.address().port,
+    }));
+    await assert.rejects(() => stopExperience({ home: malformedHome }), /运行记录字段无效或两个进程记录冲突/);
     process.kill(process.pid, 0);
   } finally {
     await Promise.all([
