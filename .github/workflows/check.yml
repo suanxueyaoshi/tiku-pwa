@@ -14,6 +14,8 @@ jobs:
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
       - run: node tools/local-data-preflight.test.mjs
+      - run: node --check tools/local-data-inventory.mjs
+      - run: node tools/test-local-data-inventory.mjs
       - run: node tools/launch-pwa-safe.test.mjs
       - run: node tools/launch-pwa-safe.e2e.test.mjs
       - run: node --check tools/launch-pwa-safe.mjs
