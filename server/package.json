@@ -14,6 +14,7 @@
     "test:pg-export": "node scripts/export-pg.mjs",
     "test:security": "node test-security.mjs",
     "test:sync": "node test-sync.mjs",
+    "test:backup-restore": "node test-backup-restore.mjs",
     "test:pglite": "node test-pglite.mjs",
     "test:e2e-edge": "node test-e2e-edge.mjs",
     "test:ui-flow": "node test-ui-flow-edge.mjs",
