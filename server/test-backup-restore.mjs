@@ -46,9 +46,10 @@ try {
 
   assert.equal(store.validSnapshot({ ...backup, questions: {} }), false, '业务表结构错误必须拒绝');
   assert.equal(store.validSnapshot({ ...backup, sessions: {} }), false, '会话字段若存在必须为数组');
+  assert.equal(store.validSnapshot({ ...backup, presence: null }), false, '在线状态字段若存在不能为 null');
   assert.equal(store.validSnapshot({ ...backup, seq: -1 }), false, '序号不得为负数');
 
-  console.log(JSON.stringify({ ok: true, checks: 14 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 15 }, null, 2));
 } finally {
   db?.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
