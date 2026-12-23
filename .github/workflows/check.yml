@@ -27,6 +27,7 @@ jobs:
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
+      - run: cd server && npm run test:backup-restore
       - run: cd server && npm run test:smoke
       - run: cd server && npm run test:security
       - run: cd server && npm run test:pglite
