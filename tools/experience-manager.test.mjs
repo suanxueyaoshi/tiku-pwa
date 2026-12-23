@@ -5,13 +5,21 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isInside, rollbackExperience, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
+import { assertOwnedExperienceHome, initializeExperienceHome, isInside, rollbackExperience, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
   const app = join(root, 'app'), home = join(root, 'experience');
   mkdirSync(app);
   assert.equal(validateExperienceHome(home, app), home);
+  initializeExperienceHome(home);
+  assertOwnedExperienceHome(home);
+  const foreignHome = join(root, 'foreign-home');
+  mkdirSync(foreignHome);
+  writeFileSync(join(foreignHome, 'keep.txt'), 'do not touch');
+  assert.throws(() => initializeExperienceHome(foreignHome), /已存在其他文件且没有本管理器标记/);
+  assert.equal(readFileSync(join(foreignHome, 'keep.txt'), 'utf8'), 'do not touch');
+  assert.throws(() => assertOwnedExperienceHome(foreignHome), /缺少有效的本管理器所有权标记/);
   assert.throws(() => validateExperienceHome(join(app, 'inside'), app), /必须与当前代码目录完全分离/);
   const junction = join(root, 'app-junction');
   symlinkSync(app, junction, 'junction');
@@ -54,6 +62,7 @@ try {
   writeFileSync(join(brokenKeyDir, 'ai-setup.json'), '{}');
   assert.throws(() => seedExperienceData(brokenKeyDir), /独立密钥缺失/);
   const rollbackHome = join(root, 'rollback-home');
+  initializeExperienceHome(rollbackHome);
   const releases = join(rollbackHome, 'releases');
   const oldRelease = join(releases, 'old-sha');
   const newRelease = join(releases, 'new-sha');
@@ -70,6 +79,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'previous.json'), 'utf8')).sha, 'new');
   // 端口占用必须拒绝启动，不尝试连接或终止占用端口的未知服务。
   const portHome = join(root, 'port-home');
+  initializeExperienceHome(portHome);
   const portReleases = join(portHome, 'releases');
   const portRelease = join(portReleases, 'test-release');
   mkdirSync(join(portRelease, 'server', 'src'), { recursive: true });
@@ -86,6 +96,7 @@ try {
 
   // 服务身份不匹配时 stop 必须拒绝，不能误杀未知进程。
   const stopHome = join(root, 'stop-home');
+  initializeExperienceHome(stopHome);
   mkdirSync(stopHome);
   const apiProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
   const webProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
@@ -101,6 +112,7 @@ try {
     await assert.rejects(() => stopExperience({ home: stopHome }), /服务身份与体验记录不一致/);
     process.kill(process.pid, 0);
     const malformedHome = join(root, 'malformed-runtime-home');
+  initializeExperienceHome(malformedHome);
     mkdirSync(malformedHome);
     writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
       instanceId: '12345678-1234-1234-1234-123456789012',
