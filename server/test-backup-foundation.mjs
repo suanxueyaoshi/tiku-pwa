@@ -116,7 +116,7 @@ try {
   const protectedManifestPath = join(protectedBundlePath, 'manifest.json');
   const tamperedManifest = JSON.parse(readFileSync(protectedManifestPath, 'utf8'));
   tamperedManifest.appVersion = 'attacker-modified';
-  writeFileSync(protectedManifestPath, JSON.stringify(tamperedManifest, null, 2) + '\\n');
+  writeFileSync(protectedManifestPath, JSON.stringify(tamperedManifest, null, 2) + '\n');
   await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: testPassphrase }), /password_or_authentication_invalid/);
   await assert.rejects(() => createBackupBundle({
     state: sourceState, dataDir: root, destination: join(root, 'weak-password-bundle'),
