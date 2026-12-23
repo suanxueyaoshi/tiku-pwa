@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, lstatSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { scanLocalData } from './local-data-inventory.mjs';
 
 const temp = mkdtempSync(join(tmpdir(), 'tiku-inventory-'));
 let passed = 0;
-function test(name, fn) { fn(); passed++; console.log('  ✓ ' + name); }
 function hashTree(root) {
   const rows = [];
   function visit(dir) {
