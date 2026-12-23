@@ -215,6 +215,11 @@ export async function rollbackExperience({ home = defaultHome() } = {}) {
 export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
   const p = paths(home);
+  for (const dir of [p.releases, p.data, p.logs]) {
+    if (!existsSync(dir) || lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory()) {
+      fail('EXPERIENCE_PATH_UNSAFE', '体验目录结构缺失或包含符号链接/非目录路径；拒绝启动');
+    }
+  }
   if (!existsSync(p.active) || lstatSync(p.active).isSymbolicLink() || !lstatSync(p.active).isFile()) fail('EXPERIENCE_NOT_PREPARED', '体验版本记录不存在或不安全；请先运行 prepare');
   const active = JSON.parse(readFileSync(p.active, 'utf8')), release = resolve(active.releaseDir);
   if (!isInside(p.releases, release) || !existsSync(join(release, 'server', 'src', 'app.js')) ||
