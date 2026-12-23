@@ -35,7 +35,7 @@ try {
     assert.deepEqual(store.snapshot().sessions, []);
     assert.deepEqual(store.snapshot().presence, []);
     console.log('PGLITE_FLUSH_OK');
-    process.exit(0);
+    process.exitCode = 0;
   `);
   assert.equal(write.status, 0, `PGlite 写入进程失败：${write.stderr || write.stdout}`);
   assert.match(write.stdout, /PGLITE_FLUSH_OK/);
@@ -49,7 +49,7 @@ try {
     assert.deepEqual(state.sessions, []);
     assert.deepEqual(state.presence, []);
     console.log('PGLITE_REOPEN_OK');
-    process.exit(0);
+    process.exitCode = 0;
   `);
   assert.equal(read.status, 0, `PGlite 重开验证失败：${read.stderr || read.stdout}`);
   assert.match(read.stdout, /PGLITE_REOPEN_OK/);
