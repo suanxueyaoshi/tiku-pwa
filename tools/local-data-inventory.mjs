@@ -122,6 +122,8 @@ function inspectDatabase(root, dbPath, statePath) {
   const dbStat = safeStat(dbPath);
   if (!dbStat) { result.integrity = 'missing'; return result; }
   if (dbStat.isSymbolicLink() || !dbStat.isFile()) { result.integrity = 'unsafe-file-type'; return result; }
+  // WAL 模式可能需要 SQLite 创建/更新 -shm sidecar；为保证原目录零写入，发现 WAL sidecar 时拒绝打开。
+  if (safeStat(dbPath + '-wal') || safeStat(dbPath + '-shm')) { result.integrity = 'wal-sidecar-present-not-opened'; return result; }
   let db;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
