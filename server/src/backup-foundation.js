@@ -332,6 +332,13 @@ export async function verifyBackupBundle({ directory, password }) {
   const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'), 16 * 1024 * 1024);
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   if (manifest?.format !== 'tiku-backup' || manifest.version !== 2) throw new Error('backup_manifest_version_unsupported');
+  // 认证先于 state/附件读取：错误口令或被篡改的认证清单应尽早拒绝，
+  // 不应先为未通过认证的包消耗大量磁盘 I/O。
+  let authenticated = false;
+  if (manifest.authentication) {
+    if (password === undefined) throw new Error('backup_password_required');
+    authenticated = await verifyBackupAuthentication(manifest, password);
+  } else if (password !== undefined) throw new Error('backup_not_password_authenticated');
   if (manifest.components?.state !== true || manifest.components?.attachments !== true || manifest.components?.aiSetup !== false) {
     throw new Error('backup_manifest_components_unsupported');
   }
@@ -386,10 +393,5 @@ export async function verifyBackupBundle({ directory, password }) {
       manifest.counts?.attachments !== expectedIds.size) {
     throw new Error('backup_manifest_counts_mismatch');
   }
-  let authenticated = false;
-  if (manifest.authentication) {
-    if (password === undefined) throw new Error('backup_password_required');
-    authenticated = await verifyBackupAuthentication(manifest, password);
-  } else if (password !== undefined) throw new Error('backup_not_password_authenticated');
   return { ok: true, manifest, state, authenticated };
 }
