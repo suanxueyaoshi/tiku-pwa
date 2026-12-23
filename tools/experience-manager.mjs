@@ -179,12 +179,32 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
   for (const d of [p.releases, p.logs, p.data]) ensurePlainDirectory(d);
   const data = seedExperienceData(p.data);
   const staging = join(p.releases, '.staging-' + process.pid + '-' + randomUUID());
+  const archive = join(p.releases, '.archive-' + process.pid + '-' + randomUUID() + '.tar.gz');
   let moved = false;
+  let sha = '';
+  let sourceMethod = 'git-clone';
   try {
     try { run('gh', ['auth', 'status']); }
     catch { fail('GITHUB_AUTH_REQUIRED', '该 GitHub 仓库是私有仓库。本机 GitHub CLI 尚未完成登录，或登录无权访问仓库；请先完成 gh auth login，再重新运行。没有改动现有项目或数据。'); }
-    run('gh', ['repo', 'clone', 'suanxueyaoshi/tiku-pwa', staging, '--', '--depth', '1', '--branch', branch]);
-    const sha = run('git', ['rev-parse', 'HEAD'], staging);
+    try {
+      run('gh', ['repo', 'clone', 'suanxueyaoshi/tiku-pwa', staging, '--', '--depth', '1', '--branch', branch]);
+      sha = run('git', ['rev-parse', 'HEAD'], staging);
+    } catch (cloneError) {
+      // github.com 的 Git 传输不可达时，使用同一 GitHub CLI 登录态经 api.github.com
+      // 获取分支当前 SHA，再按不可变 SHA 下载归档；不使用未验证的分支浮动内容。
+      rmSync(staging, { recursive: true, force: true });
+      ensurePlainDirectory(staging);
+      const encodedBranch = encodeURIComponent(branch);
+      sha = run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/commits/' + encodedBranch, '--jq', '.sha']);
+      if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', 'GitHub API 返回的代码版本 SHA 无效');
+      run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/tarball/' + sha, '--output', archive]);
+      run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
+      sourceMethod = 'github-api-tarball';
+      if (!existsSync(join(staging, 'server', 'src', 'app.js'))) {
+        fail('EXPERIENCE_ARCHIVE_INVALID', 'GitHub API 源码归档缺少应用入口；拒绝安装');
+      }
+      console.log('Git 克隆不可用，已通过 GitHub API 按固定提交 SHA 获取源码归档：' + sha);
+    }
     if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', '下载的代码版本 SHA 无效');
     if (!existsSync(join(staging, 'server', 'package-lock.json'))) fail('EXPERIENCE_LOCK_MISSING', '下载版本缺少 server/package-lock.json；拒绝无锁安装');
     if (process.platform === 'win32') {
@@ -200,9 +220,10 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
       writeJsonAtomic(p.previous, JSON.parse(readFileSync(p.active, 'utf8')));
     }
     writeJsonAtomic(p.active, { sha, branch, releaseDir: release, activatedAt: new Date().toISOString() });
-    return { home, sha, releaseDir: release, dataDir: data.dataDir, updated: true };
+    return { home, sha, releaseDir: release, dataDir: data.dataDir, updated: true, sourceMethod };
   } catch (e) {
     if (!moved) rmSync(staging, { recursive: true, force: true });
+    rmSync(archive, { force: true });
     throw e;
   }
 }
@@ -360,7 +381,7 @@ function cli() {
     const branch = parsePrepareBranch(args);
     return prepareExperience({ home, branch }).then((r) => {
       console.log('独立体验代码已准备完成（未启动服务）。');
-      console.log('代码分支：' + branch);
+      console.log('代码分支：' + branch); console.log('源码获取方式：' + r.sourceMethod);
       console.log('代码版本：' + r.sha); console.log('体验数据：' + r.dataDir); console.log('体验目录：' + r.home);
       console.log('原项目目录、正式数据、账号与 AI 密钥均未复制或修改。');
     });
