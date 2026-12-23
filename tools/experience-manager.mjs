@@ -197,7 +197,20 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
       const encodedBranch = encodeURIComponent(branch);
       sha = run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/commits/' + encodedBranch, '--jq', '.sha']);
       if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', 'GitHub API 返回的代码版本 SHA 无效');
-      run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/tarball/' + sha, '--output', archive]);
+      const archiveResult = spawnSync('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/tarball/' + sha], {
+        env: safeChildEnv({}), encoding: 'buffer', windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 100 * 1024 * 1024,
+      });
+      if (archiveResult.error || archiveResult.status !== 0) {
+        const detail = String(archiveResult.stderr || archiveResult.error?.message || '未知错误').slice(-4000);
+        fail('EXPERIENCE_ARCHIVE_DOWNLOAD_FAILED', 'GitHub API 源码归档下载失败（退出码 ' + archiveResult.status + '）：' + detail);
+      }
+      const archiveBytes = archiveResult.stdout;
+      if (!Buffer.isBuffer(archiveBytes) || archiveBytes.length < 1024 ||
+          archiveBytes[0] !== 0x1f || archiveBytes[1] !== 0x8b) {
+        fail('EXPERIENCE_ARCHIVE_INVALID', 'GitHub API 返回的源码归档为空、过小或不是有效 gzip 数据；拒绝解压');
+      }
+      writeFileSync(archive, archiveBytes, { flag: 'wx' });
       run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
       rmSync(archive, { force: true });
       sourceMethod = 'github-api-tarball';
