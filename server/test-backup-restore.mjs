@@ -48,7 +48,7 @@ try {
   assert.equal(store.validSnapshot({ ...backup, sessions: {} }), false, '会话字段若存在必须为数组');
   assert.equal(store.validSnapshot({ ...backup, seq: -1 }), false, '序号不得为负数');
 
-  console.log(JSON.stringify({ ok: true, checks: 10 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 14 }, null, 2));
 } finally {
   db?.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
