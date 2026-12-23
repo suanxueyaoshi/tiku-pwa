@@ -207,12 +207,13 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
   const rootStat = safeStat(sourceRoot);
   if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error('源目录必须是存在的普通目录，不能是符号链接');
   const realRoot = realpathSync(sourceRoot);
-  if (realRoot !== sourceRoot) throw new Error('源目录路径的祖先包含符号链接；请使用真实物理路径');
+  // Windows 路径大小写不敏感：realpath 可能返回磁盘上的规范大小写，不能直接做字符串比较。
+  if (normalizedKey(realRoot) !== normalizedKey(sourceRoot)) throw new Error('源目录路径的祖先包含符号链接；请使用真实物理路径');
   const statePath = resolve(stateFile || join(realRoot, 'state.json'));
   const databasePath = resolve(dbFile || join(realRoot, 'state.db'));
   if (!inside(realRoot, statePath) || !inside(realRoot, databasePath)) throw new Error('状态文件和数据库文件必须位于源目录内');
   const rootAgain = realpathSync(sourceRoot);
-  if (rootAgain !== realRoot) throw new Error('源目录在检查期间发生变化');
+  if (normalizedKey(rootAgain) !== normalizedKey(realRoot)) throw new Error('源目录在检查期间发生变化');
   const filesBefore = await walk(realRoot);
   const report = {
     schemaVersion: 1,
