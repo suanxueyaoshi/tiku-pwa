@@ -97,7 +97,6 @@ try {
   // 服务身份不匹配时 stop 必须拒绝，不能误杀未知进程。
   const stopHome = join(root, 'stop-home');
   initializeExperienceHome(stopHome);
-  mkdirSync(stopHome);
   const apiProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
   const webProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
   await Promise.all([
@@ -113,8 +112,7 @@ try {
     process.kill(process.pid, 0);
     const malformedHome = join(root, 'malformed-runtime-home');
   initializeExperienceHome(malformedHome);
-    mkdirSync(malformedHome);
-    writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
+      writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
       instanceId: '12345678-1234-1234-1234-123456789012',
       sha: 'a'.repeat(40), apiPid: process.pid, webPid: process.pid,
       apiPort: apiProbe.address().port, webPort: webProbe.address().port,
