@@ -7,7 +7,7 @@
 - 代码按 Git commit SHA 安装到体验目录的 releases/<sha>。
 - 体验数据库、JSON 状态、附件、备份和独立 AI KEK 放在体验目录的 data/。
 - active.json 只切换当前代码版本；更新失败时不会切换当前版本，也不会改写体验数据。
-- 更新通过公开 HTTPS Git clone 获取集成分支，并在切换前执行 npm ci。
+- 仓库为私有仓库；更新通过本机 GitHub CLI 已登录账号获取集成分支，并在切换前执行 npm ci。不会把 GitHub token 写入配置或传给服务子进程。
 - 只使用 SQLite，明确设置 STORE=sqlite；PGlite 不作为默认体验存储。
 - 子进程只继承必要的 Windows/Node 系统环境变量，不继承宿主机 AI Key、数据库连接串或其他应用配置。
 - API 与页面分别使用独立端口；端口冲突即停止，不连接或终止未知进程。
@@ -16,7 +16,7 @@
 
 ## Windows 使用方式
 
-在已下载的项目代码目录中打开 PowerShell，执行：
+在已下载的项目代码目录中打开 PowerShell。首次使用前，本机 GitHub CLI 必须登录并有权读取该私有仓库（`gh auth status` 可检查）；未登录时先执行 `gh auth login`。然后执行：
 
 ```powershell
 node tools/experience-manager.mjs prepare
