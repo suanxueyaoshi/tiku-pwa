@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportStateSnapshot, validateStateSnapshot, inventoryAttachments } from './src/backup-foundation.js';
+import { exportStateSnapshot, validateStateSnapshot, inventoryAttachments, createBackupBundle } from './src/backup-foundation.js';
 
 const state = {
   users: [], classes: [], members: [], questions: [], assignments: [], submissions: [],
@@ -61,7 +61,38 @@ try {
     dataDir: root,
     files: [{ id: linkId, status: 'ready', storageKey: join(filesDir, linkId), size: data.length }],
   }), /plain_file/);
-  console.log(JSON.stringify({ ok: true, checks: 19 }, null, 2));
+
+  const bundlePath = join(root, 'bundle');
+  const sourceState = {
+    ...state,
+    users: [{ id: 'teacher-1' }],
+    questions: [{ id: 'question-1' }],
+    files: [
+      { id, ownerId: 'teacher-1', name: 'sample.pdf', size: data.length, status: 'ready', storageKey: filePath },
+      { id: 'partial', ownerId: 'teacher-1', name: 'unfinished.pdf', size: 999, status: 'uploading', storageKey: join(filesDir, 'partial') },
+    ],
+  };
+  const manifest = await createBackupBundle({
+    state: sourceState,
+    dataDir: root,
+    destination: bundlePath,
+    createdAt: '2026-12-23T12:00:00.000Z',
+    appVersion: 'test',
+  });
+  const savedStateBytes = readFileSync(join(bundlePath, 'state.json'));
+  const savedState = JSON.parse(savedStateBytes.toString('utf8'));
+  assert.equal(manifest.format, 'tiku-backup');
+  assert.equal(manifest.version, 2);
+  assert.equal(manifest.components.aiSetup, false, 'manifest 必须明确说明 AI 配置未包含');
+  assert.equal(manifest.state.sha256, (await import('node:crypto')).createHash('sha256').update(savedStateBytes).digest('hex'));
+  assert.equal(savedState.files.length, 1, '未完成上传不得进入备份');
+  assert.equal(savedState.files[0].storageKey, 'files/sample-1', '备份内不得保存本机绝对路径');
+  assert.equal('sessions' in savedState, false);
+  assert.equal('presence' in savedState, false);
+  assert.deepEqual(readFileSync(join(bundlePath, 'files', id)), data);
+  assert.equal(manifest.attachments[0].sha256, inventory[0].sha256);
+  assert.equal(statSync(join(bundlePath, 'manifest.json')).isFile(), true);
+  console.log(JSON.stringify({ ok: true, checks: 29 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
