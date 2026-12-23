@@ -121,7 +121,7 @@ function findWindowsGnuTar() {
         candidates.push(resolve(dirname(gitPath), '..', '..', 'usr', 'bin', 'tar.exe'));
       }
     } catch {}
-    candidates.push(resolve(process.env.ProgramFiles || 'C:\\\\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
+    candidates.push(resolve(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
   }
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
@@ -278,7 +278,7 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
       run('npm', ['ci', '--no-audit', '--no-fund'], join(staging, 'server'));
     }
     const release = join(p.releases, sha);
-    if (existsSync(release)) rmSync(staging, { recursive: true, force: true });
+    if (existsSync(release)) cleanupOwnedTemporaryPath(staging, p.releases);
     else { renameSync(staging, release); moved = true; }
     if (existsSync(p.active)) {
       if (lstatSync(p.active).isSymbolicLink() || !lstatSync(p.active).isFile()) fail('EXPERIENCE_ACTIVE_UNSAFE', '当前版本记录不是普通文件；拒绝更新');
