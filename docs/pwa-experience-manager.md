@@ -18,7 +18,7 @@
 
 如果现有项目目录里还没有本管理器文件，不要切换原项目分支，也不要把本 PR 的文件覆盖进去。先把管理器本身单独克隆到一个临时引导目录，再由它下载集成分支：
 
-\`\`\`powershell
+```powershell
 gh auth status
 $bootstrap = Join-Path $env:LOCALAPPDATA 'TikuPwaExperienceBootstrap'
 if (Test-Path $bootstrap) { throw "引导目录已存在，为保护已有文件请勿覆盖：$bootstrap" }
@@ -26,7 +26,7 @@ gh repo clone suanxueyaoshi/tiku-pwa $bootstrap -- --depth 1 --branch feat/isola
 Set-Location $bootstrap
 node tools/experience-manager.mjs prepare
 node tools/experience-manager.mjs start --open
-\`\`\`
+```
 
 上述引导目录只存放启动管理器的代码；真正运行的集成版本位于独立体验目录的 releases/ 下，持久数据位于 data/ 下。它们都不在原有项目目录内。
 
