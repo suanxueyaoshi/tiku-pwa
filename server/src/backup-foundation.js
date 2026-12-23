@@ -9,6 +9,7 @@ import { relative, resolve, sep } from 'node:path';
 
 const scryptAsync = promisify(scrypt);
 const AUTH_KDF = Object.freeze({ name: 'scrypt', N: 32768, r: 8, p: 1, keyLength: 32 });
+const MAX_STATE_BYTES = 128 * 1024 * 1024;
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -30,9 +31,13 @@ async function deriveBackupAuthKey(password, salt) {
 async function makeBackupAuthentication(manifest, password) {
   const salt = randomBytes(16);
   const key = await deriveBackupAuthKey(password, salt);
-  const tag = createHmac('sha256', key)
-    .update(Buffer.from('tiku-backup-auth-v1\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest('hex');
-  return { algorithm: 'hmac-sha256', kdf: { ...AUTH_KDF }, salt: salt.toString('hex'), tag };
+  try {
+    const tag = createHmac('sha256', key)
+      .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest('hex');
+    return { algorithm: 'hmac-sha256', kdf: { ...AUTH_KDF }, salt: salt.toString('hex'), tag };
+  } finally {
+    key.fill(0);
+  }
 }
 async function verifyBackupAuthentication(manifest, password) {
   const auth = manifest.authentication;
@@ -42,11 +47,15 @@ async function verifyBackupAuthentication(manifest, password) {
       !/^[a-f0-9]{32}$/i.test(String(auth.salt || '')) ||
       !/^[a-f0-9]{64}$/i.test(String(auth.tag || ''))) throw new Error('backup_authentication_metadata_invalid');
   const key = await deriveBackupAuthKey(password, Buffer.from(auth.salt, 'hex'));
-  const expected = createHmac('sha256', key)
-    .update(Buffer.from('tiku-backup-auth-v1\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest();
-  const supplied = Buffer.from(auth.tag, 'hex');
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new Error('backup_password_or_authentication_invalid');
-  return true;
+  try {
+    const expected = createHmac('sha256', key)
+      .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest();
+    const supplied = Buffer.from(auth.tag, 'hex');
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new Error('backup_password_or_authentication_invalid');
+    return true;
+  } finally {
+    key.fill(0);
+  }
 }
 
 const REQUIRED_ARRAYS = [
@@ -169,6 +178,7 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
     await mkdir(resolve(destination, 'files'), { recursive: false, mode: 0o700 });
 
     const stateBytes = Buffer.from(JSON.stringify(portableState), 'utf8');
+    if (stateBytes.length > MAX_STATE_BYTES) throw new Error('backup_state_too_large');
     const statePath = resolve(destination, 'state.json');
     await writeFile(statePath, stateBytes, { flag: 'wx', mode: 0o600 });
 
@@ -292,7 +302,7 @@ export async function verifyBackupBundle({ directory, password }) {
   }
   if (!/^[a-f0-9]{64}$/i.test(String(manifest.state.sha256 || ''))) throw new Error('backup_manifest_state_hash_invalid');
 
-  const stateBytes = await readRegularFile(resolve(root, 'state.json'));
+  const stateBytes = await readRegularFile(resolve(root, 'state.json'), MAX_STATE_BYTES);
   if (stateBytes.length !== manifest.state.size || createHash('sha256').update(stateBytes).digest('hex') !== manifest.state.sha256) {
     throw new Error('backup_state_hash_mismatch');
   }
