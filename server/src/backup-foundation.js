@@ -1,10 +1,53 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import { constants as FS } from 'node:fs';
 import { createReadStream, lstatSync, realpathSync, readdirSync } from 'node:fs';
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { relative, resolve, sep } from 'node:path';
+
+const scryptAsync = promisify(scrypt);
+const AUTH_KDF = Object.freeze({ name: 'scrypt', N: 32768, r: 8, p: 1, keyLength: 32 });
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
+  return JSON.stringify(value);
+}
+function unsignedManifest(manifest) {
+  const { authentication, ...unsigned } = manifest;
+  return unsigned;
+}
+async function deriveBackupAuthKey(password, salt) {
+  if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password, 'utf8') > 1024) {
+    throw new Error('backup_password_must_be_12_to_1024_bytes');
+  }
+  return Buffer.from(await scryptAsync(password, salt, AUTH_KDF.keyLength, {
+    N: AUTH_KDF.N, r: AUTH_KDF.r, p: AUTH_KDF.p, maxmem: 64 * 1024 * 1024,
+  }));
+}
+async function makeBackupAuthentication(manifest, password) {
+  const salt = randomBytes(16);
+  const key = await deriveBackupAuthKey(password, salt);
+  const tag = createHmac('sha256', key)
+    .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest('hex');
+  return { algorithm: 'hmac-sha256', kdf: { ...AUTH_KDF }, salt: salt.toString('hex'), tag };
+}
+async function verifyBackupAuthentication(manifest, password) {
+  const auth = manifest.authentication;
+  if (auth.algorithm !== 'hmac-sha256' || auth.kdf?.name !== 'scrypt' ||
+      auth.kdf.N !== AUTH_KDF.N || auth.kdf.r !== AUTH_KDF.r ||
+      auth.kdf.p !== AUTH_KDF.p || auth.kdf.keyLength !== AUTH_KDF.keyLength ||
+      !/^[a-f0-9]{32}$/i.test(String(auth.salt || '')) ||
+      !/^[a-f0-9]{64}$/i.test(String(auth.tag || ''))) throw new Error('backup_authentication_metadata_invalid');
+  const key = await deriveBackupAuthKey(password, Buffer.from(auth.salt, 'hex'));
+  const expected = createHmac('sha256', key)
+    .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest();
+  const supplied = Buffer.from(auth.tag, 'hex');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new Error('backup_password_or_authentication_invalid');
+  return true;
+}
 
 const REQUIRED_ARRAYS = [
   'users', 'classes', 'members', 'questions', 'assignments',
@@ -104,7 +147,7 @@ export async function inventoryAttachments({ files, dataDir }) {
  * 不含 AI 配置/KEK；调用方应将该能力作为独立可选加密组件处理。
  * destination 必须是调用方创建的隔离 staging 路径的最终子目录，且不能已存在。
  */
-export async function createBackupBundle({ state, dataDir, destination, createdAt = new Date().toISOString(), appVersion = 'unknown' }) {
+export async function createBackupBundle({ state, dataDir, destination, createdAt = new Date().toISOString(), appVersion = 'unknown', password }) {
   if (typeof destination !== 'string' || !destination) throw new TypeError('destination_required');
   if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) throw new TypeError('invalid_created_at');
   if (typeof appVersion !== 'string' || appVersion.length > 100) throw new TypeError('invalid_app_version');
@@ -172,6 +215,7 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
         attachments: attachments.length,
       },
     };
+    if (password !== undefined) manifest.authentication = await makeBackupAuthentication(manifest, password);
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
     await writeFile(resolve(destination, 'manifest.json'), manifestBytes, { flag: 'wx', mode: 0o600 });
     return manifest;
@@ -219,7 +263,7 @@ async function hashRegularFile(filePath, expectedSize) {
 }
 
 /** 对已生成或导入的备份目录做读回校验；不修改目录中的任何内容。 */
-export async function verifyBackupBundle({ directory }) {
+export async function verifyBackupBundle({ directory, password }) {
   if (typeof directory !== 'string' || !directory) throw new TypeError('directory_required');
   const root = resolve(directory);
   const rootInfo = lstatSync(root);
@@ -294,5 +338,10 @@ export async function verifyBackupBundle({ directory }) {
       manifest.counts?.attachments !== expectedIds.size) {
     throw new Error('backup_manifest_counts_mismatch');
   }
-  return { ok: true, manifest, state };
+  let authenticated = false;
+  if (manifest.authentication) {
+    if (password === undefined) throw new Error('backup_password_required');
+    authenticated = await verifyBackupAuthentication(manifest, password);
+  } else if (password !== undefined) throw new Error('backup_not_password_authenticated');
+  return { ok: true, manifest, state, authenticated };
 }
