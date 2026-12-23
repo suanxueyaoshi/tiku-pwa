@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
@@ -19,8 +19,13 @@ try {
     /路径不安全/,
     'path traversal is rejected',
   );
+  await assert.rejects(
+    createReleaseManifest({ root, allowlist: ['..\\notes.txt'], version: 'test-1' }),
+    /无效路径|路径不安全/,
+    'Windows-style path separators are rejected',
+  );
 
-  await assert.rejects(\n    createReleaseManifest({ root, allowlist: ['..\\\\notes.txt'], version: 'test-1' }),\n    /无效路径|路径不安全/,\n    'Windows-style path separators are rejected',\n  );\n\n  await mkdir(join(root, 'linked'), { recursive: true });
+  await mkdir(join(root, 'linked'), { recursive: true });
   await symlink(join(root, 'app', 'main.js'), join(root, 'linked', 'payload.js'));
   await assert.rejects(
     createReleaseManifest({ root, allowlist: ['linked/payload.js'], version: 'test-1' }),
@@ -39,7 +44,7 @@ try {
 
   await writeFile(join(root, 'app', 'main.js'), 'modified payload');
   assert.equal(await verifyReleaseFiles({ root, manifest }), false, 'modified file fails SHA-256 verification');
-  console.log('release artifact integrity: 7 checks passed');
+  console.log('release artifact integrity: 8 checks passed');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
