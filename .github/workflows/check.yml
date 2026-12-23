@@ -93,7 +93,7 @@ jobs:
         run: node --check tools/launch-pwa-safe.mjs
       - name: Run synthetic end-to-end startup test
         run: node tools/launch-pwa-safe.e2e.test.mjs
-local-discovery-windows:
+  local-discovery-windows:
     # 只验证本机环境发现脚本；测试仅使用 CI 临时合成目录，不接触真实用户数据。
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: windows-latest
