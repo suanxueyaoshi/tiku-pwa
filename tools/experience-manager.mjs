@@ -75,6 +75,7 @@ export function seedExperienceData(dataDir) {
     attempts: [], changes: [], presence: [], files: [], backups: [], settings: [], audit: [],
     seq: 0, sessions: [],
   };
+  if (existsSync(stateFile) !== existsSync(dbFile)) fail('EXPERIENCE_STORE_INCOMPLETE', '体验 JSON 状态与 SQLite 数据库只存在其中一个；为避免自动补空文件覆盖数据，拒绝启动');
   if (!existsSync(stateFile)) writeFileSync(stateFile, JSON.stringify(empty, null, 2), { flag: 'wx' });
   else if (lstatSync(stateFile).isSymbolicLink() || !lstatSync(stateFile).isFile()) fail('EXPERIENCE_STATE_UNSAFE', '体验 state.json 不是普通文件');
   if (!existsSync(dbFile)) {
@@ -92,11 +93,16 @@ export function seedExperienceData(dataDir) {
       if (!db.prepare('SELECT json FROM state WHERE id=1').get()?.json) fail('EXPERIENCE_DB_INVALID', '体验数据库缺少状态记录');
     } finally { db.close(); }
   }
+  const aiSetupFile = join(dataDir, 'ai-setup.json');
+  if (!existsSync(kekFile) && existsSync(aiSetupFile)) fail('EXPERIENCE_KEY_MISSING', '体验环境已有 AI 配置但独立密钥缺失；拒绝生成新密钥以免旧配置无法解密');
   if (!existsSync(kekFile)) writeFileSync(kekFile, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
   else {
     if (lstatSync(kekFile).isSymbolicLink() || !lstatSync(kekFile).isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
     const keyBytes = Buffer.from(readFileSync(kekFile, 'utf8').trim(), 'base64');
     if (keyBytes.length !== 32) fail('EXPERIENCE_KEY_INVALID', '体验 AI 密钥文件格式无效；拒绝让服务端自动生成替代密钥');
+  }
+  if (existsSync(aiSetupFile) && (lstatSync(aiSetupFile).isSymbolicLink() || !lstatSync(aiSetupFile).isFile())) {
+    fail('EXPERIENCE_AI_SETUP_UNSAFE', '体验 AI 配置不是普通文件');
   }
   return { dataDir, stateFile, dbFile, pgliteDir: join(dataDir, 'pglite') };
 }
