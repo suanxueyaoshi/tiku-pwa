@@ -311,6 +311,16 @@ export const audit = {
   list: (limit = 100) => state.audit.slice(0, Math.max(1, Math.min(500, Number(limit) || 100))),
 };
 
+// 显式持久化屏障：供备份/恢复流程和测试等待真实写盘，不依赖固定延时。
+export async function flushStore() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (pg) {
+    await pg.query('INSERT INTO app_state(id,json) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET json=excluded.json', [JSON.stringify(state)]);
+    return;
+  }
+  flush();
+}
+
 export function snapshot() { return state; }
 export function restoreState(next) {
   if (!validSnapshot(next)) throw new Error('bad_backup');
