@@ -1,0 +1,244 @@
+// 独立 PWA 体验环境管理器：代码版本与体验数据分离，绝不读取/复制正式数据。
+import { spawn, spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const REPOSITORY = 'https://github.com/suanxueyaoshi/tiku-pwa.git';
+export const RELEASE_BRANCH = 'integration/product-release-2026-12';
+const APP_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
+const DEFAULT_API_PORT = 18765;
+const DEFAULT_WEB_PORT = 15177;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fail(code, message) { const e = new Error(message); e.code = code; throw e; }
+function canonical(p) {
+  const s = resolve(p).replaceAll('\\', '/');
+  return process.platform === 'win32' ? s.toLowerCase() : s;
+}
+export function isInside(parent, child) {
+  const rel = relative(canonical(parent), canonical(child));
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+}
+function defaultHome(env = process.env) {
+  const base = env.LOCALAPPDATA || env.USERPROFILE || homedir();
+  return resolve(env.TIKU_EXPERIENCE_HOME || join(base, 'TikuPwaExperience'));
+}
+export function validateExperienceHome(home, appRoot = APP_ROOT) {
+  const target = resolve(home), app = realpathSync(resolve(appRoot));
+  if (target === resolve(target, '..') || isInside(app, target) || isInside(target, app)) {
+    fail('EXPERIENCE_HOME_OVERLAP', '体验目录必须与当前代码目录完全分离；拒绝在项目目录内创建体验环境');
+  }
+  let cursor = target;
+  while (!existsSync(cursor)) {
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  if (lstatSync(cursor).isSymbolicLink()) fail('EXPERIENCE_HOME_LINK', '体验目录路径经过符号链接；为避免目录指向歧义，拒绝继续');
+  const resolvedTarget = resolve(realpathSync(cursor), relative(cursor, target));
+  if (isInside(app, resolvedTarget) || isInside(resolvedTarget, app)) {
+    fail('EXPERIENCE_HOME_OVERLAP', '体验目录解析后与代码目录重叠；拒绝继续');
+  }
+  return target;
+}
+function ensurePlainDirectory(path) {
+  if (existsSync(path)) {
+    const s = lstatSync(path);
+    if (s.isSymbolicLink() || !s.isDirectory()) fail('EXPERIENCE_PATH_UNSAFE', '体验路径不是普通目录：' + path);
+  } else mkdirSync(path, { recursive: true });
+}
+function run(command, args, cwd) {
+  const r = spawnSync(command, args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (r.error || r.status !== 0) {
+    const detail = String(r.stderr || r.stdout || r.error?.message || '未知错误').slice(-4000);
+    fail('EXPERIENCE_COMMAND_FAILED', command + ' 执行失败（退出码 ' + r.status + '）：' + detail);
+  }
+  return String(r.stdout || '').trim();
+}
+function writeJsonAtomic(file, value) {
+  const temp = file + '.' + process.pid + '.' + randomUUID() + '.tmp';
+  writeFileSync(temp, JSON.stringify(value, null, 2), { flag: 'wx' });
+  renameSync(temp, file);
+}
+export function seedExperienceData(dataDir) {
+  ensurePlainDirectory(dataDir);
+  for (const name of ['files', 'backups', 'pglite']) ensurePlainDirectory(join(dataDir, name));
+  const stateFile = join(dataDir, 'state.json'), dbFile = join(dataDir, 'state.db'), kekFile = join(dataDir, '.ai-kek');
+  const empty = {
+    users: [], classes: [], members: [], questions: [], assignments: [], submissions: [],
+    attempts: [], changes: [], presence: [], files: [], backups: [], settings: [], audit: [],
+    seq: 0, sessions: [],
+  };
+  if (!existsSync(stateFile)) writeFileSync(stateFile, JSON.stringify(empty, null, 2), { flag: 'wx' });
+  else if (lstatSync(stateFile).isSymbolicLink() || !lstatSync(stateFile).isFile()) fail('EXPERIENCE_STATE_UNSAFE', '体验 state.json 不是普通文件');
+  if (!existsSync(dbFile)) {
+    const db = new DatabaseSync(dbFile);
+    try {
+      db.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
+      db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(readFileSync(stateFile, 'utf8'));
+    } finally { db.close(); }
+  } else {
+    if (lstatSync(dbFile).isSymbolicLink() || !lstatSync(dbFile).isFile()) fail('EXPERIENCE_DB_UNSAFE', '体验数据库不是普通文件');
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const rows = db.prepare('PRAGMA quick_check').all();
+      if (rows.length !== 1 || rows[0].quick_check !== 'ok') fail('EXPERIENCE_DB_INVALID', '体验数据库完整性检查失败');
+      if (!db.prepare('SELECT json FROM state WHERE id=1').get()?.json) fail('EXPERIENCE_DB_INVALID', '体验数据库缺少状态记录');
+    } finally { db.close(); }
+  }
+  if (!existsSync(kekFile)) writeFileSync(kekFile, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
+  else if (lstatSync(kekFile).isSymbolicLink() || !lstatSync(kekFile).isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
+  return { dataDir, stateFile, dbFile, pgliteDir: join(dataDir, 'pglite') };
+}
+function safeChildEnv(extra) {
+  const env = {};
+  for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  Object.assign(env, extra);
+  return env;
+}
+function assertPort(port, label) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) fail('EXPERIENCE_PORT_INVALID', label + ' 端口无效');
+}
+async function assertPortFree(port, label) {
+  const net = await import('node:net');
+  await new Promise((ok, bad) => {
+    const s = net.createServer();
+    s.once('error', (e) => bad(e.code === 'EADDRINUSE' ? new Error(label + ' 端口 ' + port + ' 已被占用；不会连接或终止未知进程。') : e));
+    s.listen(port, '127.0.0.1', () => s.close((e) => e ? bad(e) : ok()));
+  });
+}
+function paths(home) {
+  return { releases: join(home, 'releases'), data: join(home, 'data'), logs: join(home, 'logs'), active: join(home, 'active.json'), runtime: join(home, 'runtime.json') };
+}
+export async function prepareExperience({ home = defaultHome(), appRoot = APP_ROOT, branch = RELEASE_BRANCH } = {}) {
+  home = validateExperienceHome(home, appRoot);
+  ensurePlainDirectory(home);
+  const p = paths(home);
+  for (const d of [p.releases, p.logs, p.data]) ensurePlainDirectory(d);
+  const data = seedExperienceData(p.data);
+  const staging = join(p.releases, '.staging-' + process.pid + '-' + randomUUID());
+  let moved = false;
+  try {
+    run('git', ['clone', '--depth', '1', '--branch', branch, REPOSITORY, staging]);
+    const sha = run('git', ['rev-parse', 'HEAD'], staging);
+    if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', '下载的代码版本 SHA 无效');
+    if (!existsSync(join(staging, 'server', 'package-lock.json'))) fail('EXPERIENCE_LOCK_MISSING', '下载版本缺少 server/package-lock.json；拒绝无锁安装');
+    run('npm', ['ci', '--no-audit', '--no-fund'], join(staging, 'server'));
+    const release = join(p.releases, sha);
+    if (existsSync(release)) rmSync(staging, { recursive: true, force: true });
+    else { renameSync(staging, release); moved = true; }
+    writeJsonAtomic(p.active, { sha, branch, releaseDir: release, activatedAt: new Date().toISOString() });
+    return { home, sha, releaseDir: release, dataDir: data.dataDir, updated: true };
+  } catch (e) {
+    if (!moved) rmSync(staging, { recursive: true, force: true });
+    throw e;
+  }
+}
+async function requestJson(url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(1000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function waitFor(url, instanceId, owned, label) {
+  const until = Date.now() + 20000;
+  while (Date.now() < until) {
+    if (owned.spawnError || owned.child.exitCode !== null || owned.child.signalCode) {
+      fail('EXPERIENCE_CHILD_EXITED', label + ' 进程提前退出：' + (owned.spawnError?.message || owned.child.exitCode || owned.child.signalCode));
+    }
+    try { if ((await requestJson(url))?.instanceId === instanceId) return; } catch {}
+    await sleep(250);
+  }
+  fail('EXPERIENCE_HEALTH_FAILED', label + ' 未通过本次启动实例身份检查');
+}
+function startChild(script, cwd, env, logFile) {
+  const fd = openSync(logFile, 'a');
+  try {
+    const child = spawn(process.execPath, [script], { cwd, env, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
+    const owned = { child, spawnError: null };
+    child.once('error', (e) => { owned.spawnError = e; });
+    child.unref();
+    return owned;
+  } finally { closeSync(fd); }
+}
+function killOwned(owned) {
+  if (!owned?.child || owned.child.exitCode !== null || owned.child.signalCode) return;
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(owned.child.pid), '/T', '/F'], { windowsHide: true });
+    else owned.child.kill('SIGTERM');
+  } catch {}
+}
+export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
+  const p = paths(resolve(home));
+  if (!existsSync(p.active)) fail('EXPERIENCE_NOT_PREPARED', '尚未准备体验版本，请先运行 prepare');
+  const active = JSON.parse(readFileSync(p.active, 'utf8')), release = resolve(active.releaseDir);
+  if (!isInside(p.releases, release) || !existsSync(join(release, 'server', 'src', 'app.js'))) fail('EXPERIENCE_RELEASE_INVALID', '当前体验版本路径无效；拒绝启动');
+  assertPort(apiPort, 'API'); assertPort(webPort, '页面');
+  if (apiPort === webPort) fail('EXPERIENCE_PORT_INVALID', '前后端端口不能相同');
+  await assertPortFree(apiPort, 'API'); await assertPortFree(webPort, '页面');
+  const data = seedExperienceData(p.data), instanceId = randomUUID();
+  const shared = {
+    DATA_DIR: data.dataDir, STATE_FILE: data.stateFile, DB_FILE: data.dbFile, PGLITE_DIR: data.pgliteDir,
+    STORE: 'sqlite', STRICT_STORAGE_PREFLIGHT: '1', HOST: '127.0.0.1',
+    NODE_ENV: 'development', AI_LOCAL_OPEN: '0', TIKU_EXPERIENCE_INSTANCE_ID: instanceId,
+  };
+  const apiEnv = safeChildEnv({ ...shared, PORT: String(apiPort) });
+  const webEnv = safeChildEnv({ ...shared, APP_ROOT: release, PORT: String(webPort), IDLE_MIN: '0', AI_BACKEND: 'http://127.0.0.1:' + apiPort });
+  const api = startChild(join(release, 'server', 'src', 'app.js'), release, apiEnv, join(p.logs, 'api.log'));
+  const web = startChild(join(release, 'tools', 'dev-server.mjs'), release, webEnv, join(p.logs, 'web.log'));
+  try {
+    await waitFor('http://127.0.0.1:' + apiPort + '/health', instanceId, api, 'API');
+    await waitFor('http://127.0.0.1:' + webPort + '/__experience-health', instanceId, web, 'PWA 页面');
+  } catch (e) { killOwned(web); killOwned(api); throw e; }
+  writeJsonAtomic(p.runtime, { instanceId, sha: active.sha, apiPid: api.child.pid, webPid: web.child.pid, apiPort, webPort, startedAt: new Date().toISOString() });
+  const url = 'http://127.0.0.1:' + webPort + '/';
+  if (openBrowser && process.platform === 'win32') {
+    const browser = spawn('cmd', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' });
+    browser.unref();
+  }
+  return { url, sha: active.sha, dataDir: data.dataDir, instanceId };
+}
+export async function stopExperience({ home = defaultHome() } = {}) {
+  const p = paths(resolve(home));
+  if (!existsSync(p.runtime)) return { stopped: false, reason: '没有运行记录' };
+  const r = JSON.parse(readFileSync(p.runtime, 'utf8'));
+  const checks = await Promise.all([
+    requestJson('http://127.0.0.1:' + r.apiPort + '/health').catch(() => null),
+    requestJson('http://127.0.0.1:' + r.webPort + '/__experience-health').catch(() => null),
+  ]);
+  if (checks.some((x) => x?.instanceId !== r.instanceId)) fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
+  for (const pid of [r.webPid, r.apiPid]) if (!Number.isInteger(pid) || pid < 1) fail('EXPERIENCE_PID_INVALID', '体验进程记录无效；未终止任何进程');
+  if (process.platform === 'win32') {
+    for (const pid of [r.webPid, r.apiPid]) {
+      const result = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' });
+      if (result.status !== 0) fail('EXPERIENCE_STOP_FAILED', '停止体验进程失败（PID ' + pid + '）');
+    }
+  } else for (const pid of [r.webPid, r.apiPid]) process.kill(pid, 'SIGTERM');
+  rmSync(p.runtime, { force: true });
+  return { stopped: true };
+}
+function cli() {
+  const [command = 'help', ...args] = process.argv.slice(2);
+  const h = args.find((x) => x.startsWith('--home='));
+  const home = h ? resolve(h.slice(7)) : defaultHome();
+  if (command === 'prepare' || command === 'update') return prepareExperience({ home }).then((r) => {
+    console.log('独立体验代码已准备完成（未启动服务）。');
+    console.log('代码版本：' + r.sha); console.log('体验数据：' + r.dataDir); console.log('体验目录：' + r.home);
+    console.log('原项目目录、正式数据、账号与 AI 密钥均未复制或修改。');
+  });
+  if (command === 'start') return startExperience({ home, openBrowser: args.includes('--open') }).then((r) => {
+    console.log('提库 PWA 独立体验环境已启动。'); console.log('访问地址：' + r.url);
+    console.log('代码版本：' + r.sha); console.log('体验数据：' + r.dataDir);
+    console.log('体验数据与代码版本分离；更新代码不会重建体验数据库。');
+  });
+  if (command === 'stop') return stopExperience({ home }).then((r) => console.log(r.stopped ? '体验服务已停止。' : r.reason));
+  console.log('用法：node tools/experience-manager.mjs prepare|update|start [--open] [--home=绝对路径]');
+  console.log('      node tools/experience-manager.mjs stop [--home=绝对路径]');
+}
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isMain) cli().catch((e) => { console.error('体验环境操作失败：' + (e.code || 'FAILED') + '：' + e.message); process.exitCode = 1; });
