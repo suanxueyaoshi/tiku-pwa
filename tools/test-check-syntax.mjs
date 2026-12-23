@@ -32,10 +32,14 @@ await test('新脚本是纯 Node，覆盖 src / tools / server/src', () => {
   assert.ok(!/spawn\([^)]*['"]powershell/.test(syntaxSrc), '脚本本体不该启动 powershell');
 });
 
-await test('CI 里没有任何 Windows 专有命令', () => {
-  assert.ok(!/powershell|\.ps1|\.cmd/.test(ciSrc), 'CI 里还有 Windows 命令');
-  assert.match(ciSrc, /runs-on: ubuntu-latest/);
-  assert.match(ciSrc, /node tools\/check\.mjs/);
+await test('Linux check job 不调用 Windows 专有命令', () => {
+  // 只检查 Ubuntu 的 check job；独立 Windows jobs 合法使用 pwsh/.ps1/.cmd。
+  const linuxCheckJob = ciSrc.match(/(?:^|\n)  check:\n([\s\S]*?)(?=\n  [A-Za-z0-9_-]+:\n|$)/)?.[1];
+  assert.ok(linuxCheckJob, '无法定位 Linux check job');
+  assert.ok(!/powershell|\.ps1|\.cmd/.test(linuxCheckJob), 'Linux check job 里还有 Windows 命令');
+  assert.match(linuxCheckJob, /runs-on: ubuntu-latest/);
+  assert.match(linuxCheckJob, /node tools\/check\.mjs/);
+  assert.match(ciSrc, /  local-discovery-windows:/, 'Windows 专项 job 应独立保留');
 });
 
 await test('实跑语法检查：全库通过', () => {

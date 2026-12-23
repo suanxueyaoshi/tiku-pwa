@@ -51,6 +51,22 @@ function load() {
     // 新建 SQLite 数据库尚无 state 行是正常的首次启动，不代表 SQLite 失效。
     // 保持空状态并继续使用 SQLite；只有查询/解析真正异常时才进入 JSON 回退。
     if (!row?.json) {
+      // An empty SQLite database may be newly created beside an existing JSON
+      // snapshot. Preserve and load that snapshot before treating this as a
+      // genuinely empty first run; otherwise the next write could overwrite it.
+      if (existsSync(file)) {
+        try {
+          const snapshot = JSON.parse(readFileSync(file, 'utf8'));
+          if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+            throw new Error('JSON 状态快照结构无效');
+          }
+          state = { ...empty, ...snapshot };
+        } catch {
+          state = empty;
+        }
+        activeStorageType = 'json';
+        return;
+      }
       state = empty;
       activeStorageType = 'sqlite';
       return;
