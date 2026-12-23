@@ -7,7 +7,6 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const REPOSITORY = 'https://github.com/suanxueyaoshi/tiku-pwa.git';
 export const RELEASE_BRANCH = 'integration/product-release-2026-12';
 const APP_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
 const DEFAULT_API_PORT = 18765;
@@ -195,6 +194,9 @@ async function waitFor(url, instanceId, owned, label) {
   fail('EXPERIENCE_HEALTH_FAILED', label + ' 未通过本次启动实例身份检查');
 }
 function startChild(script, cwd, env, logFile) {
+  if (existsSync(logFile) && (lstatSync(logFile).isSymbolicLink() || !lstatSync(logFile).isFile())) {
+    fail('EXPERIENCE_LOG_UNSAFE', '体验日志不是普通文件；拒绝写入：' + logFile);
+  }
   const fd = openSync(logFile, 'a');
   try {
     const child = spawn(process.execPath, [script], { cwd, env, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
@@ -205,7 +207,7 @@ function startChild(script, cwd, env, logFile) {
   } finally { closeSync(fd); }
 }
 function killOwned(owned) {
-  if (!owned?.child || owned.child.exitCode !== null || owned.child.signalCode) return;
+  if (!owned?.child || !Number.isInteger(owned.child.pid) || owned.child.exitCode !== null || owned.child.signalCode) return;
   try {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(owned.child.pid), '/T', '/F'], { windowsHide: true });
     else owned.child.kill('SIGTERM');
@@ -255,13 +257,14 @@ export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_
   };
   const apiEnv = safeChildEnv({ ...shared, PORT: String(apiPort) });
   const webEnv = safeChildEnv({ ...shared, APP_ROOT: release, PORT: String(webPort), IDLE_MIN: '0', AI_BACKEND: 'http://127.0.0.1:' + apiPort });
-  const api = startChild(join(release, 'server', 'src', 'app.js'), release, apiEnv, join(p.logs, 'api.log'));
-  const web = startChild(join(release, 'tools', 'dev-server.mjs'), release, webEnv, join(p.logs, 'web.log'));
+  let api, web;
   try {
+    api = startChild(join(release, 'server', 'src', 'app.js'), release, apiEnv, join(p.logs, 'api.log'));
+    web = startChild(join(release, 'tools', 'dev-server.mjs'), release, webEnv, join(p.logs, 'web.log'));
     await waitFor('http://127.0.0.1:' + apiPort + '/health', instanceId, api, 'API');
     await waitFor('http://127.0.0.1:' + webPort + '/__experience-health', instanceId, web, 'PWA 页面');
+    writeJsonAtomic(p.runtime, { instanceId, sha: active.sha, apiPid: api.child.pid, webPid: web.child.pid, apiPort, webPort, startedAt: new Date().toISOString() });
   } catch (e) { killOwned(web); killOwned(api); throw e; }
-  writeJsonAtomic(p.runtime, { instanceId, sha: active.sha, apiPid: api.child.pid, webPid: web.child.pid, apiPort, webPort, startedAt: new Date().toISOString() });
   const url = 'http://127.0.0.1:' + webPort + '/';
   if (openBrowser && process.platform === 'win32') {
     const browser = spawn('cmd', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' });
