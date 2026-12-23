@@ -168,7 +168,7 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
         attachments: attachments.length,
       },
     };
-    const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\\n', 'utf8');
+    const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
     await writeFile(resolve(destination, 'manifest.json'), manifestBytes, { flag: 'wx', mode: 0o600 });
     return manifest;
   } catch (error) {
