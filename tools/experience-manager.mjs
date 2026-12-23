@@ -90,7 +90,23 @@ export function seedExperienceData(dataDir) {
     try {
       const rows = db.prepare('PRAGMA quick_check').all();
       if (rows.length !== 1 || rows[0].quick_check !== 'ok') fail('EXPERIENCE_DB_INVALID', '体验数据库完整性检查失败');
-      if (!db.prepare('SELECT json FROM state WHERE id=1').get()?.json) fail('EXPERIENCE_DB_INVALID', '体验数据库缺少状态记录');
+      const row = db.prepare('SELECT json FROM state WHERE id=1').get();
+      if (!row?.json) fail('EXPERIENCE_DB_INVALID', '体验数据库缺少状态记录');
+      let dbState, fileState;
+      try {
+        dbState = JSON.parse(String(row.json));
+        fileState = JSON.parse(readFileSync(stateFile, 'utf8'));
+      } catch { fail('EXPERIENCE_STATE_INVALID', '体验 SQLite/JSON 状态无法解析；拒绝启动以保护体验数据'); }
+      const canonical = (value) => {
+        if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+        if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
+        return JSON.stringify(value);
+      };
+      if (!dbState || typeof dbState !== 'object' || Array.isArray(dbState) ||
+          !fileState || typeof fileState !== 'object' || Array.isArray(fileState) ||
+          canonical(dbState) !== canonical(fileState)) {
+        fail('EXPERIENCE_STATE_MISMATCH', '体验 SQLite 主状态与 JSON 快照不一致；拒绝启动，不自动选择或覆盖任何一份数据');
+      }
     } finally { db.close(); }
   }
   const aiSetupFile = join(dataDir, 'ai-setup.json');
