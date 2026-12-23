@@ -225,7 +225,19 @@ export async function verifyBackupBundle({ directory }) {
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('backup_root_not_plain_directory');
   if (!samePath(realpathSync(root), root)) throw new Error('backup_root_path_mismatch');
 
+  // 先验证整个包的顶层结构，尤其 files 必须是普通目录。
+  // 不能先跟随 files 符号链接读取附件，再在函数末尾才发现它是链接。
+  const rootEntries = readdirSync(root).sort();
+  if (rootEntries.length !== 3 || rootEntries[0] !== 'files' || rootEntries[1] !== 'manifest.json' || rootEntries[2] !== 'state.json') {
+    throw new Error('backup_root_contents_invalid');
+  }
+  const filesDir = resolve(root, 'files');
+  const dirInfo = lstatSync(filesDir);
+  if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('backup_files_directory_invalid');
+  if (!samePath(realpathSync(filesDir), filesDir)) throw new Error('backup_files_directory_path_mismatch');
+
   const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'));
+  if (manifestBytes.length > 16 * 1024 * 1024) throw new Error('backup_manifest_too_large');
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   if (manifest?.format !== 'tiku-backup' || manifest.version !== 2) throw new Error('backup_manifest_version_unsupported');
   if (manifest.components?.state !== true || manifest.components?.attachments !== true || manifest.components?.aiSetup !== false) {
@@ -273,9 +285,6 @@ export async function verifyBackupBundle({ directory }) {
   }
   if (stateIds.size !== expectedIds.size) throw new Error('backup_attachment_reference_count_mismatch');
 
-  const filesDir = resolve(root, 'files');
-  const dirInfo = lstatSync(filesDir);
-  if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('backup_files_directory_invalid');
   const actualIds = readdirSync(filesDir).sort();
   const listedIds = [...expectedIds].sort();
   if (actualIds.length !== listedIds.length || actualIds.some((id, index) => id !== listedIds[index])) {
