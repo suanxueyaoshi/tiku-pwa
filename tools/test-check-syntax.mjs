@@ -14,7 +14,7 @@ async function test(name, fn) {
 
 const checkSrc = readFileSync(new URL('../tools/check.mjs', import.meta.url), 'utf8');
 const syntaxSrc = readFileSync(new URL('../tools/check-syntax.mjs', import.meta.url), 'utf8');
-const ciSrc = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8');
+const ciSrc = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
 console.log('\n跨平台语法检查\n');
 
@@ -64,3 +64,4 @@ await test('底层机制确实能抓到语法错误（不是假通过）', () =>
 });
 
 console.log(`\n通过 ${passed} 项\n`);
+}
