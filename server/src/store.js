@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { exportStateSnapshot as makeBackupSnapshot, validateStateSnapshot, inventoryAttachments as inspectAttachments } from './backup-foundation.js';
 
 const file = process.env.STATE_FILE || join(process.cwd(), 'server', 'data', 'state.json');
 const empty = {
@@ -289,11 +290,17 @@ export const backups = {
 };
 
 export function validSnapshot(next) {
-  if (!next || typeof next !== 'object') return false;
-  for (const k of ['users', 'classes', 'members', 'questions', 'assignments', 'submissions', 'attempts', 'changes', 'presence', 'files', 'backups', 'settings', 'sessions']) {
-    if (!Array.isArray(next[k])) return false;
-  }
-  return typeof next.seq === 'number';
+  return validateStateSnapshot(next);
+}
+
+// 备份专用接口：快照深拷贝并冻结，不泄漏内部 state 引用。
+export function exportBackupSnapshot() {
+  return makeBackupSnapshot(state);
+}
+
+// 只读盘点当前状态引用的附件文件；不会复制、修改或删除文件。
+export async function inventoryBackupAttachments(dataDir) {
+  return inspectAttachments({ files: state.files, dataDir });
 }
 
 export const audit = {
