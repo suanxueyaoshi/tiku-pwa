@@ -152,6 +152,7 @@ $outFile = Join-Path ([IO.Path]::GetTempPath()) ('tiku-local-discovery-' + [guid
 $json = $report | ConvertTo-Json -Depth 12
 [IO.File]::WriteAllText($outFile, $json, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host '本机环境只读盘点完成。没有打开、读取或哈希任何数据文件。'
+Write-Output ('REPORT_PATH=' + $outFile)
 Write-Host ('本地报告：' + $outFile)
 Write-Host ('项目目录：' + $project)
 Write-Host ('发现数据目录候选：' + $candidates.Count)
