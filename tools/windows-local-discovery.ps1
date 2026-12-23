@@ -151,6 +151,18 @@ $report = [ordered]@{
 $outFile = Join-Path ([IO.Path]::GetTempPath()) ('tiku-local-discovery-' + [guid]::NewGuid().ToString('N') + '.json')
 $json = $report | ConvertTo-Json -Depth 12
 [IO.File]::WriteAllText($outFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+foreach ($candidate in $candidates) {
+  Write-Output ('DATA_DIR_CANDIDATE=' + $candidate.source + '|' + $candidate.value + '|' + $candidate.inspection.type)
+}
+foreach ($entry in $storeValues) {
+  Write-Output ('STORE_CANDIDATE=' + $entry.source + '|' + $entry.value)
+}
+foreach ($process in $processes) {
+  if ($process.processId) { Write-Output ('TIKU_PROCESS=' + $process.role + '|PID=' + $process.processId) }
+}
+foreach ($listener in $listeners) {
+  if ($listener.port) { Write-Output ('LISTENING_PORT=' + $listener.port + '|PID=' + $listener.processId) }
+}
 Write-Host '本机环境只读盘点完成。没有打开、读取或哈希任何数据文件。'
 Write-Output ('REPORT_PATH=' + $outFile)
 Write-Host ('本地报告：' + $outFile)
