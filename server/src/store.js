@@ -289,7 +289,8 @@ export const backups = {
   get: (id) => state.backups.find((b) => b.id === id),
 };
 
-export function validSnapshot(next) {
+// 独立的备份 schema 接口；保留现有 validSnapshot 行为，避免与兼容修复 PR 发生冲突。
+export function validateBackupSnapshot(next) {
   return validateStateSnapshot(next);
 }
 
