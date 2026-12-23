@@ -34,7 +34,8 @@ if (-not $node) {
     $results.Add('')
     $results.Add('[' + $check.Name + ']')
     try {
-      $outputLines = & node @($check.Args) 2>&1
+      $argsForCheck = $check.Args
+      $outputLines = & node $argsForCheck 2>&1
       $exitCode = $LASTEXITCODE
       foreach ($line in $outputLines) { $results.Add([string]$line) }
       $results.Add('退出码：' + $exitCode)
