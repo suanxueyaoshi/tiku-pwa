@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
@@ -34,7 +34,7 @@ try {
       assert.equal(verifyOwnedServiceProcess(probeChild.pid, probePort === 65535 ? 65534 : probePort + 1, probeScript), false);
       assert.equal(verifyOwnedServiceProcess(probeChild.pid, probePort, join(root, 'wrong-service.mjs')), false);
     } finally {
-      spawn('taskkill', ['/PID', String(probeChild.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      spawnSync('taskkill', ['/PID', String(probeChild.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
     }
   }
 
