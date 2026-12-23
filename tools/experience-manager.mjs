@@ -93,8 +93,8 @@ export function cleanupOwnedTemporaryPath(target, releasesDir) {
   const root = resolve(releasesDir);
   const path = resolve(target);
   const name = path.slice(path.lastIndexOf(sep) + 1);
-  const allowed = /^\\.staging-\\d+-[0-9a-f-]{36}$/i.test(name) ||
-    /^\\.archive-\\d+-[0-9a-f-]{36}\\.tar\\.gz$/i.test(name);
+  const allowed = /^\.staging-\d+-[0-9a-f-]{36}$/i.test(name) ||
+    /^\.archive-\d+-[0-9a-f-]{36}\.tar\.gz$/i.test(name);
   if (dirname(path) !== root || !allowed || !existsSync(root) ||
       lstatSync(root).isSymbolicLink() || !lstatSync(root).isDirectory()) {
     fail('EXPERIENCE_TEMP_CLEANUP_UNSAFE', '临时文件清理目标不属于本管理器本轮生成的 releases 直接子项；拒绝删除：' + path);
@@ -116,12 +116,12 @@ function findWindowsGnuTar() {
   if (process.platform === 'win32') {
     try {
       const gitPaths = spawnSync('where.exe', ['git'], { encoding: 'utf8', windowsHide: true }).stdout || '';
-      for (const gitPath of gitPaths.split(/\\r?\\n/).map((v) => v.trim()).filter(Boolean)) {
+      for (const gitPath of gitPaths.split(/\r?\n/).map((v) => v.trim()).filter(Boolean)) {
         candidates.push(resolve(dirname(gitPath), '..', 'usr', 'bin', 'tar.exe'));
         candidates.push(resolve(dirname(gitPath), '..', '..', 'usr', 'bin', 'tar.exe'));
       }
     } catch {}
-    candidates.push(resolve(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
+    candidates.push(resolve(process.env.ProgramFiles || 'C:\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
   }
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
@@ -140,6 +140,7 @@ function extractSourceArchive(archive, staging) {
     run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
   }
 }
+
 function writeJsonAtomic(file, value) {
   const temp = file + '.' + process.pid + '.' + randomUUID() + '.tmp';
   writeFileSync(temp, JSON.stringify(value, null, 2), { flag: 'wx' });
