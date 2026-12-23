@@ -27,6 +27,9 @@ jobs:
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
+      - run: node --check server/src/routes/diag.js
+      - run: node --check tools/diag-runtime.mjs
+      - run: node tools/test-runtime-diag.mjs
       - run: cd server && npm run test:smoke
       - run: cd server && npm run test:security
       - run: cd server && npm run test:pglite
