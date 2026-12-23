@@ -39,6 +39,7 @@ server/data/
 ai-setup.json
 ai-setup.json.bak-*
 tools/.ai-key.local
+tiku-local.config.json
 
 # ---------- 真实试卷与 OCR 原文 / 缓存 ----------
 *.pdf

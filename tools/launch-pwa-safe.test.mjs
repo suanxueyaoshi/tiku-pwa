@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import net from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
-import { startSafePwa } from './launch-pwa-safe.mjs';
+import { loadSafeLauncherEnv, startSafePwa } from './launch-pwa-safe.mjs';
 
-// 缺少外置数据路径时必须在启动任何子进程前失败。
+const configRoot = await mkdtemp(join(tmpdir(), 'tiku-safe-config-'));
+try {
+  const configPath = join(configRoot, 'local.json');
+  const dataDir = join(configRoot, 'user-data');
+  await writeFile(configPath, JSON.stringify({
+    DATA_DIR: dataDir,
+    STATE_FILE: join(dataDir, 'state.json'),
+    DB_FILE: join(dataDir, 'state.db'),
+    API_PORT: '8787',
+  }));
+  const configured = loadSafeLauncherEnv({ appRoot: configRoot, env: { TIKU_LOCAL_CONFIG: configPath, WEB_PORT: '5178' } });
+  assert.equal(configured.DATA_DIR, dataDir);
+  assert.equal(configured.API_PORT, '8787');
+  assert.equal(configured.WEB_PORT, '5178', 'explicit environment values override config');
+  await writeFile(configPath, JSON.stringify({ DATA_DIR: dataDir, API_KEY: 'must-not-be-accepted' }));
+  assert.throws(() => loadSafeLauncherEnv({ appRoot: configRoot, env: { TIKU_LOCAL_CONFIG: configPath } }), /不允许的字段/);
+  await writeFile(configPath, '{broken');
+  assert.throws(() => loadSafeLauncherEnv({ appRoot: configRoot, env: { TIKU_LOCAL_CONFIG: configPath } }), /不是有效 JSON/);
+  assert.throws(() => loadSafeLauncherEnv({ appRoot: configRoot, env: { TIKU_LOCAL_CONFIG: join(configRoot, 'missing.json') } }), /不存在/);
+  console.log('safe launcher local config: PASS');
+} finally {
+  await rm(configRoot, { recursive: true, force: true });
+}
+
 await assert.rejects(
   () => startSafePwa({ env: {} }),
   (error) => error?.code === 'DATA_CONFIG_MISSING',
@@ -23,9 +46,6 @@ await assert.rejects(
 );
 console.log('safe launcher invalid port guards: PASS');
 
-
-// 使用完全虚构的临时数据验证：即使数据预检成功，只要端口被占用，
-// 启动器也必须停止，不能启动服务或接管占用该端口的未知程序。
 const fixtureRoot = await mkdtemp(join(tmpdir(), 'tiku-safe-launcher-'));
 const dataDir = join(fixtureRoot, 'data');
 await mkdir(dataDir);

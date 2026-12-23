@@ -3,13 +3,37 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { once } from 'node:events';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateExternalDataConfig } from './local-data-preflight.mjs';
 
 const APP_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
 const HOST = '127.0.0.1';
+const CONFIG_KEYS = new Set(['DATA_DIR', 'STATE_FILE', 'DB_FILE', 'API_PORT', 'WEB_PORT', 'IDLE_MIN']);
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+export function loadSafeLauncherEnv({ appRoot = APP_ROOT, env = process.env } = {}) {
+  const configPath = resolve(String(env.TIKU_LOCAL_CONFIG || join(appRoot, 'tiku-local.config.json')));
+  if (!existsSync(configPath)) {
+    if (env.TIKU_LOCAL_CONFIG) throw new Error(`本机启动配置文件不存在：${configPath}`);
+    return { ...env };
+  }
+  const info = lstatSync(configPath);
+  if (info.isSymbolicLink() || !info.isFile()) throw new Error('本机启动配置必须是普通文件，不能是符号链接或目录');
+  let config;
+  try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
+  catch { throw new Error('本机启动配置不是有效 JSON；未启动任何服务'); }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('本机启动配置顶层必须是 JSON 对象');
+  }
+  for (const [key, value] of Object.entries(config)) {
+    if (!CONFIG_KEYS.has(key)) throw new Error(`本机启动配置包含不允许的字段：${key}`);
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`本机启动配置字段 ${key} 必须是非空字符串`);
+  }
+  // 环境变量优先；配置文件只允许指定数据路径和端口，不允许保存 AI Key 或其他秘密。
+  return { ...config, ...env };
+}
 
 function assertPort(value, name) {
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
@@ -79,7 +103,6 @@ async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
     if (owned.child.exitCode !== null || owned.child.signalCode) {
       throw new Error(`${owned.label} 启动失败（进程已退出）。`);
     }
-    // 不再把“端口能 TCP 连接”当作服务就绪，必须收到目标服务的有效 HTTP 响应。
     if (await isReady(port, path, expected)) return;
     await sleep(250);
   }
@@ -87,26 +110,26 @@ async function waitFor(port, owned, path, expected, timeoutMs = 20000) {
 }
 
 export async function startSafePwa({ env = process.env, openBrowser = false, scripts = {} } = {}) {
-  const apiPort = Number(env.API_PORT || 8787);
-  const webPort = Number(env.WEB_PORT || 5177);
+  const runtimeEnv = loadSafeLauncherEnv({ env });
+  const apiPort = Number(runtimeEnv.API_PORT || 8787);
+  const webPort = Number(runtimeEnv.WEB_PORT || 5177);
   assertPort(apiPort, 'API');
   assertPort(webPort, 'WEB');
   if (apiPort === webPort) throw new Error('前后端不能使用同一个端口');
 
   // 关键安全边界：此调用之前不得导入 app.js/store.js/shared.js。
-  const data = validateExternalDataConfig({ appRoot: APP_ROOT, env });
+  const data = validateExternalDataConfig({ appRoot: APP_ROOT, env: runtimeEnv });
   await assertPortFree(apiPort, '后端');
   await assertPortFree(webPort, '页面');
 
   const childEnv = {
-    ...env,
+    ...runtimeEnv,
     DATA_DIR: data.dataDir,
     STATE_FILE: data.stateFile,
     DB_FILE: data.dbFile,
     STRICT_STORAGE_PREFLIGHT: '1',
     ...(data.pgliteDir ? { PGLITE_DIR: data.pgliteDir } : {}),
     HOST,
-    // 业务模块必须拒绝启动时自动迁移旧版明文 AI 配置；实验启动器只允许显式迁移。
     TIKU_SAFE_LAUNCHER: '1',
   };
   const api = startOwned(scripts.api || join(APP_ROOT, 'server', 'src', 'app.js'), {
@@ -123,7 +146,6 @@ export async function startSafePwa({ env = process.env, openBrowser = false, scr
     await waitFor(apiPort, api, '/health', 'api');
     await waitFor(webPort, web, '/', 'web');
   } catch (error) {
-    // 只终止本启动器创建的子进程，绝不按端口号杀未知进程。
     await Promise.all([stopOwned(web), stopOwned(api)]);
     throw error;
   }

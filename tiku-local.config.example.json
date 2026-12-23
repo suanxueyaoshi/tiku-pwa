@@ -1,0 +1,8 @@
+{
+  "DATA_DIR": "D:\\提库数据",
+  "STATE_FILE": "D:\\提库数据\\state.json",
+  "DB_FILE": "D:\\提库数据\\state.db",
+  "API_PORT": "8787",
+  "WEB_PORT": "5177",
+  "IDLE_MIN": "480"
+}
