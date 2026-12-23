@@ -5,10 +5,10 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 function safeRelativePath(value) {
-  if (typeof value !== 'string' || !value || value.includes('\\0') || value.includes('\\\\')) {
+  if (typeof value !== 'string' || !value || value.includes(String.fromCharCode(0)) || value.includes(String.fromCharCode(92))) {
     throw new Error('发布清单含无效路径');
   }
-  const normalized = value.replaceAll('\\\\', '/');
+  const normalized = value;
   if (normalized.startsWith('/') || /^[a-z]:/i.test(normalized) ||
       normalized.split('/').some((part) => !part || part === '.' || part === '..')) {
     throw new Error(`发布清单路径不安全：${value}`);

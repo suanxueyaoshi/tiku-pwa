@@ -20,7 +20,7 @@ try {
     'path traversal is rejected',
   );
 
-  await mkdir(join(root, 'linked'), { recursive: true });
+  await assert.rejects(\n    createReleaseManifest({ root, allowlist: ['..\\\\notes.txt'], version: 'test-1' }),\n    /无效路径|路径不安全/,\n    'Windows-style path separators are rejected',\n  );\n\n  await mkdir(join(root, 'linked'), { recursive: true });
   await symlink(join(root, 'app', 'main.js'), join(root, 'linked', 'payload.js'));
   await assert.rejects(
     createReleaseManifest({ root, allowlist: ['linked/payload.js'], version: 'test-1' }),
