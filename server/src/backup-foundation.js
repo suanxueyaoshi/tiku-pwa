@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { constants as FS } from 'node:fs';
-import { createReadStream, lstatSync, realpathSync, readdirSync } from 'node:fs';
+import { lstatSync, realpathSync, readdirSync } from 'node:fs';
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -137,14 +137,30 @@ export async function inventoryAttachments({ files, dataDir }) {
       throw new Error('attachment_size_mismatch');
     }
 
-    const hash = createHash('sha256');
-    await new Promise((resolvePromise, reject) => {
-      const stream = createReadStream(expected);
-      stream.on('data', (chunk) => hash.update(chunk));
-      stream.on('error', reject);
-      stream.on('end', resolvePromise);
-    });
-    result.push({ id, path: expected, size: info.size, sha256: hash.digest('hex') });
+    // 打开一次后始终从同一文件句柄读取，避免 lstat 与 createReadStream(path)
+    // 之间被替换为符号链接而读取 DATA_DIR/files 之外的内容。
+    let handle;
+    try {
+      handle = await open(expected, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.size !== expectedSize ||
+          opened.dev !== info.dev || opened.ino !== info.ino) {
+        throw new Error('attachment_changed_during_inventory');
+      }
+      if (!samePath(realpathSync(expected), expected)) throw new Error('attachment_realpath_mismatch');
+      const hash = createHash('sha256');
+      let readSize = 0;
+      await new Promise((resolvePromise, reject) => {
+        const stream = handle.createReadStream({ autoClose: false });
+        stream.on('data', (chunk) => { readSize += chunk.length; hash.update(chunk); });
+        stream.on('error', reject);
+        stream.on('end', resolvePromise);
+      });
+      if (readSize !== expectedSize) throw new Error('attachment_size_changed_during_inventory');
+      result.push({ id, path: expected, size: readSize, sha256: hash.digest('hex') });
+    } finally {
+      await handle?.close().catch(() => {});
+    }
   }
   return result;
 }
