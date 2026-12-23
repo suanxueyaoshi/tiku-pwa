@@ -14,7 +14,7 @@ try {
   assert.equal(manifest.files.length, 1, 'only explicitly allowlisted files are included');
   assert.equal(await verifyReleaseFiles({ root, manifest }), true, 'SHA-256 manifest verifies');
 
-  for (const path of ['../notes.txt', '..\\\\notes.txt']) {
+  for (const path of ['../notes.txt', '..\\notes.txt']) {
     await assert.rejects(
       createReleaseManifest({ root, allowlist: [path], version: 'test-1' }),
       /路径不安全|无效路径/,
@@ -57,7 +57,7 @@ try {
 
   await writeFile(join(root, 'app', 'main.js'), 'modified payload');
   assert.equal(await verifyReleaseFiles({ root, manifest }), false, 'modified file fails SHA-256 verification');
-  console.log('release artifact integrity: 15 checks passed');
+  console.log('release artifact integrity: 18 checks passed');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
