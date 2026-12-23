@@ -93,6 +93,7 @@ try {
   assert.deepEqual(readFileSync(join(bundlePath, 'files', id)), data);
   assert.equal(manifest.attachments[0].sha256, inventory[0].sha256);
   assert.equal(statSync(join(bundlePath, 'manifest.json')).isFile(), true);
+  assert.deepEqual(JSON.parse(readFileSync(join(bundlePath, 'manifest.json'), 'utf8')), manifest, 'manifest 必须是可解析 JSON');
   console.log(JSON.stringify({ ok: true, checks: 29 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
