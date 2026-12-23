@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -51,6 +51,31 @@ function ensurePlainDirectory(path) {
     const s = lstatSync(path);
     if (s.isSymbolicLink() || !s.isDirectory()) fail('EXPERIENCE_PATH_UNSAFE', '体验路径不是普通目录：' + path);
   } else mkdirSync(path, { recursive: true });
+}
+const HOME_MARKER = '.tiku-experience-manager.json';
+const HOME_PRODUCT = 'tiku-pwa-isolated-experience';
+function initializeExperienceHome(home) {
+  ensurePlainDirectory(home);
+  const marker = join(home, HOME_MARKER);
+  if (existsSync(marker)) {
+    assertOwnedExperienceHome(home);
+    return;
+  }
+  const entries = readdirSync(home);
+  if (entries.length) fail('EXPERIENCE_HOME_NOT_EMPTY', '指定体验目录已存在其他文件且没有本管理器标记；为防止误用或覆盖已有数据，拒绝继续：' + home);
+  writeFileSync(marker, JSON.stringify({ product: HOME_PRODUCT, schemaVersion: 1, createdAt: new Date().toISOString() }, null, 2), { flag: 'wx' });
+}
+function assertOwnedExperienceHome(home) {
+  const marker = join(home, HOME_MARKER);
+  if (!existsSync(marker) || lstatSync(marker).isSymbolicLink() || !lstatSync(marker).isFile()) {
+    fail('EXPERIENCE_HOME_NOT_OWNED', '体验目录缺少有效的本管理器所有权标记；拒绝读取、启动或停止其中的内容');
+  }
+  let value;
+  try { value = JSON.parse(readFileSync(marker, 'utf8')); }
+  catch { fail('EXPERIENCE_HOME_MARKER_INVALID', '体验目录所有权标记无法解析；拒绝继续'); }
+  if (value?.product !== HOME_PRODUCT || value?.schemaVersion !== 1) {
+    fail('EXPERIENCE_HOME_MARKER_INVALID', '体验目录所有权标记不匹配；拒绝继续');
+  }
 }
 function run(command, args, cwd) {
   const r = spawnSync(command, args, { cwd, env: safeChildEnv({}), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -145,7 +170,7 @@ function paths(home) {
 }
 export async function prepareExperience({ home = defaultHome(), appRoot = APP_ROOT, branch = RELEASE_BRANCH } = {}) {
   home = validateExperienceHome(home, appRoot);
-  ensurePlainDirectory(home);
+  initializeExperienceHome(home);
   const p = paths(home);
   for (const d of [p.releases, p.logs, p.data]) ensurePlainDirectory(d);
   const data = seedExperienceData(p.data);
@@ -215,6 +240,7 @@ function killOwned(owned) {
 }
 export async function rollbackExperience({ home = defaultHome() } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
+  assertOwnedExperienceHome(home);
   const p = paths(home);
   for (const file of [p.active, p.previous]) {
     if (!existsSync(file) || lstatSync(file).isSymbolicLink() || !lstatSync(file).isFile()) {
@@ -234,6 +260,7 @@ export async function rollbackExperience({ home = defaultHome() } = {}) {
 }
 export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
+  assertOwnedExperienceHome(home);
   const p = paths(home);
   for (const dir of [p.releases, p.data, p.logs]) {
     if (!existsSync(dir) || lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory()) {
@@ -274,6 +301,7 @@ export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_
 }
 export async function stopExperience({ home = defaultHome() } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
+  assertOwnedExperienceHome(home);
   const p = paths(home);
   if (!existsSync(p.runtime)) return { stopped: false, reason: '没有运行记录' };
   if (lstatSync(p.runtime).isSymbolicLink() || !lstatSync(p.runtime).isFile()) fail('EXPERIENCE_RUNTIME_UNSAFE', '运行记录不是普通文件；未终止任何进程');
