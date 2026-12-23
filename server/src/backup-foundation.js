@@ -182,7 +182,7 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
 }
 
 
-async function readRegularFile(filePath) {
+async function readRegularFile(filePath, maxBytes = Number.MAX_SAFE_INTEGER) {
   const entry = lstatSync(filePath);
   if (entry.isSymbolicLink() || !entry.isFile()) throw new Error('backup_component_not_regular_file');
   let handle;
@@ -190,6 +190,7 @@ async function readRegularFile(filePath) {
     handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await handle.stat();
     if (!info.isFile()) throw new Error('backup_component_not_regular_file');
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || info.size > maxBytes) throw new Error('backup_component_too_large');
     return await handle.readFile();
   } finally {
     await handle?.close().catch(() => {});
@@ -236,8 +237,7 @@ export async function verifyBackupBundle({ directory }) {
   if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('backup_files_directory_invalid');
   if (!samePath(realpathSync(filesDir), filesDir)) throw new Error('backup_files_directory_path_mismatch');
 
-  const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'));
-  if (manifestBytes.length > 16 * 1024 * 1024) throw new Error('backup_manifest_too_large');
+  const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'), 16 * 1024 * 1024);
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   if (manifest?.format !== 'tiku-backup' || manifest.version !== 2) throw new Error('backup_manifest_version_unsupported');
   if (manifest.components?.state !== true || manifest.components?.attachments !== true || manifest.components?.aiSetup !== false) {
