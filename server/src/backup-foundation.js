@@ -239,13 +239,31 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
 async function readRegularFile(filePath, maxBytes = Number.MAX_SAFE_INTEGER) {
   const entry = lstatSync(filePath);
   if (entry.isSymbolicLink() || !entry.isFile()) throw new Error('backup_component_not_regular_file');
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error('backup_component_size_limit_invalid');
   let handle;
   try {
     handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await handle.stat();
     if (!info.isFile()) throw new Error('backup_component_not_regular_file');
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || info.size > maxBytes) throw new Error('backup_component_too_large');
-    return await handle.readFile();
+    if (info.size > maxBytes) throw new Error('backup_component_too_large');
+
+    // 不直接调用 readFile()：文件在 stat 后若被并发追加，readFile 会无界增长。
+    // 分块读取并对实际读到的字节数再次限额，确保上限不是只检查初始文件大小。
+    const chunks = [];
+    const chunkSize = 64 * 1024;
+    let total = 0;
+    let position = 0;
+    while (true) {
+      const remaining = maxBytes - total;
+      const buffer = Buffer.allocUnsafe(Math.min(chunkSize, remaining + 1));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > maxBytes) throw new Error('backup_component_too_large');
+      chunks.push(buffer.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+    return Buffer.concat(chunks, total);
   } finally {
     await handle?.close().catch(() => {});
   }
