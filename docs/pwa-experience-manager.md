@@ -24,7 +24,7 @@ $bootstrap = Join-Path $env:LOCALAPPDATA 'TikuPwaExperienceBootstrap'
 if (Test-Path $bootstrap) { throw "引导目录已存在，为保护已有文件请勿覆盖：$bootstrap" }
 gh repo clone suanxueyaoshi/tiku-pwa $bootstrap -- --depth 1 --branch feat/isolated-pwa-experience-manager-2026-12
 Set-Location $bootstrap
-node tools/experience-manager.mjs prepare
+node tools/experience-manager.mjs prepare --branch=feat/isolated-pwa-experience-manager-2026-12
 node tools/experience-manager.mjs start --open
 ```
 
@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-experience-ma
 
 ## Windows 使用方式
 
-在已下载的项目代码目录中打开 PowerShell。首次使用前，本机 GitHub CLI 必须登录并有权读取该私有仓库（`gh auth status` 可检查）；未登录时先执行 `gh auth login`。然后执行：
+在已下载的项目代码目录中打开 PowerShell。首次使用前，本机 GitHub CLI 必须登录并有权读取该私有仓库（`gh auth status` 可检查）；未登录时先执行 `gh auth login`。然后执行（默认下载集成分支）：
 
 ```powershell
 node tools/experience-manager.mjs prepare
@@ -64,6 +64,16 @@ node tools/experience-manager.mjs update
 node tools/experience-manager.mjs stop
 node tools/experience-manager.mjs start --open
 ```
+
+如需验收某个 PR 的候选代码，可在准备时明确指定分支，例如 PR #71：
+
+```powershell
+node tools/experience-manager.mjs prepare --branch=feat/isolated-pwa-experience-manager-2026-12
+node tools/experience-manager.mjs stop
+node tools/experience-manager.mjs start --open
+```
+
+`--branch` 只影响本次下载的代码版本；默认不传参数时仍使用集成分支。准备新代码不会自动启动服务，切换前应先停止正在运行的体验服务。
 
 如新版本体验异常，可执行 `node tools/experience-manager.mjs stop`，再执行 `node tools/experience-manager.mjs rollback`，最后重新 start。回滚只切换代码版本，不重建体验数据。
 
