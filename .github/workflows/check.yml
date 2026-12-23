@@ -9,6 +9,7 @@ jobs:
         with:
           node-version: '22'
       - run: node tools/lint.mjs
+      - run: node tools/release-artifact-integrity.test.mjs
       # 先真实构建，再跑含全库检查的 check.mjs：audit-all 要求 dist/ 存在。
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
