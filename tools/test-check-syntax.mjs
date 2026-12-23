@@ -64,4 +64,3 @@ await test('底层机制确实能抓到语法错误（不是假通过）', () =>
 });
 
 console.log(`\n通过 ${passed} 项\n`);
-}
