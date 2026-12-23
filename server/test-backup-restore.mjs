@@ -1,0 +1,35 @@
+// 服务端备份恢复结构回归：会话与在线状态必须从备份中剔除，并在恢复时重置。
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dir = mkdtempSync(join(tmpdir(), 'tiku-backup-restore-'));
+process.env.STATE_FILE = join(dir, 'state.json');
+
+try {
+  const store = await import('./src/store.js');
+  const backup = {
+    users: [{ id: 'u1' }], classes: [], members: [], questions: [],
+    assignments: [], submissions: [], attempts: [], changes: [],
+    files: [], backups: [], settings: [], seq: 3,
+  };
+
+  assert.equal(store.validSnapshot(backup), true, '不包含 sessions/presence 的备份应有效');
+  store.restoreState({
+    ...backup,
+    sessions: [{ token: 'must-not-return', userId: 'u1' }],
+    presence: [{ userId: 'u1', deviceId: 'old-device' }],
+  });
+  assert.deepEqual(store.snapshot().sessions, [], '恢复后不得复活旧登录会话');
+  assert.deepEqual(store.snapshot().presence, [], '恢复后不得恢复旧在线状态');
+  assert.deepEqual(store.snapshot().users, backup.users, '业务数据应正常恢复');
+
+  assert.equal(store.validSnapshot({ ...backup, questions: {} }), false, '业务表结构错误必须拒绝');
+  assert.equal(store.validSnapshot({ ...backup, sessions: {} }), false, '会话字段若存在必须为数组');
+  assert.equal(store.validSnapshot({ ...backup, seq: -1 }), false, '序号不得为负数');
+
+  console.log(JSON.stringify({ ok: true, checks: 7 }, null, 2));
+} finally {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
