@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 
 const REQUIRED_ARRAYS = [
   'users', 'classes', 'members', 'questions', 'assignments',
@@ -29,8 +29,8 @@ export function exportStateSnapshot(state) {
 export function validateStateSnapshot(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   if (!REQUIRED_ARRAYS.every((key) => Array.isArray(value[key]))) return false;
-  if (value.sessions != null && !Array.isArray(value.sessions)) return false;
-  if (value.presence != null && !Array.isArray(value.presence)) return false;
+  if (Object.hasOwn(value, 'sessions') && !Array.isArray(value.sessions)) return false;
+  if (Object.hasOwn(value, 'presence') && !Array.isArray(value.presence)) return false;
   return Number.isSafeInteger(value.seq) && value.seq >= 0;
 }
 
