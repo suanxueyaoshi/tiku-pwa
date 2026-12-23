@@ -5,7 +5,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
+import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, toGnuTarPath, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
@@ -54,6 +54,8 @@ try {
   assert.ok(archiveEnv[archivePathKey].includes('C:\\Windows\\System32'));
   assert.equal(archiveEnv.OPENAI_API_KEY, undefined);
   assert.equal(archiveEnv.GH_TOKEN, undefined);
+  assert.equal(toGnuTarPath('C:\\Users\\win10\\AppData\\Local\\Temp\\archive.tar.gz'), 'C:/Users/win10/AppData/Local/Temp/archive.tar.gz');
+  assert.equal(toGnuTarPath('C:/already/normalized/path'), 'C:/already/normalized/path');
   if (oldSecret === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldSecret;
   if (oldToken === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = oldToken;
 
