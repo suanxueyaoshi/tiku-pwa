@@ -19,11 +19,12 @@ assert.equal(validateStateSnapshot(snapshot), true);
 assert.equal(validateStateSnapshot({ ...snapshot, seq: -1 }), false);
 assert.equal(validateStateSnapshot({ ...snapshot, users: {} }), false);
 assert.equal(validateStateSnapshot({ ...snapshot, sessions: {} }), false);
+assert.equal(validateStateSnapshot({ ...snapshot, presence: null }), false);
 assert.equal(validateStateSnapshot({ ...snapshot, seq: 1.5 }), false);
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-backup-foundation-'));
-assert.deepEqual(await inventoryAttachments({ files: [], dataDir: join(root, 'not-created') }), [], '无附件时无需预先创建目录');
 try {
+  assert.deepEqual(await inventoryAttachments({ files: [], dataDir: join(root, 'not-created') }), [], '无附件时无需预先创建目录');
   const filesDir = join(root, 'files');
   mkdirSync(filesDir);
   const data = Buffer.from('synthetic attachment only');
@@ -60,7 +61,7 @@ try {
     dataDir: root,
     files: [{ id: linkId, status: 'ready', storageKey: join(filesDir, linkId), size: data.length }],
   }), /plain_file/);
-  console.log(JSON.stringify({ ok: true, checks: 18 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 19 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
