@@ -375,8 +375,8 @@ function cli() {
     console.log('体验数据与代码版本分离；更新代码不会重建体验数据库。');
   });
   if (command === 'stop') return stopExperience({ home }).then((r) => console.log(r.stopped ? '体验服务已停止。' : r.reason));
-  console.log('用法：node tools/experience-manager.mjs prepare|update [--branch=分支名] [--home=绝对路径]
-      node tools/experience-manager.mjs start [--open] [--home=绝对路径]');
+  console.log('用法：node tools/experience-manager.mjs prepare|update [--branch=分支名] [--home=绝对路径]');
+  console.log('      node tools/experience-manager.mjs start [--open] [--home=绝对路径]');
   console.log('      node tools/experience-manager.mjs stop [--home=绝对路径]');
   console.log('      node tools/experience-manager.mjs rollback [--home=绝对路径]');
 }
