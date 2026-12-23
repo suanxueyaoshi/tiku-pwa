@@ -332,7 +332,7 @@ export function verifyOwnedServiceProcess(pid, port, scriptPath) {
   let commandLine = '';
   const procCmdline = '/proc/' + pid + '/cmdline';
   if (existsSync(procCmdline)) {
-    try { commandLine = readFileSync(procCmdline).toString('utf8').replaceAll('\\0', ' '); }
+    try { commandLine = readFileSync(procCmdline).toString('utf8').split(String.fromCharCode(0)).join(' '); }
     catch { return false; }
   } else {
     const processInfo = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
