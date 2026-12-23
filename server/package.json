@@ -18,7 +18,8 @@
     "test:pglite": "node test-pglite.mjs",
     "test:e2e-edge": "node test-e2e-edge.mjs",
     "test:ui-flow": "node test-ui-flow-edge.mjs",
-    "test:all": "node test-all.mjs"
+    "test:all": "node test-all.mjs",
+    "test:backup-restore-pglite": "node test-backup-restore-pglite.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15"
