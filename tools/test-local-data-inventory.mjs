@@ -107,6 +107,15 @@ try {
   assert.equal(badReport.database.integrity, 'unreadable-or-invalid-database');
   passed++; console.log('  ✓ 损坏数据库安全报告，不输出底层异常');
 
+  const wal = join(temp, 'wal-sidecar'); mkdirSync(wal);
+  seed(wal, { files: [], backups: [] });
+  writeFileSync(join(wal, 'state.db-wal'), 'synthetic wal marker');
+  const walBefore = hashTree(wal);
+  const walReport = await scanLocalData({ root: wal, store: 'sqlite' });
+  assert.equal(walReport.database.integrity, 'wal-sidecar-present-not-opened');
+  assert.equal(hashTree(wal), walBefore);
+  passed++; console.log('  ✓ WAL sidecar 存在时拒绝打开数据库，源目录不变');
+
   const wrong = join(temp, 'wrong-schema'); mkdirSync(wrong);
   writeFileSync(join(wrong, 'state.json'), '{}');
   const wrongDb = new DatabaseSync(join(wrong, 'state.db'));
