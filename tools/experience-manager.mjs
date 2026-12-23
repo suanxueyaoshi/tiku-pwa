@@ -121,7 +121,7 @@ function findWindowsGnuTar() {
         candidates.push(resolve(dirname(gitPath), '..', '..', 'usr', 'bin', 'tar.exe'));
       }
     } catch {}
-    candidates.push(resolve(process.env.ProgramFiles || 'C:\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
+    candidates.push(resolve(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
   }
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
