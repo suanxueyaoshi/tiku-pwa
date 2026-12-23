@@ -48,7 +48,13 @@ function load() {
   if (pg) return;
   try {
     const row = db.prepare('SELECT json FROM state WHERE id=1').get();
-    if (!row?.json) throw new Error('SQLite 状态记录缺失');
+    // 新建 SQLite 数据库尚无 state 行是正常的首次启动，不代表 SQLite 失效。
+    // 保持空状态并继续使用 SQLite；只有查询/解析真正异常时才进入 JSON 回退。
+    if (!row?.json) {
+      state = empty;
+      activeStorageType = 'sqlite';
+      return;
+    }
     const parsed = JSON.parse(String(row.json));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('SQLite 状态记录结构无效');
     state = { ...empty, ...parsed };
