@@ -111,6 +111,12 @@ try {
   assert.equal(JSON.stringify(protectedManifest).includes(testPassphrase), false);
   await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath }), /backup_password_required/);
   await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: 'wrong-test-passphrase' }), /password_or_authentication_invalid/);
+  // 错误口令必须在解析 state/读取附件之前拒绝；损坏的 state 不应掩盖认证失败。
+  const protectedStatePath = join(protectedBundlePath, 'state.json');
+  const originalProtectedState = readFileSync(protectedStatePath);
+  writeFileSync(protectedStatePath, 'not-json');
+  await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: 'wrong-test-passphrase' }), /password_or_authentication_invalid/);
+  writeFileSync(protectedStatePath, originalProtectedState);
   const protectedVerified = await verifyBackupBundle({ directory: protectedBundlePath, password: testPassphrase });
   assert.equal(protectedVerified.authenticated, true);
   const protectedManifestPath = join(protectedBundlePath, 'manifest.json');
