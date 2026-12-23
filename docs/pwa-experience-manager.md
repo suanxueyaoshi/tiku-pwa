@@ -2,7 +2,7 @@
 
 ## 目的与安全边界
 
-本工具用于在 Windows 本机准备并运行 GitHub 集成分支的完整 PWA 体验版本。它不覆盖当前工作目录，不复制既有 server/data，不读取真实账号、附件、AI Key 或 KEK。
+本工具用于在 Windows 本机准备并运行指定 GitHub 分支的完整 PWA 体验版本；默认仍使用集成分支。它不覆盖当前工作目录，不复制既有 server/data，不读取真实账号、附件、AI Key 或 KEK。
 
 - 代码按 Git commit SHA 安装到体验目录的 releases/<sha>。
 - 体验数据库、JSON 状态、附件、备份和独立 AI KEK 放在体验目录的 data/。
@@ -57,7 +57,7 @@ node tools/experience-manager.mjs start --open
 node tools/experience-manager.mjs stop
 ```
 
-获取集成分支最新代码：
+获取集成分支最新代码（默认行为）：
 
 ```powershell
 node tools/experience-manager.mjs update
