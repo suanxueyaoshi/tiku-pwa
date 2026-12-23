@@ -48,6 +48,8 @@ function assertInside(parent, target) {
 export async function inventoryAttachments({ files, dataDir }) {
   if (!Array.isArray(files)) throw new TypeError('files_must_be_array');
   if (typeof dataDir !== 'string' || !dataDir) throw new TypeError('data_dir_required');
+  const readyFiles = files.filter((item) => item && item.status === 'ready');
+  if (readyFiles.length === 0) return [];
   const filesDir = resolve(dataDir, 'files');
   const dirInfo = lstatSync(filesDir);
   if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('attachments_directory_not_plain_directory');
@@ -56,8 +58,7 @@ export async function inventoryAttachments({ files, dataDir }) {
 
   const seen = new Set();
   const result = [];
-  for (const item of files) {
-    if (!item || item.status !== 'ready') continue;
+  for (const item of readyFiles) {
     const id = String(item.id ?? '');
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('invalid_attachment_id');
     const expected = resolve(filesDir, id);
