@@ -302,7 +302,7 @@ export function validSnapshot(next) {
     if (!Array.isArray(next[k])) return false;
   }
   for (const k of ['presence', 'sessions']) {
-    if (next[k] != null && !Array.isArray(next[k])) return false;
+    if (Object.hasOwn(next, k) && !Array.isArray(next[k])) return false;
   }
   return Number.isSafeInteger(next.seq) && next.seq >= 0;
 }
