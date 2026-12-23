@@ -14,8 +14,13 @@ jobs:
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
       - run: node tools/local-data-preflight.test.mjs
-      - run: node --check tools/local-data-inventory.mjs
-      - run: node tools/test-local-data-inventory.mjs
+      # 各专项 PR 只运行分支中实际存在的专项测试；联合集成分支存在两组文件时会自动运行两组。
+      - name: Check local data inventory syntax (when included)
+        if: ${{ hashFiles('tools/local-data-inventory.mjs') != '' }}
+        run: node --check tools/local-data-inventory.mjs
+      - name: Test local data inventory (when included)
+        if: ${{ hashFiles('tools/local-data-inventory.mjs', 'tools/test-local-data-inventory.mjs') != '' }}
+        run: node tools/test-local-data-inventory.mjs
       - run: node tools/launch-pwa-safe.test.mjs
       - run: node tools/launch-pwa-safe.e2e.test.mjs
       - run: node --check tools/launch-pwa-safe.mjs
@@ -29,9 +34,12 @@ jobs:
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
-      - run: node --check server/src/routes/diag.js
-      - run: node --check tools/diag-runtime.mjs
-      - run: node tools/test-runtime-diag.mjs
+      - name: Check runtime diagnostics syntax (when included)
+        if: ${{ hashFiles('server/src/routes/diag.js', 'tools/diag-runtime.mjs') != '' }}
+        run: node --check server/src/routes/diag.js && node --check tools/diag-runtime.mjs
+      - name: Test runtime diagnostics (when included)
+        if: ${{ hashFiles('server/src/routes/diag.js', 'tools/diag-runtime.mjs', 'tools/test-runtime-diag.mjs') != '' }}
+        run: node tools/test-runtime-diag.mjs
       - run: cd server && npm run test:smoke
       - run: cd server && npm run test:security
       - run: cd server && npm run test:pglite
