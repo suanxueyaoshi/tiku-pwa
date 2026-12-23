@@ -210,10 +210,13 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
     }
     report.secrets[name] = item;
   }
+  const setupPresent = report.secrets['ai-setup.json']?.type === 'file';
+  const kekPresent = report.secrets['.ai-kek']?.type === 'file';
   report.secrets.aiKeyPair = {
-    setupPresent: Boolean(report.secrets['ai-setup.json']?.exists),
-    kekPresent: Boolean(report.secrets['.ai-kek']?.exists),
-    paired: Boolean(report.secrets['ai-setup.json']?.exists) === Boolean(report.secrets['.ai-kek']?.exists),
+    setupPresent,
+    kekPresent,
+    paired: setupPresent && kekPresent,
+    status: !setupPresent && !kekPresent ? 'not-configured' : setupPresent && kekPresent ? 'paired' : 'incomplete-or-unsafe',
   };
   if (store === 'pglite') {
     if (!pgliteDir || !isAbsolute(pgliteDir)) report.warnings.push('pglite-dir-not-explicitly-configured');
