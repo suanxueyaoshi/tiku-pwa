@@ -60,7 +60,6 @@ let pgWriteChain = Promise.resolve();
 let pgWriteError = null;
 function flush() {
   if (pg || !dirty) return;
-  dirty = false;
   mkdirSync(dirname(file), { recursive: true });
   const json = JSON.stringify(state);
   try {
@@ -69,9 +68,11 @@ function flush() {
     if (strictStoragePreflight) throw error;
     // 仅普通开发模式保留历史 JSON 兼容回退；安全启动器绝不切换数据源。
     writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
+    dirty = false;
     return;
   }
   writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
+  dirty = false;
 }
 function save() {
   dirty = true;
