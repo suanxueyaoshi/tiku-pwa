@@ -106,8 +106,10 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
   if (typeof appVersion !== 'string' || appVersion.length > 100) throw new TypeError('invalid_app_version');
 
   const sourceFiles = Array.isArray(state?.files) ? state.files : [];
+  const portableSource = exportStateSnapshot(state);
+  if (!validateStateSnapshot(portableSource)) throw new Error('backup_state_schema_invalid');
   const attachmentInventory = await inventoryAttachments({ files: sourceFiles, dataDir });
-  const portableState = structuredClone(exportStateSnapshot(state));
+  const portableState = structuredClone(portableSource);
   const readyIds = new Set(attachmentInventory.map((x) => x.id));
   portableState.files = portableState.files
     .filter((item) => item && item.status === 'ready' && readyIds.has(String(item.id)))
