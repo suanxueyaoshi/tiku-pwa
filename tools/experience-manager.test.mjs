@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isInside, rollbackExperience, seedExperienceData, validateExperienceHome } from './experience-manager.mjs';
+import { isInside, rollbackExperience, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
@@ -13,6 +15,17 @@ try {
   assert.throws(() => validateExperienceHome(join(app, 'inside'), app), /必须与当前代码目录完全分离/);
   assert.equal(isInside(home, join(home, 'data')), true);
   assert.equal(isInside(home, join(root, 'other')), false);
+  const oldSecret = process.env.OPENAI_API_KEY;
+  const oldToken = process.env.GH_TOKEN;
+  process.env.OPENAI_API_KEY = 'synthetic-secret';
+  process.env.GH_TOKEN = 'synthetic-token';
+  const childEnv = safeChildEnv({ PORT: '18765' });
+  assert.equal(childEnv.PORT, '18765');
+  assert.equal(childEnv.OPENAI_API_KEY, undefined);
+  assert.equal(childEnv.GH_TOKEN, undefined);
+  if (oldSecret === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldSecret;
+  if (oldToken === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = oldToken;
+
   const data = seedExperienceData(join(home, 'data'));
   assert.equal(JSON.parse(readFileSync(data.stateFile, 'utf8')).users.length, 0);
   const db = new DatabaseSync(data.dbFile, { readOnly: true });
@@ -51,6 +64,44 @@ try {
   assert.equal(rolled.sha, 'old');
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'active.json'), 'utf8')).sha, 'old');
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'previous.json'), 'utf8')).sha, 'new');
+  // 端口占用必须拒绝启动，不尝试连接或终止占用端口的未知服务。
+  const portHome = join(root, 'port-home');
+  const portReleases = join(portHome, 'releases');
+  const portRelease = join(portReleases, 'test-release');
+  mkdirSync(join(portRelease, 'server', 'src'), { recursive: true });
+  mkdirSync(join(portHome, 'data'), { recursive: true });
+  mkdirSync(join(portHome, 'logs'), { recursive: true });
+  writeFileSync(join(portRelease, 'server', 'src', 'app.js'), '// synthetic');
+  writeFileSync(join(portHome, 'active.json'), JSON.stringify({ sha: 'test', releaseDir: portRelease }));
+  const occupied = net.createServer();
+  await new Promise((resolve, reject) => { occupied.once('error', reject); occupied.listen(0, '127.0.0.1', resolve); });
+  const occupiedPort = occupied.address().port;
+  try {
+    await assert.rejects(() => startExperience({ home: portHome, apiPort: occupiedPort, webPort: occupiedPort === 15177 ? 15178 : 15177 }), /已被占用/);
+  } finally { await new Promise((resolve) => occupied.close(resolve)); }
+
+  // 服务身份不匹配时 stop 必须拒绝，不能误杀未知进程。
+  const stopHome = join(root, 'stop-home');
+  mkdirSync(stopHome);
+  const apiProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
+  const webProbe = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ instanceId: 'other-instance' })); });
+  await Promise.all([
+    new Promise((resolve) => apiProbe.listen(0, '127.0.0.1', resolve)),
+    new Promise((resolve) => webProbe.listen(0, '127.0.0.1', resolve)),
+  ]);
+  writeFileSync(join(stopHome, 'runtime.json'), JSON.stringify({
+    instanceId: 'expected-instance', apiPid: process.pid, webPid: process.pid,
+    apiPort: apiProbe.address().port, webPort: webProbe.address().port,
+  }));
+  try {
+    await assert.rejects(() => stopExperience({ home: stopHome }), /服务身份与体验记录不一致/);
+    process.kill(process.pid, 0);
+  } finally {
+    await Promise.all([
+      new Promise((resolve) => apiProbe.close(resolve)),
+      new Promise((resolve) => webProbe.close(resolve)),
+    ]);
+  }
   const formal = join(root, 'formal-data');
   mkdirSync(formal);
   const marker = join(formal, 'do-not-touch.txt');
