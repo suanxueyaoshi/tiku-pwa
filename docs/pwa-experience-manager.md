@@ -109,3 +109,10 @@ GitHub CLI 版本兼容性：归档下载通过 `gh api` 的标准输出捕获�
 - Git for Windows GNU tar 在 Windows 下通过 `spawnSync` 接收路径参数时，`--force-local` 不能解决反斜杠被 GNU tar 当作转义字符的问题。归档文件路径和 `-C` staging 路径在传给 GNU tar 前统一转换为 `C:/...` 前向斜杠形式。
 - 仅规范化传给 tar 的两个路径参数；Node 文件系统仍使用原生 Windows 路径。保留 `--force-local`、GNU tar 选择逻辑、gzip 子进程 PATH 白名单和逐项安全清理。
 - 合成测试覆盖 Windows 反斜杠路径转换及已规范化路径保持不变。仍需 Windows 本机从全新目录复验完整中文归档解压与 prepare。
+
+### stop 进程身份二次核验
+- 停止前除核对 API/Web 健康探针的 instanceId 外，还必须核对 runtime.json 中的 PID。
+- Windows 通过进程信息确认 PID 对应 Node.js、命令行包含本次 release 的预期入口脚本，并确认该 PID 正在监听 runtime.json 记录的 127.0.0.1 端口；任一项不匹配或系统查询不可用均拒绝停止。
+- 非 Windows 平台通过进程命令行和 lsof 监听 PID 双重核验；缺少可用证据时 fail closed。
+- API 与 Web 两个进程均完成核验后才开始终止；避免只验证一个进程就先停止另一个。
+- 合成测试在 Windows 上启动独立临时 Node HTTP 服务，验证正确 PID/端口/脚本匹配，并验证错误端口或错误脚本被拒绝。
