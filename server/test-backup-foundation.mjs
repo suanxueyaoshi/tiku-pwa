@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { exportStateSnapshot, validateStateSnapshot, inventoryAttachments, createBackupBundle } from './src/backup-foundation.js';
 
 const state = {
   users: [], classes: [], members: [], questions: [], assignments: [], submissions: [],
-  attempts: [], changes: [], files: [], backups: [], settings: [], sessions: [{ token: 'x' }],
+  attempts: [], changes: [], files: [], backups: [], settings: [], audit: [], sessions: [{ token: 'x' }],
   presence: [{ userId: 'u' }], seq: 0,
 };
 const snapshot = exportStateSnapshot(state);
@@ -84,7 +85,7 @@ try {
   assert.equal(manifest.format, 'tiku-backup');
   assert.equal(manifest.version, 2);
   assert.equal(manifest.components.aiSetup, false, 'manifest 必须明确说明 AI 配置未包含');
-  assert.equal(manifest.state.sha256, (await import('node:crypto')).createHash('sha256').update(savedStateBytes).digest('hex'));
+  assert.equal(manifest.state.sha256, createHash('sha256').update(savedStateBytes).digest('hex'));
   assert.equal(savedState.files.length, 1, '未完成上传不得进入备份');
   assert.equal(savedState.files[0].storageKey, 'files/sample-1', '备份内不得保存本机绝对路径');
   assert.equal('sessions' in savedState, false);
