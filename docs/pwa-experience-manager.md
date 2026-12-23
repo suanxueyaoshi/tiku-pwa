@@ -18,26 +18,28 @@
 
 在已下载的项目代码目录中打开 PowerShell，执行：
 
-\`\`\`powershell
+```powershell
 node tools/experience-manager.mjs prepare
 node tools/experience-manager.mjs start --open
-\`\`\`
+```
 
 固定访问地址：http://127.0.0.1:15177/
 
 停止体验服务：
 
-\`\`\`powershell
+```powershell
 node tools/experience-manager.mjs stop
-\`\`\`
+```
 
 获取集成分支最新代码：
 
-\`\`\`powershell
+```powershell
 node tools/experience-manager.mjs update
 node tools/experience-manager.mjs stop
 node tools/experience-manager.mjs start --open
-\`\`\`
+```
+
+如新版本体验异常，可执行 `node tools/experience-manager.mjs stop`，再执行 `node tools/experience-manager.mjs rollback`，最后重新 start。回滚只切换代码版本，不重建体验数据。
 
 默认体验目录为 %LOCALAPPDATA%\TikuPwaExperience。可通过 --home=绝对路径 或 TIKU_EXPERIENCE_HOME 指定其他位置。该目录必须与当前项目目录完全分离。
 
