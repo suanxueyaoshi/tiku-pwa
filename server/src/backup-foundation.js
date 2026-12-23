@@ -101,6 +101,25 @@ function assertInside(parent, target) {
   }
 }
 
+async function hashOpenFile(handle, expectedSize, errorCode) {
+  const hash = createHash('sha256');
+  let total = 0;
+  let position = 0;
+  const chunkSize = 64 * 1024;
+  while (true) {
+    const remaining = expectedSize - total;
+    const buffer = Buffer.allocUnsafe(Math.min(chunkSize, remaining + 1));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    if (bytesRead === 0) break;
+    total += bytesRead;
+    if (total > expectedSize) throw new Error(errorCode);
+    hash.update(buffer.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  if (total !== expectedSize) throw new Error(errorCode);
+  return hash.digest('hex');
+}
+
 /**
  * 只读盘点 ready 附件。拒绝符号链接、路径穿越、非普通文件、重复目标、
  * storageKey 与 DATA_DIR/files/<id> 不一致，以及大小不匹配。
@@ -148,16 +167,8 @@ export async function inventoryAttachments({ files, dataDir }) {
         throw new Error('attachment_changed_during_inventory');
       }
       if (!samePath(realpathSync(expected), expected)) throw new Error('attachment_realpath_mismatch');
-      const hash = createHash('sha256');
-      let readSize = 0;
-      await new Promise((resolvePromise, reject) => {
-        const stream = handle.createReadStream({ autoClose: false });
-        stream.on('data', (chunk) => { readSize += chunk.length; hash.update(chunk); });
-        stream.on('error', reject);
-        stream.on('end', resolvePromise);
-      });
-      if (readSize !== expectedSize) throw new Error('attachment_size_changed_during_inventory');
-      result.push({ id, path: expected, size: readSize, sha256: hash.digest('hex') });
+      const digest = await hashOpenFile(handle, expectedSize, 'attachment_size_changed_during_inventory');
+      result.push({ id, path: expected, size: expectedSize, sha256: digest });
     } finally {
       await handle?.close().catch(() => {});
     }
@@ -287,20 +298,13 @@ async function readRegularFile(filePath, maxBytes = Number.MAX_SAFE_INTEGER) {
 
 async function hashRegularFile(filePath, expectedSize) {
   let handle;
-  const hash = createHash('sha256');
-  let size = 0;
   try {
     handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await handle.stat();
     if (!info.isFile() || info.size !== expectedSize) throw new Error('backup_attachment_size_mismatch');
-    await new Promise((resolvePromise, reject) => {
-      const stream = handle.createReadStream({ autoClose: false });
-      stream.on('data', (chunk) => { size += chunk.length; hash.update(chunk); });
-      stream.on('error', reject);
-      stream.on('end', resolvePromise);
-    });
-    if (size !== expectedSize) throw new Error('backup_attachment_size_mismatch');
-    return hash.digest('hex');
+    // 即使文件在 stat 后被追加，也只读取 expectedSize + 1 字节就会拒绝，
+    // 避免先检查长度、后无界读取的竞态。
+    return await hashOpenFile(handle, expectedSize, 'backup_attachment_size_mismatch');
   } finally {
     await handle?.close().catch(() => {});
   }
