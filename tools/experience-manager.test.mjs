@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isInside, seedExperienceData, validateExperienceHome } from './experience-manager.mjs';
+import { isInside, rollbackExperience, seedExperienceData, validateExperienceHome } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
@@ -33,6 +33,21 @@ try {
   mkdirSync(brokenKeyDir);
   writeFileSync(join(brokenKeyDir, 'ai-setup.json'), '{}');
   assert.throws(() => seedExperienceData(brokenKeyDir), /独立密钥缺失/);
+  const rollbackHome = join(root, 'rollback-home');
+  const releases = join(rollbackHome, 'releases');
+  const oldRelease = join(releases, 'old-sha');
+  const newRelease = join(releases, 'new-sha');
+  mkdirSync(join(oldRelease, 'server', 'src'), { recursive: true });
+  mkdirSync(join(newRelease, 'server', 'src'), { recursive: true });
+  writeFileSync(join(oldRelease, 'server', 'src', 'app.js'), '// synthetic');
+  writeFileSync(join(newRelease, 'server', 'src', 'app.js'), '// synthetic');
+  mkdirSync(rollbackHome);
+  writeFileSync(join(rollbackHome, 'active.json'), JSON.stringify({ sha: 'new', releaseDir: newRelease }));
+  writeFileSync(join(rollbackHome, 'previous.json'), JSON.stringify({ sha: 'old', releaseDir: oldRelease }));
+  const rolled = await rollbackExperience({ home: rollbackHome });
+  assert.equal(rolled.sha, 'old');
+  assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'active.json'), 'utf8')).sha, 'old');
+  assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'previous.json'), 'utf8')).sha, 'new');
   const formal = join(root, 'formal-data');
   mkdirSync(formal);
   const marker = join(formal, 'do-not-touch.txt');
