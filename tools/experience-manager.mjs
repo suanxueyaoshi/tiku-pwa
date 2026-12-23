@@ -121,7 +121,7 @@ export function seedExperienceData(dataDir) {
   }
   return { dataDir, stateFile, dbFile, pgliteDir: join(dataDir, 'pglite') };
 }
-function safeChildEnv(extra) {
+export function safeChildEnv(extra = {}) {
   const env = {};
   for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'APPDATA', 'HOME', 'XDG_CONFIG_HOME', 'ComSpec']) {
     if (process.env[key]) env[key] = process.env[key];
