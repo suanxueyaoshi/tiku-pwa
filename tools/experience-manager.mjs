@@ -33,13 +33,15 @@ export function validateExperienceHome(home, appRoot = APP_ROOT) {
     fail('EXPERIENCE_HOME_OVERLAP', '体验目录必须与当前代码目录完全分离；拒绝在项目目录内创建体验环境');
   }
   let cursor = target;
-  while (!existsSync(cursor)) {
+  while (true) {
+    if (existsSync(cursor) && lstatSync(cursor).isSymbolicLink()) fail('EXPERIENCE_HOME_LINK', '体验目录路径经过符号链接或目录联接；拒绝继续');
     const parent = dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
   }
-  if (lstatSync(cursor).isSymbolicLink()) fail('EXPERIENCE_HOME_LINK', '体验目录路径经过符号链接；为避免目录指向歧义，拒绝继续');
-  const resolvedTarget = resolve(realpathSync(cursor), relative(cursor, target));
+  let existing = target;
+  while (!existsSync(existing)) existing = dirname(existing);
+  const resolvedTarget = resolve(realpathSync(existing), relative(existing, target));
   if (isInside(app, resolvedTarget) || isInside(resolvedTarget, app)) {
     fail('EXPERIENCE_HOME_OVERLAP', '体验目录解析后与代码目录重叠；拒绝继续');
   }
@@ -91,7 +93,11 @@ export function seedExperienceData(dataDir) {
     } finally { db.close(); }
   }
   if (!existsSync(kekFile)) writeFileSync(kekFile, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
-  else if (lstatSync(kekFile).isSymbolicLink() || !lstatSync(kekFile).isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
+  else {
+    if (lstatSync(kekFile).isSymbolicLink() || !lstatSync(kekFile).isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
+    const keyBytes = Buffer.from(readFileSync(kekFile, 'utf8').trim(), 'base64');
+    if (keyBytes.length !== 32) fail('EXPERIENCE_KEY_INVALID', '体验 AI 密钥文件格式无效；拒绝让服务端自动生成替代密钥');
+  }
   return { dataDir, stateFile, dbFile, pgliteDir: join(dataDir, 'pglite') };
 }
 function safeChildEnv(extra) {
@@ -129,7 +135,11 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
     const sha = run('git', ['rev-parse', 'HEAD'], staging);
     if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', '下载的代码版本 SHA 无效');
     if (!existsSync(join(staging, 'server', 'package-lock.json'))) fail('EXPERIENCE_LOCK_MISSING', '下载版本缺少 server/package-lock.json；拒绝无锁安装');
-    run('npm', ['ci', '--no-audit', '--no-fund'], join(staging, 'server'));
+    if (process.platform === 'win32') {
+      run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm.cmd ci --no-audit --no-fund'], join(staging, 'server'));
+    } else {
+      run('npm', ['ci', '--no-audit', '--no-fund'], join(staging, 'server'));
+    }
     const release = join(p.releases, sha);
     if (existsSync(release)) rmSync(staging, { recursive: true, force: true });
     else { renameSync(staging, release); moved = true; }
@@ -174,10 +184,14 @@ function killOwned(owned) {
   } catch {}
 }
 export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
-  const p = paths(resolve(home));
-  if (!existsSync(p.active)) fail('EXPERIENCE_NOT_PREPARED', '尚未准备体验版本，请先运行 prepare');
+  home = validateExperienceHome(home, APP_ROOT);
+  const p = paths(home);
+  if (!existsSync(p.active) || lstatSync(p.active).isSymbolicLink() || !lstatSync(p.active).isFile()) fail('EXPERIENCE_NOT_PREPARED', '体验版本记录不存在或不安全；请先运行 prepare');
   const active = JSON.parse(readFileSync(p.active, 'utf8')), release = resolve(active.releaseDir);
-  if (!isInside(p.releases, release) || !existsSync(join(release, 'server', 'src', 'app.js'))) fail('EXPERIENCE_RELEASE_INVALID', '当前体验版本路径无效；拒绝启动');
+  if (!isInside(p.releases, release) || !existsSync(join(release, 'server', 'src', 'app.js')) ||
+      lstatSync(release).isSymbolicLink() || !isInside(realpathSync(p.releases), realpathSync(release))) {
+    fail('EXPERIENCE_RELEASE_INVALID', '当前体验版本路径无效；拒绝启动');
+  }
   assertPort(apiPort, 'API'); assertPort(webPort, '页面');
   if (apiPort === webPort) fail('EXPERIENCE_PORT_INVALID', '前后端端口不能相同');
   await assertPortFree(apiPort, 'API'); await assertPortFree(webPort, '页面');
@@ -204,8 +218,10 @@ export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_
   return { url, sha: active.sha, dataDir: data.dataDir, instanceId };
 }
 export async function stopExperience({ home = defaultHome() } = {}) {
-  const p = paths(resolve(home));
+  home = validateExperienceHome(home, APP_ROOT);
+  const p = paths(home);
   if (!existsSync(p.runtime)) return { stopped: false, reason: '没有运行记录' };
+  if (lstatSync(p.runtime).isSymbolicLink() || !lstatSync(p.runtime).isFile()) fail('EXPERIENCE_RUNTIME_UNSAFE', '运行记录不是普通文件；未终止任何进程');
   const r = JSON.parse(readFileSync(p.runtime, 'utf8'));
   const checks = await Promise.all([
     requestJson('http://127.0.0.1:' + r.apiPort + '/health').catch(() => null),
