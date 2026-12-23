@@ -45,7 +45,11 @@ function safePath(root, file, { finalType = 'file', allowMissingFinal = false } 
       if (!inside(root, actual)) return { status: 'outside' };
     } catch { return { status: 'unstable' }; }
   }
-  return { status: 'present', path: target, stat: safeStat(target) };
+  const finalStat = safeStat(target);
+  if (!finalStat) return { status: 'missing' };
+  if (finalType === 'file' && !finalStat.isFile()) return { status: finalStat.isDirectory() ? 'directory' : 'invalid' };
+  if (finalType === 'directory' && !finalStat.isDirectory()) return { status: 'not-directory' };
+  return { status: 'present', path: target, stat: finalStat };
 }
 function openVerifiedReadOnly(root, file) {
   const before = safePath(root, file);
