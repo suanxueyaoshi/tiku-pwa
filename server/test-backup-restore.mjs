@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const dir = mkdtempSync(join(tmpdir(), 'tiku-backup-restore-'));
 process.env.STATE_FILE = join(dir, 'state.json');
+process.env.DB_FILE = join(dir, 'state.db');
 
+let db;
 try {
   const store = await import('./src/store.js');
   const backup = {
@@ -32,11 +35,21 @@ try {
   assert.deepEqual(persisted.sessions, [], '持久化文件不得包含旧会话');
   assert.deepEqual(persisted.presence, [], '持久化文件不得包含旧在线状态');
 
+  // 同时直接读取 SQLite 主存储，防止仅 JSON 兼容快照写入成功就误判。
+  db = new DatabaseSync(process.env.DB_FILE);
+  const sqliteRow = db.prepare('SELECT json FROM state WHERE id=1').get();
+  assert.ok(sqliteRow?.json, 'SQLite 主存储必须存在状态记录');
+  const sqliteState = JSON.parse(String(sqliteRow.json));
+  assert.deepEqual(sqliteState.users, backup.users, 'SQLite 主存储必须持久化业务数据');
+  assert.deepEqual(sqliteState.sessions, [], 'SQLite 主存储不得恢复旧会话');
+  assert.deepEqual(sqliteState.presence, [], 'SQLite 主存储不得恢复旧在线状态');
+
   assert.equal(store.validSnapshot({ ...backup, questions: {} }), false, '业务表结构错误必须拒绝');
   assert.equal(store.validSnapshot({ ...backup, sessions: {} }), false, '会话字段若存在必须为数组');
   assert.equal(store.validSnapshot({ ...backup, seq: -1 }), false, '序号不得为负数');
 
   console.log(JSON.stringify({ ok: true, checks: 10 }, null, 2));
 } finally {
+  db?.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
