@@ -54,7 +54,7 @@ function ensurePlainDirectory(path) {
   } else mkdirSync(path, { recursive: true });
 }
 function run(command, args, cwd) {
-  const r = spawnSync(command, args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync(command, args, { cwd, env: safeChildEnv({}), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error || r.status !== 0) {
     const detail = String(r.stderr || r.stdout || r.error?.message || '未知错误').slice(-4000);
     fail('EXPERIENCE_COMMAND_FAILED', command + ' 执行失败（退出码 ' + r.status + '）：' + detail);
@@ -124,7 +124,7 @@ export function seedExperienceData(dataDir) {
 }
 function safeChildEnv(extra) {
   const env = {};
-  for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA']) {
+  for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'APPDATA', 'HOME', 'XDG_CONFIG_HOME', 'ComSpec']) {
     if (process.env[key]) env[key] = process.env[key];
   }
   Object.assign(env, extra);
@@ -153,7 +153,9 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
   const staging = join(p.releases, '.staging-' + process.pid + '-' + randomUUID());
   let moved = false;
   try {
-    run('git', ['clone', '--depth', '1', '--branch', branch, REPOSITORY, staging]);
+    try { run('gh', ['auth', 'status']); }
+    catch { fail('GITHUB_AUTH_REQUIRED', '该 GitHub 仓库是私有仓库。本机 GitHub CLI 尚未完成登录，或登录无权访问仓库；请先完成 gh auth login，再重新运行。没有改动现有项目或数据。'); }
+    run('gh', ['repo', 'clone', 'suanxueyaoshi/tiku-pwa', staging, '--', '--depth', '1', '--branch', branch]);
     const sha = run('git', ['rev-parse', 'HEAD'], staging);
     if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', '下载的代码版本 SHA 无效');
     if (!existsSync(join(staging, 'server', 'package-lock.json'))) fail('EXPERIENCE_LOCK_MISSING', '下载版本缺少 server/package-lock.json；拒绝无锁安装');
