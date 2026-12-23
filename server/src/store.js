@@ -289,11 +289,16 @@ export const backups = {
 };
 
 export function validSnapshot(next) {
-  if (!next || typeof next !== 'object') return false;
-  for (const k of ['users', 'classes', 'members', 'questions', 'assignments', 'submissions', 'attempts', 'changes', 'presence', 'files', 'backups', 'settings', 'sessions']) {
+  if (!next || typeof next !== 'object' || Array.isArray(next)) return false;
+  // sessions 与 presence 是运行时状态，不进入备份；旧版备份可能包含它们，
+  // 因此允许缺省，但若出现则必须保持数组结构。
+  for (const k of ['users', 'classes', 'members', 'questions', 'assignments', 'submissions', 'attempts', 'changes', 'files', 'backups', 'settings']) {
     if (!Array.isArray(next[k])) return false;
   }
-  return typeof next.seq === 'number';
+  for (const k of ['presence', 'sessions']) {
+    if (next[k] != null && !Array.isArray(next[k])) return false;
+  }
+  return Number.isSafeInteger(next.seq) && next.seq >= 0;
 }
 
 export const audit = {
@@ -309,6 +314,7 @@ export const audit = {
 export function snapshot() { return state; }
 export function restoreState(next) {
   if (!validSnapshot(next)) throw new Error('bad_backup');
-  state = { ...empty, ...next };
+  // 恢复业务数据，但绝不恢复旧登录令牌或在线状态。
+  state = { ...empty, ...next, sessions: [], presence: [] };
   save();
 }
