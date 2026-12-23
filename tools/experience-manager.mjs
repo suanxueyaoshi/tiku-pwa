@@ -126,7 +126,7 @@ async function assertPortFree(port, label) {
   });
 }
 function paths(home) {
-  return { releases: join(home, 'releases'), data: join(home, 'data'), logs: join(home, 'logs'), active: join(home, 'active.json'), runtime: join(home, 'runtime.json') };
+  return { releases: join(home, 'releases'), data: join(home, 'data'), logs: join(home, 'logs'), active: join(home, 'active.json'), previous: join(home, 'previous.json'), runtime: join(home, 'runtime.json') };
 }
 export async function prepareExperience({ home = defaultHome(), appRoot = APP_ROOT, branch = RELEASE_BRANCH } = {}) {
   home = validateExperienceHome(home, appRoot);
@@ -149,6 +149,10 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
     const release = join(p.releases, sha);
     if (existsSync(release)) rmSync(staging, { recursive: true, force: true });
     else { renameSync(staging, release); moved = true; }
+    if (existsSync(p.active)) {
+      if (lstatSync(p.active).isSymbolicLink() || !lstatSync(p.active).isFile()) fail('EXPERIENCE_ACTIVE_UNSAFE', '当前版本记录不是普通文件；拒绝更新');
+      writeJsonAtomic(p.previous, JSON.parse(readFileSync(p.active, 'utf8')));
+    }
     writeJsonAtomic(p.active, { sha, branch, releaseDir: release, activatedAt: new Date().toISOString() });
     return { home, sha, releaseDir: release, dataDir: data.dataDir, updated: true };
   } catch (e) {
@@ -188,6 +192,25 @@ function killOwned(owned) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(owned.child.pid), '/T', '/F'], { windowsHide: true });
     else owned.child.kill('SIGTERM');
   } catch {}
+}
+export async function rollbackExperience({ home = defaultHome() } = {}) {
+  home = validateExperienceHome(home, APP_ROOT);
+  const p = paths(home);
+  for (const file of [p.active, p.previous]) {
+    if (!existsSync(file) || lstatSync(file).isSymbolicLink() || !lstatSync(file).isFile()) {
+      fail('EXPERIENCE_ROLLBACK_UNAVAILABLE', '缺少安全的当前/上一版本记录；无法回滚');
+    }
+  }
+  const current = JSON.parse(readFileSync(p.active, 'utf8'));
+  const previous = JSON.parse(readFileSync(p.previous, 'utf8'));
+  const target = resolve(previous.releaseDir);
+  if (!isInside(p.releases, target) || !existsSync(join(target, 'server', 'src', 'app.js')) ||
+      lstatSync(target).isSymbolicLink() || !isInside(realpathSync(p.releases), realpathSync(target))) {
+    fail('EXPERIENCE_ROLLBACK_INVALID', '上一版本目录不存在或路径不安全；未切换当前版本');
+  }
+  writeJsonAtomic(p.previous, current);
+  writeJsonAtomic(p.active, { ...previous, activatedAt: new Date().toISOString(), rollback: true });
+  return { sha: previous.sha, releaseDir: target, dataDir: p.data };
 }
 export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
@@ -253,6 +276,10 @@ function cli() {
     console.log('代码版本：' + r.sha); console.log('体验数据：' + r.dataDir); console.log('体验目录：' + r.home);
     console.log('原项目目录、正式数据、账号与 AI 密钥均未复制或修改。');
   });
+  if (command === 'rollback') return rollbackExperience({ home }).then((r) => {
+    console.log('代码版本已切回：' + r.sha);
+    console.log('体验数据未改动；请先 stop，再 start 以启动回滚版本。');
+  });
   if (command === 'start') return startExperience({ home, openBrowser: args.includes('--open') }).then((r) => {
     console.log('提库 PWA 独立体验环境已启动。'); console.log('访问地址：' + r.url);
     console.log('代码版本：' + r.sha); console.log('体验数据：' + r.dataDir);
@@ -261,6 +288,7 @@ function cli() {
   if (command === 'stop') return stopExperience({ home }).then((r) => console.log(r.stopped ? '体验服务已停止。' : r.reason));
   console.log('用法：node tools/experience-manager.mjs prepare|update|start [--open] [--home=绝对路径]');
   console.log('      node tools/experience-manager.mjs stop [--home=绝对路径]');
+  console.log('      node tools/experience-manager.mjs rollback [--home=绝对路径]');
 }
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) cli().catch((e) => { console.error('体验环境操作失败：' + (e.code || 'FAILED') + '：' + e.message); process.exitCode = 1; });
