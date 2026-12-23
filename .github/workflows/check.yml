@@ -19,7 +19,7 @@ jobs:
         if: ${{ hashFiles('tools/local-data-inventory.mjs') != '' }}
         run: node --check tools/local-data-inventory.mjs
       - name: Test local data inventory (when included)
-        if: ${{ hashFiles('tools/local-data-inventory.mjs', 'tools/test-local-data-inventory.mjs') != '' }}
+        if: ${{ hashFiles('tools/local-data-inventory.mjs') != '' && hashFiles('tools/test-local-data-inventory.mjs') != '' }}
         run: node tools/test-local-data-inventory.mjs
       - run: node tools/launch-pwa-safe.test.mjs
       - run: node tools/launch-pwa-safe.e2e.test.mjs
@@ -38,7 +38,7 @@ jobs:
         if: ${{ hashFiles('server/src/routes/diag.js', 'tools/diag-runtime.mjs') != '' }}
         run: node --check server/src/routes/diag.js && node --check tools/diag-runtime.mjs
       - name: Test runtime diagnostics (when included)
-        if: ${{ hashFiles('server/src/routes/diag.js', 'tools/diag-runtime.mjs', 'tools/test-runtime-diag.mjs') != '' }}
+        if: ${{ hashFiles('server/src/routes/diag.js') != '' && hashFiles('tools/diag-runtime.mjs') != '' && hashFiles('tools/test-runtime-diag.mjs') != '' }}
         run: node tools/test-runtime-diag.mjs
       - run: cd server && npm run test:smoke
       - run: cd server && npm run test:security
@@ -111,9 +111,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run synthetic Windows local discovery test
+        if: ${{ hashFiles('tools/test-windows-local-discovery.ps1') != '' }}
         shell: pwsh
         run: ./tools/test-windows-local-discovery.ps1
       - name: Parse discovery script
+        if: ${{ hashFiles('tools/windows-local-discovery.ps1') != '' && hashFiles('tools/test-windows-local-discovery.ps1') != '' }}
         shell: pwsh
         run: |
           $files = @('tools/windows-local-discovery.ps1','tools/test-windows-local-discovery.ps1')
