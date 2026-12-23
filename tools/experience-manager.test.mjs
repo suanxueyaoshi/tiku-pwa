@@ -60,10 +60,14 @@ try {
   const danglingDbDir = join(home, 'dangling-db-data');
   mkdirSync(danglingDbDir);
   writeFileSync(join(danglingDbDir, 'state.json'), '{"users":[]}');
-  const outsideDb = join(root, 'must-not-create.db');
-  symlinkSync(outsideDb, join(danglingDbDir, 'state.db'));
+  // 用目录联接模拟数据库路径上的符号链接：Windows 普通用户可创建 junction，
+  // 不要求开启开发者模式或提升权限；lstatSync 仍会将该路径识别为链接并拒绝。
+  const outsideDbDir = join(root, 'outside-db-target');
+  mkdirSync(outsideDbDir);
+  const linkedDbPath = join(danglingDbDir, 'state.db');
+  symlinkSync(outsideDbDir, linkedDbPath, process.platform === 'win32' ? 'junction' : 'dir');
   assert.throws(() => seedExperienceData(danglingDbDir), /数据库不是普通文件/);
-  assert.equal(existsSync(outsideDb), false);
+  assert.equal(existsSync(join(outsideDbDir, 'state.db')), false);
   const brokenKeyDir = join(home, 'broken-key-data');
   mkdirSync(brokenKeyDir);
   writeFileSync(join(brokenKeyDir, 'ai-setup.json'), '{}');
