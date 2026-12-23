@@ -14,6 +14,10 @@ const DEFAULT_WEB_PORT = 15177;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fail(code, message) { const e = new Error(message); e.code = code; throw e; }
+function lstatOrNull(path) {
+  try { return lstatSync(path); }
+  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+}
 function canonical(p) {
   const s = resolve(p).replaceAll('\\', '/');
   return process.platform === 'win32' ? s.toLowerCase() : s;
@@ -99,17 +103,18 @@ export function seedExperienceData(dataDir) {
     attempts: [], changes: [], presence: [], files: [], backups: [], settings: [], audit: [],
     seq: 0, sessions: [],
   };
-  if (existsSync(stateFile) !== existsSync(dbFile)) fail('EXPERIENCE_STORE_INCOMPLETE', '体验 JSON 状态与 SQLite 数据库只存在其中一个；为避免自动补空文件覆盖数据，拒绝启动');
-  if (!existsSync(stateFile)) writeFileSync(stateFile, JSON.stringify(empty, null, 2), { flag: 'wx' });
-  else if (lstatSync(stateFile).isSymbolicLink() || !lstatSync(stateFile).isFile()) fail('EXPERIENCE_STATE_UNSAFE', '体验 state.json 不是普通文件');
-  if (!existsSync(dbFile)) {
+  const stateStat = lstatOrNull(stateFile), dbStat = lstatOrNull(dbFile);
+  if (Boolean(stateStat) !== Boolean(dbStat)) fail('EXPERIENCE_STORE_INCOMPLETE', '体验 JSON 状态与 SQLite 数据库只存在其中一个；为避免自动补空文件覆盖数据，拒绝启动');
+  if (stateStat && (stateStat.isSymbolicLink() || !stateStat.isFile())) fail('EXPERIENCE_STATE_UNSAFE', '体验 state.json 不是普通文件');
+  if (dbStat && (dbStat.isSymbolicLink() || !dbStat.isFile())) fail('EXPERIENCE_DB_UNSAFE', '体验数据库不是普通文件');
+  if (!stateStat) writeFileSync(stateFile, JSON.stringify(empty, null, 2), { flag: 'wx' });
+  if (!dbStat) {
     const db = new DatabaseSync(dbFile);
     try {
       db.exec('CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id=1), json TEXT NOT NULL)');
       db.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(readFileSync(stateFile, 'utf8'));
     } finally { db.close(); }
   } else {
-    if (lstatSync(dbFile).isSymbolicLink() || !lstatSync(dbFile).isFile()) fail('EXPERIENCE_DB_UNSAFE', '体验数据库不是普通文件');
     const db = new DatabaseSync(dbFile, { readOnly: true });
     try {
       const rows = db.prepare('PRAGMA quick_check').all();
@@ -134,15 +139,14 @@ export function seedExperienceData(dataDir) {
     } finally { db.close(); }
   }
   const aiSetupFile = join(dataDir, 'ai-setup.json');
-  if (!existsSync(kekFile) && existsSync(aiSetupFile)) fail('EXPERIENCE_KEY_MISSING', '体验环境已有 AI 配置但独立密钥缺失；拒绝生成新密钥以免旧配置无法解密');
-  if (!existsSync(kekFile)) writeFileSync(kekFile, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
+  const kekStat = lstatOrNull(kekFile), aiSetupStat = lstatOrNull(aiSetupFile);
+  if (!kekStat && aiSetupStat) fail('EXPERIENCE_KEY_MISSING', '体验环境已有 AI 配置但独立密钥缺失；拒绝生成新密钥以免旧配置无法解密');
+  if (aiSetupStat && (aiSetupStat.isSymbolicLink() || !aiSetupStat.isFile())) fail('EXPERIENCE_AI_SETUP_UNSAFE', '体验 AI 配置不是普通文件');
+  if (!kekStat) writeFileSync(kekFile, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
   else {
-    if (lstatSync(kekFile).isSymbolicLink() || !lstatSync(kekFile).isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
+    if (kekStat.isSymbolicLink() || !kekStat.isFile()) fail('EXPERIENCE_KEY_UNSAFE', '体验 AI 密钥文件不是普通文件');
     const keyBytes = Buffer.from(readFileSync(kekFile, 'utf8').trim(), 'base64');
     if (keyBytes.length !== 32) fail('EXPERIENCE_KEY_INVALID', '体验 AI 密钥文件格式无效；拒绝让服务端自动生成替代密钥');
-  }
-  if (existsSync(aiSetupFile) && (lstatSync(aiSetupFile).isSymbolicLink() || !lstatSync(aiSetupFile).isFile())) {
-    fail('EXPERIENCE_AI_SETUP_UNSAFE', '体验 AI 配置不是普通文件');
   }
   return { dataDir, stateFile, dbFile, pgliteDir: join(dataDir, 'pglite') };
 }
@@ -219,7 +223,8 @@ async function waitFor(url, instanceId, owned, label) {
   fail('EXPERIENCE_HEALTH_FAILED', label + ' 未通过本次启动实例身份检查');
 }
 function startChild(script, cwd, env, logFile) {
-  if (existsSync(logFile) && (lstatSync(logFile).isSymbolicLink() || !lstatSync(logFile).isFile())) {
+  const logStat = lstatOrNull(logFile);
+  if (logStat && (logStat.isSymbolicLink() || !logStat.isFile())) {
     fail('EXPERIENCE_LOG_UNSAFE', '体验日志不是普通文件；拒绝写入：' + logFile);
   }
   const fd = openSync(logFile, 'a');
