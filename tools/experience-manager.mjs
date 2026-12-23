@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -88,6 +88,57 @@ function run(command, args, cwd) {
     fail('EXPERIENCE_COMMAND_FAILED', command + ' 执行失败（退出码 ' + r.status + '）：' + detail);
   }
   return String(r.stdout || '').trim();
+}
+export function cleanupOwnedTemporaryPath(target, releasesDir) {
+  const root = resolve(releasesDir);
+  const path = resolve(target);
+  const name = path.slice(path.lastIndexOf(sep) + 1);
+  const allowed = /^\\.staging-\\d+-[0-9a-f-]{36}$/i.test(name) ||
+    /^\\.archive-\\d+-[0-9a-f-]{36}\\.tar\\.gz$/i.test(name);
+  if (dirname(path) !== root || !allowed || !existsSync(root) ||
+      lstatSync(root).isSymbolicLink() || !lstatSync(root).isDirectory()) {
+    fail('EXPERIENCE_TEMP_CLEANUP_UNSAFE', '临时文件清理目标不属于本管理器本轮生成的 releases 直接子项；拒绝删除：' + path);
+  }
+  function removeEntry(entry) {
+    const stat = lstatSync(entry);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      unlinkSync(entry);
+      return;
+    }
+    for (const child of readdirSync(entry)) removeEntry(join(entry, child));
+    rmdirSync(entry);
+  }
+  if (existsSync(path)) removeEntry(path);
+}
+
+function findWindowsGnuTar() {
+  const candidates = [];
+  if (process.platform === 'win32') {
+    try {
+      const gitPaths = spawnSync('where.exe', ['git'], { encoding: 'utf8', windowsHide: true }).stdout || '';
+      for (const gitPath of gitPaths.split(/\\r?\\n/).map((v) => v.trim()).filter(Boolean)) {
+        candidates.push(resolve(dirname(gitPath), '..', 'usr', 'bin', 'tar.exe'));
+        candidates.push(resolve(dirname(gitPath), '..', '..', 'usr', 'bin', 'tar.exe'));
+      }
+    } catch {}
+    candidates.push(resolve(process.env.ProgramFiles || 'C:\\\\Program Files', 'Git', 'usr', 'bin', 'tar.exe'));
+  }
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const version = spawnSync(candidate, ['--version'], { encoding: 'utf8', windowsHide: true });
+    if (version.status === 0 && /GNU tar/i.test(String(version.stdout || ''))) return candidate;
+  }
+  return null;
+}
+
+function extractSourceArchive(archive, staging) {
+  if (process.platform === 'win32') {
+    const gnuTar = findWindowsGnuTar();
+    if (!gnuTar) fail('EXPERIENCE_GNU_TAR_REQUIRED', 'Windows 下未找到 Git for Windows 自带的 GNU tar；为避免中文文件名损坏，拒绝使用系统 bsdtar 解压');
+    run(gnuTar, ['--force-local', '-xzf', archive, '-C', staging, '--strip-components=1']);
+  } else {
+    run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
+  }
 }
 function writeJsonAtomic(file, value) {
   const temp = file + '.' + process.pid + '.' + randomUUID() + '.tmp';
@@ -192,7 +243,7 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
     } catch (cloneError) {
       // github.com 的 Git 传输不可达时，使用同一 GitHub CLI 登录态经 api.github.com
       // 获取分支当前 SHA，再按不可变 SHA 下载归档；不使用未验证的分支浮动内容。
-      rmSync(staging, { recursive: true, force: true });
+      cleanupOwnedTemporaryPath(staging, p.releases);
       ensurePlainDirectory(staging);
       const encodedBranch = encodeURIComponent(branch);
       sha = run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/commits/' + encodedBranch, '--jq', '.sha']);
@@ -211,8 +262,8 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
         fail('EXPERIENCE_ARCHIVE_INVALID', 'GitHub API 返回的源码归档为空、过小或不是有效 gzip 数据；拒绝解压');
       }
       writeFileSync(archive, archiveBytes, { flag: 'wx' });
-      run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
-      rmSync(archive, { force: true });
+      extractSourceArchive(archive, staging);
+      cleanupOwnedTemporaryPath(archive, p.releases);
       sourceMethod = 'github-api-tarball';
       if (!existsSync(join(staging, 'server', 'src', 'app.js'))) {
         fail('EXPERIENCE_ARCHIVE_INVALID', 'GitHub API 源码归档缺少应用入口；拒绝安装');
@@ -236,8 +287,8 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
     writeJsonAtomic(p.active, { sha, branch, releaseDir: release, activatedAt: new Date().toISOString() });
     return { home, sha, releaseDir: release, dataDir: data.dataDir, updated: true, sourceMethod };
   } catch (e) {
-    if (!moved) rmSync(staging, { recursive: true, force: true });
-    rmSync(archive, { force: true });
+    if (!moved) cleanupOwnedTemporaryPath(staging, p.releases);
+    cleanupOwnedTemporaryPath(archive, p.releases);
     throw e;
   }
 }
