@@ -34,11 +34,11 @@ node tools/experience-manager.mjs start --open
 
 在引导目录打开 PowerShell，先运行：
 
-\`\`\`powershell
+```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-experience-manager.ps1
-\`\`\`
+```
 
-脚本只执行 Node 语法检查和合成隔离测试，使用临时测试目录；不会启动 PWA、不会读取正式数据。它会在引导目录根部生成唯一报告文件：\`experience-manager-validation-report.txt\`。请只回传这一个报告文件。
+脚本只执行 Node 语法检查和合成隔离测试，使用临时测试目录；不会启动 PWA、不会读取正式数据。它会在引导目录根部生成唯一报告文件：`experience-manager-validation-report.txt`。请只回传这一个报告文件。
 
 ## Windows 使用方式
 
