@@ -35,7 +35,7 @@ try {
   });
   assert.equal(inventory.length, 1);
   assert.equal(inventory[0].size, data.length);
-  assert.equal(inventory[0].sha256, 'a8e6b4b7c7d55f54b0e3e6a5b2b77a8d');
+  assert.equal(inventory[0].sha256, 'cb1f109ebeb24783a6b072462d728d0668303a617a661b06b328f62190d02d58');
 
   await assert.rejects(() => inventoryAttachments({
     dataDir: root,
@@ -59,7 +59,7 @@ try {
     dataDir: root,
     files: [{ id: linkId, status: 'ready', storageKey: join(filesDir, linkId), size: data.length }],
   }), /plain_file/);
-  console.log(JSON.stringify({ ok: true, checks: 16 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 17 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
