@@ -213,8 +213,8 @@ export function safeChildEnv(extra = {}) {
 
 export function archiveExtractionEnv(gnuTarPath, inheritedPath = process.env.PATH || process.env.Path || '') {
   const env = safeChildEnv({});
-  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') || 'PATH';
-  env[pathKey] = [dirname(gnuTarPath), inheritedPath].filter(Boolean).join(';');
+  for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key];
+  env.Path = [dirname(gnuTarPath), inheritedPath].filter(Boolean).join(';');
   return env;
 }
 function assertPort(port, label) {
