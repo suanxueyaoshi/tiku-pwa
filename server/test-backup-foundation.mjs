@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { exportStateSnapshot, validateStateSnapshot, inventoryAttachments, createBackupBundle } from './src/backup-foundation.js';
+import { exportStateSnapshot, validateStateSnapshot, inventoryAttachments, createBackupBundle, verifyBackupBundle } from './src/backup-foundation.js';
 
 const state = {
   users: [], classes: [], members: [], questions: [], assignments: [], submissions: [],
@@ -94,7 +94,12 @@ try {
   assert.equal(manifest.attachments[0].sha256, inventory[0].sha256);
   assert.equal(statSync(join(bundlePath, 'manifest.json')).isFile(), true);
   assert.deepEqual(JSON.parse(readFileSync(join(bundlePath, 'manifest.json'), 'utf8')), manifest, 'manifest 必须是可解析 JSON');
-  console.log(JSON.stringify({ ok: true, checks: 29 }, null, 2));
+  const verified = await verifyBackupBundle({ directory: bundlePath });
+  assert.equal(verified.ok, true);
+  assert.equal(verified.state.questions[0].id, 'question-1');
+  writeFileSync(join(bundlePath, 'files', id), Buffer.from('tampered content'));
+  await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /hash_mismatch/);
+  console.log(JSON.stringify({ ok: true, checks: 32 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
