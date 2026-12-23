@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants as FS } from 'node:fs';
-import { createReadStream, lstatSync, realpathSync } from 'node:fs';
+import { createReadStream, lstatSync, realpathSync, readdirSync } from 'node:fs';
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -179,4 +179,106 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
     if (created) await rm(destination, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
+}
+
+
+async function readRegularFile(filePath) {
+  let handle;
+  try {
+    handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('backup_component_not_regular_file');
+    return await handle.readFile();
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+async function hashRegularFile(filePath, expectedSize) {
+  let handle;
+  const hash = createHash('sha256');
+  let size = 0;
+  try {
+    handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    const info = await handle.stat();
+    if (!info.isFile() || info.size !== expectedSize) throw new Error('backup_attachment_size_mismatch');
+    await new Promise((resolvePromise, reject) => {
+      const stream = handle.createReadStream({ autoClose: false });
+      stream.on('data', (chunk) => { size += chunk.length; hash.update(chunk); });
+      stream.on('error', reject);
+      stream.on('end', resolvePromise);
+    });
+    if (size !== expectedSize) throw new Error('backup_attachment_size_mismatch');
+    return hash.digest('hex');
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+/** 对已生成或导入的备份目录做读回校验；不修改目录中的任何内容。 */
+export async function verifyBackupBundle({ directory }) {
+  if (typeof directory !== 'string' || !directory) throw new TypeError('directory_required');
+  const root = resolve(directory);
+  const rootInfo = lstatSync(root);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('backup_root_not_plain_directory');
+  if (!samePath(realpathSync(root), root)) throw new Error('backup_root_path_mismatch');
+
+  const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'));
+  const manifest = JSON.parse(manifestBytes.toString('utf8'));
+  if (manifest?.format !== 'tiku-backup' || manifest.version !== 2) throw new Error('backup_manifest_version_unsupported');
+  if (manifest.state?.path !== 'state.json' || !Number.isSafeInteger(manifest.state.size) || manifest.state.size < 0) {
+    throw new Error('backup_manifest_state_invalid');
+  }
+  if (!/^[a-f0-9]{64}$/i.test(String(manifest.state.sha256 || ''))) throw new Error('backup_manifest_state_hash_invalid');
+
+  const stateBytes = await readRegularFile(resolve(root, 'state.json'));
+  if (stateBytes.length !== manifest.state.size || createHash('sha256').update(stateBytes).digest('hex') !== manifest.state.sha256) {
+    throw new Error('backup_state_hash_mismatch');
+  }
+  const state = JSON.parse(stateBytes.toString('utf8'));
+  if (!validateStateSnapshot(state) || Object.hasOwn(state, 'sessions') || Object.hasOwn(state, 'presence')) {
+    throw new Error('backup_state_schema_invalid');
+  }
+
+  if (!Array.isArray(manifest.attachments)) throw new Error('backup_manifest_attachments_invalid');
+  const expectedIds = new Set();
+  for (const item of manifest.attachments) {
+    const id = String(item?.id ?? '');
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || expectedIds.has(id) || item.path !== `files/${id}`) {
+      throw new Error('backup_manifest_attachment_path_invalid');
+    }
+    if (!Number.isSafeInteger(item.size) || item.size < 0 || !/^[a-f0-9]{64}$/i.test(String(item.sha256 || ''))) {
+      throw new Error('backup_manifest_attachment_metadata_invalid');
+    }
+    expectedIds.add(id);
+    const filePath = resolve(root, 'files', id);
+    const info = lstatSync(filePath);
+    if (info.isSymbolicLink() || !info.isFile()) throw new Error('backup_attachment_not_plain_file');
+    const digest = await hashRegularFile(filePath, item.size);
+    if (digest !== item.sha256) throw new Error('backup_attachment_hash_mismatch');
+  }
+
+  const stateIds = new Set();
+  for (const item of state.files) {
+    const id = String(item?.id ?? '');
+    if (item.status !== 'ready' || item.storageKey !== `files/${id}` || !expectedIds.has(id) || stateIds.has(id)) {
+      throw new Error('backup_state_attachment_reference_invalid');
+    }
+    stateIds.add(id);
+  }
+  if (stateIds.size !== expectedIds.size) throw new Error('backup_attachment_reference_count_mismatch');
+
+  const filesDir = resolve(root, 'files');
+  const dirInfo = lstatSync(filesDir);
+  if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('backup_files_directory_invalid');
+  const actualIds = readdirSync(filesDir).sort();
+  const listedIds = [...expectedIds].sort();
+  if (actualIds.length !== listedIds.length || actualIds.some((id, index) => id !== listedIds[index])) {
+    throw new Error('backup_files_directory_contents_mismatch');
+  }
+  if (manifest.counts?.users !== state.users.length || manifest.counts?.questions !== state.questions.length ||
+      manifest.counts?.attachments !== expectedIds.size) {
+    throw new Error('backup_manifest_counts_mismatch');
+  }
+  return { ok: true, manifest, state };
 }
