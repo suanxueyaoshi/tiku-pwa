@@ -31,5 +31,6 @@ try {
 
   console.log(JSON.stringify({ ok: true, checks: 7 }, null, 2));
 } finally {
+  await new Promise((resolve) => setTimeout(resolve, 250));
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
