@@ -38,6 +38,10 @@ export function validateStateSnapshot(value) {
   return Number.isSafeInteger(value.seq) && value.seq >= 0;
 }
 
+function samePath(a, b) {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 function assertInside(parent, target) {
   const rel = relative(parent, target);
   if (!rel || rel === '.' || rel.startsWith('..' + sep) || rel === '..' || resolve(parent, rel) !== target) {
@@ -58,7 +62,7 @@ export async function inventoryAttachments({ files, dataDir }) {
   const dirInfo = lstatSync(filesDir);
   if (!dirInfo.isDirectory() || dirInfo.isSymbolicLink()) throw new Error('attachments_directory_not_plain_directory');
   const realFilesDir = realpathSync(filesDir);
-  if (resolve(realFilesDir) !== filesDir) throw new Error('attachments_directory_path_mismatch');
+  if (!samePath(resolve(realFilesDir), filesDir)) throw new Error('attachments_directory_path_mismatch');
 
   const seen = new Set();
   const result = [];
@@ -75,7 +79,7 @@ export async function inventoryAttachments({ files, dataDir }) {
     const info = lstatSync(expected);
     if (info.isSymbolicLink() || !info.isFile()) throw new Error('attachment_not_plain_file');
     const realFile = realpathSync(expected);
-    if (realFile !== expected) throw new Error('attachment_realpath_mismatch');
+    if (!samePath(realFile, expected)) throw new Error('attachment_realpath_mismatch');
     const expectedSize = Number(item.size);
     if (!Number.isSafeInteger(expectedSize) || expectedSize < 0 || info.size !== expectedSize) {
       throw new Error('attachment_size_mismatch');
