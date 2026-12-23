@@ -31,7 +31,7 @@ async function makeBackupAuthentication(manifest, password) {
   const salt = randomBytes(16);
   const key = await deriveBackupAuthKey(password, salt);
   const tag = createHmac('sha256', key)
-    .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest('hex');
+    .update(Buffer.from('tiku-backup-auth-v1\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest('hex');
   return { algorithm: 'hmac-sha256', kdf: { ...AUTH_KDF }, salt: salt.toString('hex'), tag };
 }
 async function verifyBackupAuthentication(manifest, password) {
@@ -43,7 +43,7 @@ async function verifyBackupAuthentication(manifest, password) {
       !/^[a-f0-9]{64}$/i.test(String(auth.tag || ''))) throw new Error('backup_authentication_metadata_invalid');
   const key = await deriveBackupAuthKey(password, Buffer.from(auth.salt, 'hex'));
   const expected = createHmac('sha256', key)
-    .update(Buffer.from('tiku-backup-auth-v1\\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest();
+    .update(Buffer.from('tiku-backup-auth-v1\n' + canonicalJson(unsignedManifest(manifest)), 'utf8')).digest();
   const supplied = Buffer.from(auth.tag, 'hex');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new Error('backup_password_or_authentication_invalid');
   return true;
