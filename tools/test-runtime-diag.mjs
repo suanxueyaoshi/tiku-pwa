@@ -177,6 +177,17 @@ try {
   assert(j2b.stateFile === resolve(state2b), '回退 JSON 时 stateFile 应为实际状态文件');
   assert(!JSON.stringify(j2b).includes('JSON-FALLBACK-MARKER'), '回退 JSON 也不得泄露业务内容');
 
+  // ②-b2 SQLite 无法打开且 JSON 快照也不存在：空状态仍按 JSON 运行，不得误报 sqlite
+  const t2be = temp('tiku-diag-json-empty-');
+  const data2be = join(t2be, 'data'); mkdirSync(data2be, { recursive: true });
+  const state2be = join(t2be, 'missing-state.json');
+  const dbDir2be = join(t2be, 'db-is-directory'); mkdirSync(dbDir2be, { recursive: true });
+  const s2be = await startSync({ cwd: t2be, env: { DATA_DIR: data2be, STATE_FILE: state2be, DB_FILE: dbDir2be } });
+  const j2be = await (await fetch(s2be.base + '/__diag/runtime')).json();
+  assert(j2be.storageType === 'json', 'SQLite 无法打开且 JSON 快照不存在时必须报 json：' + j2be.storageType);
+  assert(j2be.dbFile === null, '空 JSON 回退时 dbFile 必须为 null：' + j2be.dbFile);
+  assert(j2be.stateFile === resolve(state2be), '空 JSON 回退时 stateFile 应为配置路径');
+
   // ②-c 严格存储预检成功：SQLite 具备表与记录时正常启动并报 sqlite
   const t2c = temp('tiku-diag-strict-ok-');
   const data2c = join(t2c, 'data'); mkdirSync(data2c, { recursive: true });
