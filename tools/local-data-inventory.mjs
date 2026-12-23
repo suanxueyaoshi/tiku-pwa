@@ -235,7 +235,7 @@ function parseArgs(argv) {
   const out = {};
   for (let i=0;i<argv.length;i++) {
     const m = argv[i].match(/^--(root|store|state-file|db-file|pglite-dir|report)=(.*)$/);
-    if (m) out[m[1]] = m[2];
+    if (m) out[({ 'state-file': 'stateFile', 'db-file': 'dbFile', 'pglite-dir': 'pgliteDir' }[m[1]] || m[1])] = m[2];
     else if (argv[i] === '--help' || argv[i] === '-h') out.help = true;
     else throw new Error('不支持的参数：' + argv[i]);
   }
