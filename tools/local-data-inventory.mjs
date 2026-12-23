@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+// 独立的本机数据只读盘点器。不得导入服务端模块或打开 PGlite 原目录。
+import {
+  createReadStream, lstatSync, readdirSync, realpathSync,
+} from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const SECRET_NAMES = new Set(['ai-setup.json', '.ai-kek', '.key-history.jsonl', 'ai-usage.jsonl']);
+const OMITTED = '[redacted]';
+
+function inside(root, target) {
+  const rel = relative(root, target);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+}
+function normalizedKey(value) {
+  return resolve(value).normalize('NFC').replace(/[\\/]+$/, '').toLocaleLowerCase('en-US');
+}
+function canonical(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
+  return JSON.stringify(value);
+}
+function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+function hashFile(file) {
+  const hash = createHash('sha256');
+  return new Promise((resolveHash, reject) => {
+    const stream = createReadStream(file);
+    stream.on('data', chunk => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolveHash(hash.digest('hex')));
+  });
+}
+async function jsonlLines(file) {
+  let count = 0;
+  const input = createReadStream(file, { encoding: 'utf8' });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  for await (const line of lines) if (line.trim()) count++;
+  return count;
+}
+function safeStat(file) {
+  try { return lstatSync(file); } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
+  }
+}
+async function walk(root, dir = root, files = []) {
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const file = join(dir, entry.name);
+    const rel = relative(root, file).split(sep).join('/');
+    const st = safeStat(file);
+    if (!st) { files.push({ path: rel, type: 'missing-during-scan', status: 'unstable' }); continue; }
+    if (st.isSymbolicLink()) {
+      files.push({ path: rel, type: 'symlink', size: st.size, status: 'not-followed' });
+    } else if (st.isDirectory()) {
+      files.push({ path: rel, type: 'directory', status: 'listed' });
+      await walk(root, file, files);
+    } else if (st.isFile()) {
+      const record = { path: rel, type: 'file', size: st.size, status: 'hashed' };
+      try { record.sha256 = await hashFile(file); }
+      catch { record.status = 'unreadable'; }
+      files.push(record);
+    } else {
+      files.push({ path: rel, type: 'other', size: st.size, status: 'not-read' });
+    }
+  }
+  return files;
+}
+function fingerprint(files) {
+  return sha256(Buffer.from(canonical(files.map(({path,type,size,sha256,status}) => ({path,type,size,sha256,status})))));
+}
+function resolveReference(root, raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return { status: 'invalid' };
+  const value = raw.trim();
+  const target = isAbsolute(value) ? resolve(value) : resolve(root, value);
+  if (!inside(root, target)) return { status: 'outside' };
+  const rel = relative(root, target);
+  let cursor = root;
+  for (const part of rel.split(/[\\/]+/).filter(Boolean)) {
+    cursor = join(cursor, part);
+    const st = safeStat(cursor);
+    if (!st) return { status: 'missing' };
+    if (st.isSymbolicLink()) return { status: 'symlink' };
+    if (cursor !== target && !st.isDirectory()) return { status: 'invalid' };
+    if (cursor === target) {
+      if (!st.isFile()) return { status: st.isDirectory() ? 'directory' : 'invalid' };
+      return { status: 'present', path: target, size: st.size };
+    }
+  }
+  return { status: 'invalid' };
+}
+async function inspectReferences(root, state) {
+  const result = {};
+  for (const [kind, rows, key] of [
+    ['attachments', Array.isArray(state?.files) ? state.files : [], 'storageKey'],
+    ['backups', Array.isArray(state?.backups) ? state.backups : [], 'file'],
+  ]) {
+    const counts = { total: rows.length, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 };
+    const seen = new Set();
+    for (const row of rows) {
+      const raw = row?.[key];
+      const resolved = resolveReference(root, raw);
+      if (typeof raw === 'string' && raw.trim()) {
+        const target = isAbsolute(raw) ? resolve(raw) : resolve(root, raw);
+        const dedupe = normalizedKey(target);
+        if (seen.has(dedupe)) counts.duplicate++;
+        seen.add(dedupe);
+      }
+      if (Object.hasOwn(counts, resolved.status)) counts[resolved.status]++;
+      else counts.invalid++;
+    }
+    result[kind] = counts;
+  }
+  return result;
+}
+function inspectDatabase(root, dbPath, statePath) {
+  const result = { mode: 'sqlite', integrity: 'not-checked', schema: 'not-checked', stateRecord: 'not-checked', snapshotMatch: 'not-checked' };
+  const dbStat = safeStat(dbPath);
+  if (!dbStat) { result.integrity = 'missing'; return result; }
+  if (dbStat.isSymbolicLink() || !dbStat.isFile()) { result.integrity = 'unsafe-file-type'; return result; }
+  let db;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const checks = db.prepare('PRAGMA quick_check').all();
+    result.integrity = checks.length === 1 && String(checks[0]?.quick_check).toLowerCase() === 'ok' ? 'ok' : 'failed';
+    const columns = db.prepare('PRAGMA table_info(state)').all();
+    const names = new Set(columns.map(c => String(c.name)));
+    if (!names.has('id') || !names.has('json')) { result.schema = 'invalid'; return result; }
+    result.schema = 'valid';
+    const row = db.prepare('SELECT json FROM state WHERE id=1').get();
+    if (!row) { result.stateRecord = 'missing'; return result; }
+    let dbState;
+    try { dbState = JSON.parse(String(row.json)); } catch { result.stateRecord = 'invalid-json'; return result; }
+    if (!dbState || typeof dbState !== 'object' || Array.isArray(dbState)) { result.stateRecord = 'invalid-shape'; return result; }
+    result.stateRecord = 'valid';
+    const snapStat = safeStat(statePath);
+    if (!snapStat || snapStat.isSymbolicLink() || !snapStat.isFile()) { result.snapshotMatch = 'snapshot-missing-or-unsafe'; return result; }
+    let snapshot;
+    try {
+      // state.json 是唯一允许解析的业务状态文件；报告绝不包含其内容。
+      const raw = requireReadText(statePath);
+      snapshot = JSON.parse(raw);
+    } catch { result.snapshotMatch = 'invalid'; return result; }
+    result.snapshotMatch = canonical(snapshot) === canonical(dbState) ? 'match' : 'mismatch';
+  } catch {
+    result.integrity = 'unreadable-or-invalid-database';
+  } finally {
+    try { db?.close(); } catch { /* cleanup */ }
+  }
+  return result;
+}
+function requireReadText(file) {
+  // 同步读取仅限 state.json；不读取附件、备份或密钥内容。
+  return (awaitlessReadFile)(file);
+}
+import { readFileSync as awaitlessReadFile } from 'node:fs';
+
+export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile, pgliteDir } = {}) {
+  if (!root || !isAbsolute(root)) throw new Error('必须提供绝对路径 --root');
+  if (!['sqlite','pglite','unknown'].includes(store)) throw new Error('--store 只能是 sqlite、pglite 或 unknown');
+  const sourceRoot = resolve(root);
+  const rootStat = safeStat(sourceRoot);
+  if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error('源目录必须是存在的普通目录，不能是符号链接');
+  const realRoot = realpathSync(sourceRoot);
+  const statePath = resolve(stateFile || join(realRoot, 'state.json'));
+  const databasePath = resolve(dbFile || join(realRoot, 'state.db'));
+  if (!inside(realRoot, statePath) || !inside(realRoot, databasePath)) throw new Error('状态文件和数据库文件必须位于源目录内');
+  const filesBefore = await walk(realRoot);
+  const report = {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    sourceRoot: realRoot,
+    storeMode: store,
+    scanStable: false,
+    files: filesBefore,
+    database: store === 'sqlite'
+      ? inspectDatabase(realRoot, databasePath, statePath)
+      : { mode: store, integrity: 'not-inspected', internalInspection: store === 'pglite' ? 'not-performed' : 'not-applicable' },
+    references: { attachments: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 }, backups: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 } },
+    secrets: {},
+    warnings: [],
+    errors: [],
+    migrationReady: false,
+  };
+  if (store === 'sqlite' && report.database.stateRecord === 'valid') {
+    try {
+      const state = JSON.parse(requireReadText(statePath));
+      report.references = await inspectReferences(realRoot, state);
+    } catch { report.warnings.push('state-snapshot-unavailable-for-reference-check'); }
+  } else if (store === 'pglite') {
+    report.warnings.push('pglite-database-internal-state-not-inspected');
+  } else if (store === 'unknown') {
+    report.warnings.push('store-mode-unknown-database-not-opened');
+  }
+  for (const name of SECRET_NAMES) {
+    const file = join(realRoot, name);
+    const st = safeStat(file);
+    if (!st) { report.secrets[name] = { exists: false }; continue; }
+    const item = { exists: true, type: st.isSymbolicLink() ? 'symlink' : st.isFile() ? 'file' : st.isDirectory() ? 'directory' : 'other', size: st.size };
+    if (st.isFile() && !st.isSymbolicLink()) {
+      try {
+        item.sha256 = await hashFile(file);
+        if (name.endsWith('.jsonl')) item.nonEmptyLineCount = await jsonlLines(file);
+      } catch { item.status = 'unreadable'; }
+    }
+    report.secrets[name] = item;
+  }
+  report.secrets.aiKeyPair = {
+    setupPresent: Boolean(report.secrets['ai-setup.json']?.exists),
+    kekPresent: Boolean(report.secrets['.ai-kek']?.exists),
+    paired: Boolean(report.secrets['ai-setup.json']?.exists) === Boolean(report.secrets['.ai-kek']?.exists),
+  };
+  if (store === 'pglite') {
+    if (!pgliteDir || !isAbsolute(pgliteDir)) report.warnings.push('pglite-dir-not-explicitly-configured');
+    else {
+      const target = resolve(pgliteDir);
+      if (!inside(realRoot, target)) report.errors.push('pglite-dir-outside-source-root');
+      else {
+        const st = safeStat(target);
+        report.database.pgliteDirectory = !st ? 'missing' : st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'present' : 'not-directory';
+      }
+    }
+  }
+  const filesAfter = await walk(realRoot);
+  report.scanStable = fingerprint(filesBefore) === fingerprint(filesAfter);
+  if (!report.scanStable) report.warnings.push('source-changed-during-scan');
+  if (filesBefore.some(f => f.status === 'unreadable' || f.status === 'unstable')) report.warnings.push('some-files-could-not-be-hashed');
+  return report;
+}
+function parseArgs(argv) {
+  const out = {};
+  for (let i=0;i<argv.length;i++) {
+    const m = argv[i].match(/^--(root|store|state-file|db-file|pglite-dir|report)=(.*)$/);
+    if (m) out[m[1]] = m[2];
+    else if (argv[i] === '--help' || argv[i] === '-h') out.help = true;
+    else throw new Error('不支持的参数：' + argv[i]);
+  }
+  return out;
+}
+export async function main(argv = process.argv.slice(2)) {
+  const args = parseArgs(argv);
+  if (args.help) {
+    console.log('用法：node tools/local-data-inventory.mjs --root=<绝对路径> [--store=sqlite|pglite|unknown] [--state-file=<绝对路径>] [--db-file=<绝对路径>] [--pglite-dir=<绝对路径>] [--report=<源目录外的绝对路径>]');
+    return;
+  }
+  const report = await scanLocalData(args);
+  const output = JSON.stringify(report, null, 2);
+  if (args.report) {
+    if (!isAbsolute(args.report)) throw new Error('--report 必须是绝对路径');
+    const target = resolve(args.report);
+    if (inside(resolve(args.root), target)) throw new Error('--report 不得写入源数据目录');
+    // 输出报告属于显式请求；不会写入源目录。
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(target, output + '\n', { flag: 'wx', mode: 0o600 });
+  } else console.log(output);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch(error => { console.error('只读盘点失败：' + error.message); process.exitCode = 1; });
+}
