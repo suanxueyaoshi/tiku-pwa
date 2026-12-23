@@ -359,6 +359,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-batch-acceptance.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
+    },
+    {
       "id": "test-batch-resume.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1408,6 +1414,15 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-proof-bulk-browser.mjs",
+      "kind": "test",
+      "layer": "local",
+      "reason": "需要本机 Chromium/Chrome 跑真实批量快速入库交互",
+      "required_assets": [
+        "tools/test-proof-bulk-browser.mjs"
+      ]
+    },
+    {
       "id": "test-proof-image-display.mjs",
       "kind": "test",
       "layer": "cloud",
@@ -1531,6 +1546,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
+      "id": "test-runtime-diag.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "运行环境诊断专项测试使用临时目录、随机端口和合成数据，不读取真实用户数据"
     },
     {
       "id": "test-seal-split.mjs",
@@ -1675,6 +1696,12 @@
       "required_assets": [
         "_产出/_test01.docx"
       ]
+    },
+    {
+      "id": "test-sw-offline.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
     },
     {
       "id": "test-sw-version.mjs",
@@ -1828,27 +1855,6 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
-    },
-    {
-      "id": "test-sw-offline.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "Node vm 模拟 Service Worker 离线请求，使用合成缓存响应，不依赖真实用户数据"
-    },
-    {
-      "id": "test-proof-bulk-browser.mjs",
-      "kind": "test",
-      "layer": "local",
-      "reason": "需要本机 Chromium/Chrome 跑真实批量快速入库交互",
-      "required_assets": [
-        "tools/test-proof-bulk-browser.mjs"
-      ]
-    },
-    {
-      "id": "test-batch-acceptance.mjs",
-      "kind": "test",
-      "layer": "cloud",
-      "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
     }
   ]
 }
