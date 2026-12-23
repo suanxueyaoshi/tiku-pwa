@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync, statSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -97,9 +97,26 @@ try {
   const verified = await verifyBackupBundle({ directory: bundlePath });
   assert.equal(verified.ok, true);
   assert.equal(verified.state.questions[0].id, 'question-1');
+
+  // 验证器必须在读取附件前拒绝 files 目录符号链接，不能先跟随链接读取外部目录。
+  const movedFilesDir = join(bundlePath, 'files-original');
+  const externalFilesDir = join(root, 'external-files');
+  mkdirSync(externalFilesDir);
+  writeFileSync(join(externalFilesDir, id), data);
+  renameSync(join(bundlePath, 'files'), movedFilesDir);
+  symlinkSync(externalFilesDir, join(bundlePath, 'files'), 'dir');
+  await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /backup_files_directory_invalid/);
+  rmSync(join(bundlePath, 'files'), { force: true });
+  renameSync(movedFilesDir, join(bundlePath, 'files'));
+
+  // 顶层不允许夹带 manifest/state/files 之外的文件。
+  writeFileSync(join(bundlePath, 'unexpected.txt'), 'extra');
+  await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /backup_root_contents_invalid/);
+  rmSync(join(bundlePath, 'unexpected.txt'));
+
   writeFileSync(join(bundlePath, 'files', id), Buffer.from('tampered content'));
   await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /hash_mismatch/);
-  console.log(JSON.stringify({ ok: true, checks: 32 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 34 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
