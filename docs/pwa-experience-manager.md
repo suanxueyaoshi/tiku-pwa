@@ -57,6 +57,8 @@ node tools/experience-manager.mjs start --open
 
 如新版本体验异常，可执行 `node tools/experience-manager.mjs stop`，再执行 `node tools/experience-manager.mjs rollback`，最后重新 start。回滚只切换代码版本，不重建体验数据。
 
+首次准备时，体验目录必须是空目录；如果目录已经存在其他文件且没有本管理器所有权标记，程序会拒绝使用，不会接管或清理。请不要把原项目目录或正式数据目录指定为体验目录。标记文件为 `.tiku-experience-manager.json`，不要手动删除或修改。
+
 默认体验目录为 %LOCALAPPDATA%\TikuPwaExperience。可通过 --home=绝对路径 或 TIKU_EXPERIENCE_HOME 指定其他位置。该目录必须与当前项目目录完全分离。
 
 ## 当前实现边界
