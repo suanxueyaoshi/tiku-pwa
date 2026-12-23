@@ -14,6 +14,22 @@
 - 服务就绪检查必须匹配本次启动生成的实例 ID；停止操作也必须先核对两个服务身份。
 - 默认没有任何 AI Key；体验环境不会复制正式环境的 AI 配置或密钥。
 
+## 首次使用：不改动已有项目目录
+
+如果现有项目目录里还没有本管理器文件，不要切换原项目分支，也不要把本 PR 的文件覆盖进去。先把管理器本身单独克隆到一个临时引导目录，再由它下载集成分支：
+
+\`\`\`powershell
+gh auth status
+$bootstrap = Join-Path $env:LOCALAPPDATA 'TikuPwaExperienceBootstrap'
+if (Test-Path $bootstrap) { throw "引导目录已存在，为保护已有文件请勿覆盖：$bootstrap" }
+gh repo clone suanxueyaoshi/tiku-pwa $bootstrap -- --depth 1 --branch feat/isolated-pwa-experience-manager-2026-12
+Set-Location $bootstrap
+node tools/experience-manager.mjs prepare
+node tools/experience-manager.mjs start --open
+\`\`\`
+
+上述引导目录只存放启动管理器的代码；真正运行的集成版本位于独立体验目录的 releases/ 下，持久数据位于 data/ 下。它们都不在原有项目目录内。
+
 ## Windows 使用方式
 
 在已下载的项目代码目录中打开 PowerShell。首次使用前，本机 GitHub CLI 必须登录并有权读取该私有仓库（`gh auth status` 可检查）；未登录时先执行 `gh auth login`。然后执行：
