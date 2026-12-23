@@ -242,6 +242,9 @@ export async function rollbackExperience({ home = defaultHome() } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
   assertOwnedExperienceHome(home);
   const p = paths(home);
+  if (!existsSync(p.releases) || lstatSync(p.releases).isSymbolicLink() || !lstatSync(p.releases).isDirectory()) {
+    fail('EXPERIENCE_RELEASES_UNSAFE', '上一版本目录缺失或不安全；无法安全回滚');
+  }
   for (const file of [p.active, p.previous]) {
     if (!existsSync(file) || lstatSync(file).isSymbolicLink() || !lstatSync(file).isFile()) {
       fail('EXPERIENCE_ROLLBACK_UNAVAILABLE', '缺少安全的当前/上一版本记录；无法回滚');
