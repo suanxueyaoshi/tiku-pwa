@@ -135,7 +135,7 @@ function extractSourceArchive(archive, staging) {
   if (process.platform === 'win32') {
     const gnuTar = findWindowsGnuTar();
     if (!gnuTar) fail('EXPERIENCE_GNU_TAR_REQUIRED', 'Windows 下未找到 Git for Windows 自带的 GNU tar；为避免中文文件名损坏，拒绝使用系统 bsdtar 解压');
-    run(gnuTar, ['--force-local', '-xzf', archive, '-C', staging, '--strip-components=1'], staging, archiveExtractionEnv(gnuTar));
+    run(gnuTar, ['--force-local', '-xzf', toGnuTarPath(archive), '-C', toGnuTarPath(staging), '--strip-components=1'], staging, archiveExtractionEnv(gnuTar));
   } else {
     run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
   }
@@ -216,6 +216,10 @@ export function archiveExtractionEnv(gnuTarPath, inheritedPath = process.env.PAT
   for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key];
   env.Path = [dirname(gnuTarPath), inheritedPath].filter(Boolean).join(';');
   return env;
+}
+
+export function toGnuTarPath(value) {
+  return String(value).replace(/\\/g, '/');
 }
 function assertPort(port, label) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail('EXPERIENCE_PORT_INVALID', label + ' 端口无效');
