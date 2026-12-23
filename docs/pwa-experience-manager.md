@@ -1,0 +1,51 @@
+# 独立 PWA 体验环境管理器
+
+## 目的与安全边界
+
+本工具用于在 Windows 本机准备并运行 GitHub 集成分支的完整 PWA 体验版本。它不覆盖当前工作目录，不复制既有 server/data，不读取真实账号、附件、AI Key 或 KEK。
+
+- 代码按 Git commit SHA 安装到体验目录的 releases/<sha>。
+- 体验数据库、JSON 状态、附件、备份和独立 AI KEK 放在体验目录的 data/。
+- active.json 只切换当前代码版本；更新失败时不会切换当前版本，也不会改写体验数据。
+- 更新通过公开 HTTPS Git clone 获取集成分支，并在切换前执行 npm ci。
+- 只使用 SQLite，明确设置 STORE=sqlite；PGlite 不作为默认体验存储。
+- 子进程只继承必要的 Windows/Node 系统环境变量，不继承宿主机 AI Key、数据库连接串或其他应用配置。
+- API 与页面分别使用独立端口；端口冲突即停止，不连接或终止未知进程。
+- 服务就绪检查必须匹配本次启动生成的实例 ID；停止操作也必须先核对两个服务身份。
+- 默认没有任何 AI Key；体验环境不会复制正式环境的 AI 配置或密钥。
+
+## Windows 使用方式
+
+在已下载的项目代码目录中打开 PowerShell，执行：
+
+\`\`\`powershell
+node tools/experience-manager.mjs prepare
+node tools/experience-manager.mjs start --open
+\`\`\`
+
+固定访问地址：http://127.0.0.1:15177/
+
+停止体验服务：
+
+\`\`\`powershell
+node tools/experience-manager.mjs stop
+\`\`\`
+
+获取集成分支最新代码：
+
+\`\`\`powershell
+node tools/experience-manager.mjs update
+node tools/experience-manager.mjs stop
+node tools/experience-manager.mjs start --open
+\`\`\`
+
+默认体验目录为 %LOCALAPPDATA%\TikuPwaExperience。可通过 --home=绝对路径 或 TIKU_EXPERIENCE_HOME 指定其他位置。该目录必须与当前项目目录完全分离。
+
+## 当前实现边界
+
+- prepare/update 下载并安装代码，但不自动启动服务。
+- 新版本安装成功后才更新 active.json；安装中断或依赖安装失败，旧版本仍为 active。
+- 已运行的旧进程不会被 update 自动关闭；应先 stop，再 start，避免代码版本与正在运行的进程不一致。
+- 代码版本目录保留，尚未实现自动清理旧版本。
+- 初始体验数据库只创建空状态，不预置真实教师账号或密码；后续首次登录/初始化流程应由 PWA 自身提供。
+- Node 合成测试覆盖目录隔离、SQLite 初始化、重复初始化不覆盖体验数据、正式目录诱饵保护。Windows 真实浏览器流程仍需 CI/WorkBuddy 实际执行，不能把脚本存在视为通过。
