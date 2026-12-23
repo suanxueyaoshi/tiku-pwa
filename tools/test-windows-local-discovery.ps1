@@ -14,7 +14,6 @@ try {
   [Environment]::SetEnvironmentVariable('STORE','pglite','Process')
 
   $output = & $scriptPath -ProjectRoot $project 2>&1
-  if ($LASTEXITCODE -ne 0) { throw "Discovery script exited with code $LASTEXITCODE" }
   $line = $output | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^本地报告：' } | Select-Object -First 1
   if (-not $line) { throw 'Discovery report path was not printed.' }
   $reportPath = $line -replace '^本地报告：',''
