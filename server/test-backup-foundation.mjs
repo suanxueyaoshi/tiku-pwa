@@ -97,6 +97,26 @@ try {
   const verified = await verifyBackupBundle({ directory: bundlePath });
   assert.equal(verified.ok, true);
   assert.equal(verified.state.questions[0].id, 'question-1');
+  assert.equal(verified.authenticated, false);
+
+  // 口令认证仅提供完整性校验，不加密业务数据；口令不落盘。
+  const protectedBundlePath = join(root, 'protected-bundle');
+  const testPassphrase = 'synthetic-test-backup-passphrase';
+  const protectedManifest = await createBackupBundle({
+    state: sourceState, dataDir: root, destination: protectedBundlePath,
+    createdAt: '2026-12-23T12:00:00.000Z', appVersion: 'test', password: testPassphrase,
+  });
+  assert.equal(protectedManifest.authentication.algorithm, 'hmac-sha256');
+  assert.equal(protectedManifest.authentication.kdf.name, 'scrypt');
+  assert.equal(JSON.stringify(protectedManifest).includes(testPassphrase), false);
+  await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath }), /backup_password_required/);
+  await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: 'wrong-test-passphrase' }), /password_or_authentication_invalid/);
+  const protectedVerified = await verifyBackupBundle({ directory: protectedBundlePath, password: testPassphrase });
+  assert.equal(protectedVerified.authenticated, true);
+  await assert.rejects(() => createBackupBundle({
+    state: sourceState, dataDir: root, destination: join(root, 'weak-password-bundle'),
+    password: 'too-short',
+  }), /12_to_1024_bytes/);
 
   // 验证器必须在读取附件前拒绝 files 目录符号链接，不能先跟随链接读取外部目录。
   const movedFilesDir = join(bundlePath, 'files-original');
@@ -116,7 +136,7 @@ try {
 
   writeFileSync(join(bundlePath, 'files', id), Buffer.from('tampered content'));
   await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /hash_mismatch/);
-  console.log(JSON.stringify({ ok: true, checks: 34 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 41 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
