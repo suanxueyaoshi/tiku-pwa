@@ -10,7 +10,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { pathToFileURL } from 'node:url';
 
 const SECRET_NAMES = new Set(['ai-setup.json', '.ai-kek', '.key-history.jsonl', 'ai-usage.jsonl']);
-const OMITTED = '[redacted]';
 
 function inside(root, target) {
   const rel = relative(root, target);
@@ -25,7 +24,6 @@ function canonical(value) {
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
   return JSON.stringify(value);
 }
-function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function hashFile(file) {
   const hash = createHash('sha256');
   return new Promise((resolveHash, reject) => {
@@ -118,7 +116,7 @@ async function inspectReferences(root, state) {
   }
   return result;
 }
-function inspectDatabase(root, dbPath, statePath) {
+function inspectDatabase(dbPath, statePath) {
   const result = { mode: 'sqlite', integrity: 'not-checked', schema: 'not-checked', stateRecord: 'not-checked', snapshotMatch: 'not-checked' };
   const dbStat = safeStat(dbPath);
   if (!dbStat) { result.integrity = 'missing'; return result; }
@@ -181,7 +179,7 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
     scanStable: false,
     files: filesBefore,
     database: store === 'sqlite'
-      ? inspectDatabase(realRoot, databasePath, statePath)
+      ? inspectDatabase(databasePath, statePath)
       : { mode: store, integrity: 'not-inspected', internalInspection: store === 'pglite' ? 'not-performed' : 'not-applicable' },
     references: { attachments: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 }, backups: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 } },
     secrets: {},
