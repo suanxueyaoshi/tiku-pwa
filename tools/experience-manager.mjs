@@ -341,7 +341,7 @@ export function verifyOwnedServiceProcess(pid, port, scriptPath) {
   }
   if (!commandLine.includes(expectedScript)) return false;
   const listener = spawnSync('lsof', ['-nP', '-a', '-p', String(pid), '-iTCP:' + port, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' });
-  return listener.status === 0 && String(listener.stdout || '').trim().split(/\\r?\\n/).includes(String(pid));
+  return listener.status === 0 && String(listener.stdout || '').trim().split(/\r?\n/).includes(String(pid));
 }
 
 async function requestJson(url) {
