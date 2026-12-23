@@ -30,6 +30,16 @@ node tools/experience-manager.mjs start --open
 
 上述引导目录只存放启动管理器的代码；真正运行的集成版本位于独立体验目录的 releases/ 下，持久数据位于 data/ 下。它们都不在原有项目目录内。
 
+## 本机先做合成验证（不启动 PWA、不接触现有数据）
+
+在引导目录打开 PowerShell，先运行：
+
+\`\`\`powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-experience-manager.ps1
+\`\`\`
+
+脚本只执行 Node 语法检查和合成隔离测试，使用临时测试目录；不会启动 PWA、不会读取正式数据。它会在引导目录根部生成唯一报告文件：\`experience-manager-validation-report.txt\`。请只回传这一个报告文件。
+
 ## Windows 使用方式
 
 在已下载的项目代码目录中打开 PowerShell。首次使用前，本机 GitHub CLI 必须登录并有权读取该私有仓库（`gh auth status` 可检查）；未登录时先执行 `gh auth login`。然后执行：
