@@ -113,6 +113,11 @@ try {
   await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: 'wrong-test-passphrase' }), /password_or_authentication_invalid/);
   const protectedVerified = await verifyBackupBundle({ directory: protectedBundlePath, password: testPassphrase });
   assert.equal(protectedVerified.authenticated, true);
+  const protectedManifestPath = join(protectedBundlePath, 'manifest.json');
+  const tamperedManifest = JSON.parse(readFileSync(protectedManifestPath, 'utf8'));
+  tamperedManifest.appVersion = 'attacker-modified';
+  writeFileSync(protectedManifestPath, JSON.stringify(tamperedManifest, null, 2) + '\\n');
+  await assert.rejects(() => verifyBackupBundle({ directory: protectedBundlePath, password: testPassphrase }), /password_or_authentication_invalid/);
   await assert.rejects(() => createBackupBundle({
     state: sourceState, dataDir: root, destination: join(root, 'weak-password-bundle'),
     password: 'too-short',
@@ -136,7 +141,7 @@ try {
 
   writeFileSync(join(bundlePath, 'files', id), Buffer.from('tampered content'));
   await assert.rejects(() => verifyBackupBundle({ directory: bundlePath }), /hash_mismatch/);
-  console.log(JSON.stringify({ ok: true, checks: 41 }, null, 2));
+  console.log(JSON.stringify({ ok: true, checks: 45 }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
