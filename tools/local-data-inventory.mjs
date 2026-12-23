@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 独立的本机数据只读盘点器。不得导入服务端模块或打开 PGlite 原目录。
 import {
-  createReadStream, lstatSync, readdirSync, realpathSync,
+  createReadStream, lstatSync, readdirSync, realpathSync, openSync, fstatSync, closeSync, constants as fsConstants,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -25,14 +25,56 @@ function canonical(value) {
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
   return JSON.stringify(value);
 }
-function hashFile(file) {
+function safePath(root, file, { finalType = 'file', allowMissingFinal = false } = {}) {
+  const target = resolve(file);
+  if (!inside(root, target)) return { status: 'outside' };
+  const rel = relative(root, target);
+  let cursor = root;
+  const parts = rel.split(/[\\\\/]+/).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    cursor = join(cursor, parts[i]);
+    const st = safeStat(cursor);
+    if (!st) return allowMissingFinal && i === parts.length - 1 ? { status: 'missing', path: target } : { status: 'missing' };
+    if (st.isSymbolicLink()) return { status: 'symlink' };
+    const isFinal = i === parts.length - 1;
+    if (!isFinal && !st.isDirectory()) return { status: 'invalid-parent' };
+    if (isFinal && finalType === 'file' && !st.isFile()) return { status: st.isDirectory() ? 'directory' : 'invalid' };
+    if (isFinal && finalType === 'directory' && !st.isDirectory()) return { status: 'not-directory' };
+    try {
+      const actual = realpathSync(cursor);
+      if (!inside(root, actual)) return { status: 'outside' };
+    } catch { return { status: 'unstable' }; }
+  }
+  return { status: 'present', path: target, stat: safeStat(target) };
+}
+function openVerifiedReadOnly(root, file) {
+  const before = safePath(root, file);
+  if (before.status !== 'present') throw new Error('unsafe-path-' + before.status);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0);
+  const fd = openSync(file, flags);
+  try {
+    const opened = fstatSync(fd);
+    const current = safePath(root, file);
+    if (current.status !== 'present' || opened.dev !== current.stat.dev || opened.ino !== current.stat.ino || !opened.isFile()) {
+      throw new Error('path-changed-during-open');
+    }
+    return fd;
+  } catch (error) { closeSync(fd); throw error; }
+}
+function hashFile(file, root) {
   const hash = createHash('sha256');
+  let fd;
+  try { fd = openVerifiedReadOnly(root, file); } catch (error) { return Promise.reject(error); }
   return new Promise((resolveHash, reject) => {
-    const stream = createReadStream(file);
+    const stream = createReadStream(null, { fd, autoClose: true });
     stream.on('data', chunk => hash.update(chunk));
     stream.on('error', reject);
     stream.on('end', () => resolveHash(hash.digest('hex')));
   });
+}
+function readVerifiedText(root, file) {
+  const fd = openVerifiedReadOnly(root, file);
+  try { return (awaitlessReadFile)(fd, 'utf8'); } finally { closeSync(fd); }
 }
 async function jsonlLines(file) {
   let count = 0;
@@ -48,6 +90,8 @@ function safeStat(file) {
   }
 }
 async function walk(root, dir = root, files = []) {
+  const dirCheck = safePath(root, dir, { finalType: 'directory' });
+  if (dirCheck.status !== 'present') { files.push({ path: relative(root, dir), type: 'unsafe-directory', status: dirCheck.status }); return files; }
   const entries = readdirSync(dir, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     const file = join(dir, entry.name);
@@ -61,7 +105,7 @@ async function walk(root, dir = root, files = []) {
       await walk(root, file, files);
     } else if (st.isFile()) {
       const record = { path: rel, type: 'file', size: st.size, status: 'hashed' };
-      try { record.sha256 = await hashFile(file); }
+      try { record.sha256 = await hashFile(file, root); }
       catch { record.status = 'unreadable'; }
       files.push(record);
     } else {
@@ -117,16 +161,22 @@ async function inspectReferences(root, state) {
   }
   return result;
 }
-function inspectDatabase(dbPath, statePath) {
+function inspectDatabase(root, dbPath, statePath) {
   const result = { mode: 'sqlite', integrity: 'not-checked', schema: 'not-checked', stateRecord: 'not-checked', snapshotMatch: 'not-checked' };
-  const dbStat = safeStat(dbPath);
-  if (!dbStat) { result.integrity = 'missing'; return result; }
-  if (dbStat.isSymbolicLink() || !dbStat.isFile()) { result.integrity = 'unsafe-file-type'; return result; }
+  const dbCheck = safePath(root, dbPath);
+  if (dbCheck.status === 'missing') { result.integrity = 'missing'; return result; }
+  if (dbCheck.status !== 'present') { result.integrity = 'unsafe-path-' + dbCheck.status; return result; }
+  const dbStat = dbCheck.stat;
   // WAL 模式可能需要 SQLite 创建/更新 -shm sidecar；为保证原目录零写入，发现 WAL sidecar 时拒绝打开。
   if (safeStat(dbPath + '-wal') || safeStat(dbPath + '-shm')) { result.integrity = 'wal-sidecar-present-not-opened'; return result; }
   let db;
   try {
+    // Node SQLite API 只接受路径而非目录句柄；打开前后均校验路径和文件身份，仍需承认检查/打开间存在极窄 TOCTOU 残余窗口。
+    const beforeOpen = safePath(root, dbPath);
+    if (beforeOpen.status !== 'present') throw new Error('database-path-changed-before-open');
     db = new DatabaseSync(dbPath, { readOnly: true });
+    const afterOpen = safePath(root, dbPath);
+    if (afterOpen.status !== 'present' || afterOpen.stat.dev !== beforeOpen.stat.dev || afterOpen.stat.ino !== beforeOpen.stat.ino) throw new Error('database-path-changed-during-open');
     const checks = db.prepare('PRAGMA quick_check').all();
     result.integrity = checks.length === 1 && String(checks[0]?.quick_check).toLowerCase() === 'ok' ? 'ok' : 'failed';
     const columns = db.prepare('PRAGMA table_info(state)').all();
@@ -144,7 +194,7 @@ function inspectDatabase(dbPath, statePath) {
     let snapshot;
     try {
       // state.json 是唯一允许解析的业务状态文件；报告绝不包含其内容。
-      const raw = requireReadText(statePath);
+      const raw = readVerifiedText(root, statePath);
       snapshot = JSON.parse(raw);
     } catch { result.snapshotMatch = 'invalid'; return result; }
     result.snapshotMatch = canonical(snapshot) === canonical(dbState) ? 'match' : 'mismatch';
@@ -154,10 +204,6 @@ function inspectDatabase(dbPath, statePath) {
     try { db?.close(); } catch { /* cleanup */ }
   }
   return result;
-}
-function requireReadText(file) {
-  // 同步读取仅限 state.json；不读取附件、备份或密钥内容。
-  return (awaitlessReadFile)(file);
 }
 import { readFileSync as awaitlessReadFile } from 'node:fs';
 
@@ -171,6 +217,8 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
   const statePath = resolve(stateFile || join(realRoot, 'state.json'));
   const databasePath = resolve(dbFile || join(realRoot, 'state.db'));
   if (!inside(realRoot, statePath) || !inside(realRoot, databasePath)) throw new Error('状态文件和数据库文件必须位于源目录内');
+  const rootAgain = realpathSync(sourceRoot);
+  if (rootAgain !== realRoot) throw new Error('源目录在检查期间发生变化');
   const filesBefore = await walk(realRoot);
   const report = {
     schemaVersion: 1,
@@ -180,7 +228,7 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
     scanStable: false,
     files: filesBefore,
     database: store === 'sqlite'
-      ? inspectDatabase(databasePath, statePath)
+      ? inspectDatabase(realRoot, databasePath, statePath)
       : { mode: store, integrity: 'not-inspected', internalInspection: store === 'pglite' ? 'not-performed' : 'not-applicable' },
     references: { attachments: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 }, backups: { total: 0, present: 0, missing: 0, outside: 0, duplicate: 0, symlink: 0, directory: 0, invalid: 0 } },
     secrets: {},
@@ -190,7 +238,7 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
   };
   if (store === 'sqlite' && report.database.stateRecord === 'valid') {
     try {
-      const state = JSON.parse(requireReadText(statePath));
+      const state = JSON.parse(readVerifiedText(realRoot, statePath));
       report.references = await inspectReferences(realRoot, state);
     } catch { report.warnings.push('state-snapshot-unavailable-for-reference-check'); }
   } else if (store === 'pglite') {
@@ -202,10 +250,12 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
     const file = join(realRoot, name);
     const st = safeStat(file);
     if (!st) { report.secrets[name] = { exists: false }; continue; }
+    const checked = safePath(realRoot, file);
     const item = { exists: true, type: st.isSymbolicLink() ? 'symlink' : st.isFile() ? 'file' : st.isDirectory() ? 'directory' : 'other', size: st.size };
     if (st.isFile() && !st.isSymbolicLink()) {
       try {
-        item.sha256 = await hashFile(file);
+        if (checked.status !== 'present') throw new Error('unsafe-secret-path-' + checked.status);
+        item.sha256 = await hashFile(file, realRoot);
         if (name.endsWith('.jsonl')) item.nonEmptyLineCount = await jsonlLines(file);
       } catch { item.status = 'unreadable'; }
     }
@@ -223,11 +273,8 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
     if (!pgliteDir || !isAbsolute(pgliteDir)) report.warnings.push('pglite-dir-not-explicitly-configured');
     else {
       const target = resolve(pgliteDir);
-      if (!inside(realRoot, target)) report.errors.push('pglite-dir-outside-source-root');
-      else {
-        const st = safeStat(target);
-        report.database.pgliteDirectory = !st ? 'missing' : st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'present' : 'not-directory';
-      }
+      const checked = safePath(realRoot, target, { finalType: 'directory' });
+      report.database.pgliteDirectory = checked.status === 'present' ? 'present' : checked.status;
     }
   }
   const filesAfter = await walk(realRoot);
