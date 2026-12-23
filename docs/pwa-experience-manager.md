@@ -99,3 +99,8 @@ GitHub CLI 版本兼容性：归档下载通过 `gh api` 的标准输出捕获�
 - 合成测试覆盖超过 50 个文件的临时 staging 清理，以及拒绝清理非管理器命名目录并验证其中受保护文件仍存在。
 - 这些是远端代码修复；必须在 Windows 本机重新运行四项代码测试和 prepare，确认 GNU tar 中文文件名完整解压、npm ci 成功、active 指针正确更新后，才可进入 start/Edge 验收。
 
+
+## Windows GNU tar 的 gzip 子程序环境
+- Git for Windows 的 GNU tar 在使用 `-z` 时还需要同目录的 `gzip.exe`。Windows PowerShell 启动的管理器进程可能只有 `Git\cmd` 在 PATH 中，因此即使正确找到 GNU tar，也可能因找不到 gzip 而无法解压。
+- 归档解压现在为 GNU tar 子进程构造最小环境：只把 GNU tar 所在的 `Git\usr\bin` 目录追加到继承的系统 PATH，其余仍遵守原有环境变量白名单；不会把 GitHub token、AI Key 或其他宿主机密钥传给解压进程。
+- 合成测试检查该 PATH 注入同时保留原系统 PATH，且敏感变量仍被排除。Windows 本机仍需真实复验中文归档解压和后续 prepare。
