@@ -104,3 +104,8 @@ GitHub CLI 版本兼容性：归档下载通过 `gh api` 的标准输出捕获�
 - Git for Windows 的 GNU tar 在使用 `-z` 时还需要同目录的 `gzip.exe`。Windows PowerShell 启动的管理器进程可能只有 `Git\cmd` 在 PATH 中，因此即使正确找到 GNU tar，也可能因找不到 gzip 而无法解压。
 - 归档解压现在为 GNU tar 子进程构造最小环境：只把 GNU tar 所在的 `Git\usr\bin` 目录追加到继承的系统 PATH，其余仍遵守原有环境变量白名单；不会把 GitHub token、AI Key 或其他宿主机密钥传给解压进程。
 - 合成测试检查该 PATH 注入同时保留原系统 PATH，且敏感变量仍被排除。Windows 本机仍需真实复验中文归档解压和后续 prepare。
+
+## Windows GNU tar 路径参数规范化
+- Git for Windows GNU tar 在 Windows 下通过 `spawnSync` 接收路径参数时，`--force-local` 不能解决反斜杠被 GNU tar 当作转义字符的问题。归档文件路径和 `-C` staging 路径在传给 GNU tar 前统一转换为 `C:/...` 前向斜杠形式。
+- 仅规范化传给 tar 的两个路径参数；Node 文件系统仍使用原生 Windows 路径。保留 `--force-local`、GNU tar 选择逻辑、gzip 子进程 PATH 白名单和逐项安全清理。
+- 合成测试覆盖 Windows 反斜杠路径转换及已规范化路径保持不变。仍需 Windows 本机从全新目录复验完整中文归档解压与 prepare。
