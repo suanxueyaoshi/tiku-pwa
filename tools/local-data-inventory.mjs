@@ -76,9 +76,10 @@ function readVerifiedText(root, file) {
   const fd = openVerifiedReadOnly(root, file);
   try { return (awaitlessReadFile)(fd, 'utf8'); } finally { closeSync(fd); }
 }
-async function jsonlLines(file) {
+async function jsonlLines(file, root) {
   let count = 0;
-  const input = createReadStream(file, { encoding: 'utf8' });
+  const fd = openVerifiedReadOnly(root, file);
+  const input = createReadStream(null, { fd, autoClose: true, encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
   for await (const line of lines) if (line.trim()) count++;
   return count;
@@ -121,21 +122,9 @@ function resolveReference(root, raw) {
   if (typeof raw !== 'string' || !raw.trim()) return { status: 'invalid' };
   const value = raw.trim();
   const target = isAbsolute(value) ? resolve(value) : resolve(root, value);
-  if (!inside(root, target)) return { status: 'outside' };
-  const rel = relative(root, target);
-  let cursor = root;
-  for (const part of rel.split(/[\\/]+/).filter(Boolean)) {
-    cursor = join(cursor, part);
-    const st = safeStat(cursor);
-    if (!st) return { status: 'missing' };
-    if (st.isSymbolicLink()) return { status: 'symlink' };
-    if (cursor !== target && !st.isDirectory()) return { status: 'invalid' };
-    if (cursor === target) {
-      if (!st.isFile()) return { status: st.isDirectory() ? 'directory' : 'invalid' };
-      return { status: 'present', path: target, size: st.size };
-    }
-  }
-  return { status: 'invalid' };
+  const checked = safePath(root, target);
+  if (checked.status !== 'present') return { status: checked.status };
+  return { status: 'present', path: target, size: checked.stat.size };
 }
 async function inspectReferences(root, state) {
   const result = {};
@@ -214,6 +203,7 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
   const rootStat = safeStat(sourceRoot);
   if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error('源目录必须是存在的普通目录，不能是符号链接');
   const realRoot = realpathSync(sourceRoot);
+  if (realRoot !== sourceRoot) throw new Error('源目录路径的祖先包含符号链接；请使用真实物理路径');
   const statePath = resolve(stateFile || join(realRoot, 'state.json'));
   const databasePath = resolve(dbFile || join(realRoot, 'state.db'));
   if (!inside(realRoot, statePath) || !inside(realRoot, databasePath)) throw new Error('状态文件和数据库文件必须位于源目录内');
@@ -256,7 +246,7 @@ export async function scanLocalData({ root, store = 'unknown', stateFile, dbFile
       try {
         if (checked.status !== 'present') throw new Error('unsafe-secret-path-' + checked.status);
         item.sha256 = await hashFile(file, realRoot);
-        if (name.endsWith('.jsonl')) item.nonEmptyLineCount = await jsonlLines(file);
+        if (name.endsWith('.jsonl')) item.nonEmptyLineCount = await jsonlLines(file, realRoot);
       } catch { item.status = 'unreadable'; }
     }
     report.secrets[name] = item;
