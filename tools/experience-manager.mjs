@@ -304,6 +304,46 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
     throw e;
   }
 }
+export function verifyOwnedServiceProcess(pid, port, scriptPath) {
+  if (!Number.isInteger(pid) || pid < 1 || !Number.isInteger(port) || port < 1 || port > 65535) return false;
+  const expectedScript = resolve(scriptPath);
+  if (process.platform === 'win32') {
+    const encodedScript = Buffer.from(expectedScript, 'utf8').toString('base64');
+    const probe = [
+      "$ErrorActionPreference='Stop'",
+      "$targetPid=${pid}",
+      "$targetPort=${port}",
+      "$expectedScript=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedScript}'))",
+      "$proc=Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $targetPid)",
+      "if ($null -eq $proc) { exit 2 }",
+      "$nodeMatch=[IO.Path]::GetFileName([string]$proc.ExecutablePath) -ieq 'node.exe'",
+      "$scriptMatch=([string]$proc.CommandLine).IndexOf($expectedScript,[StringComparison]::OrdinalIgnoreCase) -ge 0",
+      "$listeners=@(Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $targetPort -ErrorAction Stop | ForEach-Object { [int]$_.OwningProcess } | Select-Object -Unique)",
+      "$ownsPort=$listeners -contains $targetPid",
+      "[pscustomobject]@{ valid=($nodeMatch -and $scriptMatch -and $ownsPort) } | ConvertTo-Json -Compress"
+    ].join('; ');
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
+      encoding: 'utf8', windowsHide: true, timeout: 10000,
+    });
+    if (result.error || result.status !== 0) return false;
+    try { return JSON.parse(String(result.stdout || '').trim()).valid === true; }
+    catch { return false; }
+  }
+  let commandLine = '';
+  const procCmdline = '/proc/' + pid + '/cmdline';
+  if (existsSync(procCmdline)) {
+    try { commandLine = readFileSync(procCmdline).toString('utf8').replaceAll('\\0', ' '); }
+    catch { return false; }
+  } else {
+    const processInfo = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    if (processInfo.status !== 0) return false;
+    commandLine = String(processInfo.stdout || '');
+  }
+  if (!commandLine.includes(expectedScript)) return false;
+  const listener = spawnSync('lsof', ['-nP', '-a', '-p', String(pid), '-iTCP:' + port, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' });
+  return listener.status === 0 && String(listener.stdout || '').trim().split(/\\r?\\n/).includes(String(pid));
+}
+
 async function requestJson(url) {
   const r = await fetch(url, { signal: AbortSignal.timeout(1000) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -429,6 +469,17 @@ export async function stopExperience({ home = defaultHome() } = {}) {
   if (checks[0]?.ok !== true || checks[0]?.service !== 'tiku-sync' ||
       checks.some((x) => x?.instanceId !== r.instanceId || x?.ok !== true)) {
     fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
+  }
+  const release = join(p.releases, r.sha);
+  if (!existsSync(release) || lstatSync(release).isSymbolicLink() || !lstatSync(release).isDirectory() ||
+      !isInside(realpathSync(p.releases), realpathSync(release))) {
+    fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '运行记录对应的代码版本目录无效；未终止任何进程');
+  }
+  const apiScript = join(release, 'server', 'src', 'app.js');
+  const webScript = join(release, 'tools', 'dev-server.mjs');
+  if (!verifyOwnedServiceProcess(r.apiPid, r.apiPort, apiScript) ||
+      !verifyOwnedServiceProcess(r.webPid, r.webPort, webScript)) {
+    fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', 'PID、监听端口与预期服务脚本无法同时匹配；为避免误停其他程序，未终止任何进程');
   }
   if (process.platform === 'win32') {
     for (const pid of [r.webPid, r.apiPid]) {
