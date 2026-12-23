@@ -19,6 +19,7 @@ function normalizedKey(value) {
   const normalized = resolve(value).normalize('NFC').replace(/[\\/]+$/, '');
   return process.platform === 'win32' ? normalized.toLocaleLowerCase('en-US') : normalized;
 }
+function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
