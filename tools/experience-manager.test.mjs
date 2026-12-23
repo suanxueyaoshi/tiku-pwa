@@ -25,6 +25,14 @@ try {
   writeFileSync(data.stateFile, JSON.stringify(changed));
   seedExperienceData(data.dataDir);
   assert.equal(JSON.parse(readFileSync(data.stateFile, 'utf8')).users[0].id, 'synthetic-user');
+  const partial = join(home, 'partial-data');
+  mkdirSync(partial);
+  writeFileSync(join(partial, 'state.json'), '{"users":[]}');
+  assert.throws(() => seedExperienceData(partial), /只存在其中一个/);
+  const brokenKeyDir = join(home, 'broken-key-data');
+  mkdirSync(brokenKeyDir);
+  writeFileSync(join(brokenKeyDir, 'ai-setup.json'), '{}');
+  assert.throws(() => seedExperienceData(brokenKeyDir), /独立密钥缺失/);
   const formal = join(root, 'formal-data');
   mkdirSync(formal);
   const marker = join(formal, 'do-not-touch.txt');
