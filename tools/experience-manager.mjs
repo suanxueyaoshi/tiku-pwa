@@ -81,8 +81,8 @@ export function assertOwnedExperienceHome(home) {
     fail('EXPERIENCE_HOME_MARKER_INVALID', '体验目录所有权标记不匹配；拒绝继续');
   }
 }
-function run(command, args, cwd) {
-  const r = spawnSync(command, args, { cwd, env: safeChildEnv({}), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+function run(command, args, cwd, env = safeChildEnv({})) {
+  const r = spawnSync(command, args, { cwd, env, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.error || r.status !== 0) {
     const detail = String(r.stderr || r.stdout || r.error?.message || '未知错误').slice(-4000);
     fail('EXPERIENCE_COMMAND_FAILED', command + ' 执行失败（退出码 ' + r.status + '）：' + detail);
@@ -135,7 +135,7 @@ function extractSourceArchive(archive, staging) {
   if (process.platform === 'win32') {
     const gnuTar = findWindowsGnuTar();
     if (!gnuTar) fail('EXPERIENCE_GNU_TAR_REQUIRED', 'Windows 下未找到 Git for Windows 自带的 GNU tar；为避免中文文件名损坏，拒绝使用系统 bsdtar 解压');
-    run(gnuTar, ['--force-local', '-xzf', archive, '-C', staging, '--strip-components=1']);
+    run(gnuTar, ['--force-local', '-xzf', archive, '-C', staging, '--strip-components=1'], staging, archiveExtractionEnv(gnuTar));
   } else {
     run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
   }
@@ -208,6 +208,13 @@ export function safeChildEnv(extra = {}) {
     if (process.env[key]) env[key] = process.env[key];
   }
   Object.assign(env, extra);
+  return env;
+}
+
+export function archiveExtractionEnv(gnuTarPath, inheritedPath = process.env.PATH || process.env.Path || '') {
+  const env = safeChildEnv({});
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') || 'PATH';
+  env[pathKey] = [dirname(gnuTarPath), inheritedPath].filter(Boolean).join(';');
   return env;
 }
 function assertPort(port, label) {
