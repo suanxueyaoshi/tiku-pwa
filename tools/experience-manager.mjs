@@ -199,6 +199,7 @@ export async function prepareExperience({ home = defaultHome(), appRoot = APP_RO
       if (!/^[0-9a-f]{40}$/i.test(sha)) fail('EXPERIENCE_SHA_INVALID', 'GitHub API 返回的代码版本 SHA 无效');
       run('gh', ['api', 'repos/suanxueyaoshi/tiku-pwa/tarball/' + sha, '--output', archive]);
       run('tar', ['-xzf', archive, '-C', staging, '--strip-components=1']);
+      rmSync(archive, { force: true });
       sourceMethod = 'github-api-tarball';
       if (!existsSync(join(staging, 'server', 'src', 'app.js'))) {
         fail('EXPERIENCE_ARCHIVE_INVALID', 'GitHub API 源码归档缺少应用入口；拒绝安装');
