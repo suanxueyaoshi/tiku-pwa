@@ -62,7 +62,7 @@ async function isReady(port, path, expected) {
     }
     const type = response.headers.get('content-type') || '';
     const body = await response.text();
-    return type.includes('text/html') && /<html[\\s>]/i.test(body);
+    return type.includes('text/html') && /<html[\s>]/i.test(body);
   } catch {
     return false;
   }
