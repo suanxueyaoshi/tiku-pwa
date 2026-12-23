@@ -92,3 +92,10 @@ node tools/experience-manager.mjs start --open
 - Node 合成测试覆盖目录隔离、SQLite 初始化、重复初始化不覆盖体验数据、正式目录诱饵保护。Windows 真实浏览器流程仍需 CI/WorkBuddy 实际执行，不能把脚本存在视为通过。
 
 GitHub CLI 版本兼容性：归档下载通过 `gh api` 的标准输出捕获二进制内容并写入本轮唯一临时归档文件，不依赖并非所有 `gh` 版本都支持的 `--output` 参数。写入前检查归档大小及 gzip 文件头；下载失败、归档无效或后续解压失败均停止安装并清理临时文件。
+
+## Windows UTF-8 归档解压与失败清理
+- Windows 下 API 源码归档优先定位并验证 Git for Windows 自带的 GNU tar，使用 `--force-local` 解压，避免系统 bsdtar 在非 UTF-8 系统区域设置下错误处理仓库中的中文文件名；找不到 GNU tar 时 fail closed，不回退到已知不兼容的系统 bsdtar。
+- staging 和 archive 只允许清理位于本体验目录 `releases/` 直接子项、且符合本管理器本轮临时命名规则的路径。目录清理采用逐项检查、逐文件 unlink、逐目录 rmdir，不发起一次性递归批量删除；遇到符号链接只删除链接本身，不跟随链接。
+- 合成测试覆盖超过 50 个文件的临时 staging 清理，以及拒绝清理非管理器命名目录并验证其中受保护文件仍存在。
+- 这些是远端代码修复；必须在 Windows 本机重新运行四项代码测试和 prepare，确认 GNU tar 中文文件名完整解压、npm ci 成功、active 指针正确更新后，才可进入 start/Edge 验收。
+
