@@ -277,13 +277,25 @@ export async function stopExperience({ home = defaultHome() } = {}) {
   const p = paths(home);
   if (!existsSync(p.runtime)) return { stopped: false, reason: '没有运行记录' };
   if (lstatSync(p.runtime).isSymbolicLink() || !lstatSync(p.runtime).isFile()) fail('EXPERIENCE_RUNTIME_UNSAFE', '运行记录不是普通文件；未终止任何进程');
-  const r = JSON.parse(readFileSync(p.runtime, 'utf8'));
+  let r;
+  try { r = JSON.parse(readFileSync(p.runtime, 'utf8')); }
+  catch { fail('EXPERIENCE_RUNTIME_INVALID', '运行记录无法解析；未终止任何进程'); }
+  if (!r || typeof r !== 'object' || !/^[0-9a-f-]{36}$/i.test(String(r.instanceId || '')) ||
+      !/^[0-9a-f]{40}$/i.test(String(r.sha || '')) ||
+      !Number.isInteger(r.apiPort) || r.apiPort < 1 || r.apiPort > 65535 ||
+      !Number.isInteger(r.webPort) || r.webPort < 1 || r.webPort > 65535 || r.apiPort === r.webPort ||
+      !Number.isInteger(r.apiPid) || r.apiPid < 1 ||
+      !Number.isInteger(r.webPid) || r.webPid < 1 || r.apiPid === r.webPid) {
+    fail('EXPERIENCE_RUNTIME_INVALID', '运行记录字段无效或两个进程记录冲突；未终止任何进程');
+  }
   const checks = await Promise.all([
     requestJson('http://127.0.0.1:' + r.apiPort + '/health').catch(() => null),
     requestJson('http://127.0.0.1:' + r.webPort + '/__experience-health').catch(() => null),
   ]);
-  if (checks.some((x) => x?.instanceId !== r.instanceId)) fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
-  for (const pid of [r.webPid, r.apiPid]) if (!Number.isInteger(pid) || pid < 1) fail('EXPERIENCE_PID_INVALID', '体验进程记录无效；未终止任何进程');
+  if (checks[0]?.ok !== true || checks[0]?.service !== 'tiku-sync' ||
+      checks.some((x) => x?.instanceId !== r.instanceId || x?.ok !== true)) {
+    fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
+  }
   if (process.platform === 'win32') {
     for (const pid of [r.webPid, r.apiPid]) {
       const result = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' });
