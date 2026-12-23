@@ -12,7 +12,7 @@ import {
   conceptMatch, cartStructure, MAX_CONCEPT_PICKS,
 } from '../src/modules/bank/tree.js';
 
-const SRC = (p) => readFileSync(join(process.cwd(), 'src', ...p.split('/')), 'utf8');
+const SRC = (p) => readFileSync(join(process.cwd(), 'src', ...p.split('/')), 'utf8').replace(/\r\n?/g, '\n');
 const concepts = [
   { id: 'c1', name: '导数' }, { id: 'c2', name: '导数的应用' }, { id: 'c3', name: '集合' },
 ];

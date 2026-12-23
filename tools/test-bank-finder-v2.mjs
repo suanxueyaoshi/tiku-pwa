@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from './lib/harness.mjs';
 import { describeFilters, filterCount } from '../src/modules/bank/query.js';
 
-const SRC = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const SRC = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 const finder = SRC('src/screens/bank/finder.js');
 const bank = SRC('src/screens/bank.js');
 const css = SRC('src/ui/app.css');
