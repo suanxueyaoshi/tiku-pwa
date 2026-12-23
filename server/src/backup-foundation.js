@@ -183,6 +183,8 @@ export async function createBackupBundle({ state, dataDir, destination, createdA
 
 
 async function readRegularFile(filePath) {
+  const entry = lstatSync(filePath);
+  if (entry.isSymbolicLink() || !entry.isFile()) throw new Error('backup_component_not_regular_file');
   let handle;
   try {
     handle = await open(filePath, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
@@ -226,6 +228,9 @@ export async function verifyBackupBundle({ directory }) {
   const manifestBytes = await readRegularFile(resolve(root, 'manifest.json'));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   if (manifest?.format !== 'tiku-backup' || manifest.version !== 2) throw new Error('backup_manifest_version_unsupported');
+  if (manifest.components?.state !== true || manifest.components?.attachments !== true || manifest.components?.aiSetup !== false) {
+    throw new Error('backup_manifest_components_unsupported');
+  }
   if (manifest.state?.path !== 'state.json' || !Number.isSafeInteger(manifest.state.size) || manifest.state.size < 0) {
     throw new Error('backup_manifest_state_invalid');
   }
