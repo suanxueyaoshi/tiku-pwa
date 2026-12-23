@@ -54,7 +54,7 @@ function ensurePlainDirectory(path) {
 }
 const HOME_MARKER = '.tiku-experience-manager.json';
 const HOME_PRODUCT = 'tiku-pwa-isolated-experience';
-function initializeExperienceHome(home) {
+export function initializeExperienceHome(home) {
   ensurePlainDirectory(home);
   const marker = join(home, HOME_MARKER);
   if (existsSync(marker)) {
@@ -65,7 +65,7 @@ function initializeExperienceHome(home) {
   if (entries.length) fail('EXPERIENCE_HOME_NOT_EMPTY', '指定体验目录已存在其他文件且没有本管理器标记；为防止误用或覆盖已有数据，拒绝继续：' + home);
   writeFileSync(marker, JSON.stringify({ product: HOME_PRODUCT, schemaVersion: 1, createdAt: new Date().toISOString() }, null, 2), { flag: 'wx' });
 }
-function assertOwnedExperienceHome(home) {
+export function assertOwnedExperienceHome(home) {
   const marker = join(home, HOME_MARKER);
   if (!existsSync(marker) || lstatSync(marker).isSymbolicLink() || !lstatSync(marker).isFile()) {
     fail('EXPERIENCE_HOME_NOT_OWNED', '体验目录缺少有效的本管理器所有权标记；拒绝读取、启动或停止其中的内容');
