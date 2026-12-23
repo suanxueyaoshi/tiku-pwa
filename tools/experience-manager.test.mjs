@@ -23,6 +23,10 @@ try {
   const changed = JSON.parse(readFileSync(data.stateFile, 'utf8'));
   changed.users.push({ id: 'synthetic-user' });
   writeFileSync(data.stateFile, JSON.stringify(changed));
+  assert.throws(() => seedExperienceData(data.dataDir), /不一致/);
+  const writable = new DatabaseSync(data.dbFile);
+  try { writable.prepare('UPDATE state SET json=? WHERE id=1').run(JSON.stringify(changed)); }
+  finally { writable.close(); }
   seedExperienceData(data.dataDir);
   assert.equal(JSON.parse(readFileSync(data.stateFile, 'utf8')).users[0].id, 'synthetic-user');
   const partial = join(home, 'partial-data');
