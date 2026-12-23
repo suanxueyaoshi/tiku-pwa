@@ -1,14 +1,43 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, toGnuTarPath, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome } from './experience-manager.mjs';
+import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, toGnuTarPath, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome, verifyOwnedServiceProcess } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
+  assert.equal(verifyOwnedServiceProcess(0, 18765, join(root, 'missing-service.js')), false);
+  if (process.platform === 'win32') {
+    const portServer = net.createServer();
+    await new Promise((resolve, reject) => { portServer.once('error', reject); portServer.listen(0, '127.0.0.1', resolve); });
+    const probePort = portServer.address().port;
+    await new Promise((resolve, reject) => portServer.close((error) => error ? reject(error) : resolve()));
+    const probeScript = join(root, 'owned-service-probe.mjs');
+    writeFileSync(probeScript, "import { createServer } from 'node:http'; createServer((req, res) => res.end('ok')).listen(Number(process.argv[2]), '127.0.0.1');");
+    const probeChild = spawn(process.execPath, [probeScript, String(probePort)], { windowsHide: true, stdio: 'ignore' });
+    try {
+      let listening = false;
+      for (let attempt = 0; attempt < 40 && !listening; attempt++) {
+        listening = await new Promise((resolve) => {
+          const socket = net.createConnection({ host: '127.0.0.1', port: probePort });
+          socket.once('connect', () => { socket.destroy(); resolve(true); });
+          socket.once('error', () => resolve(false));
+        });
+        if (!listening) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.equal(listening, true, 'synthetic owned-service probe must start');
+      assert.equal(verifyOwnedServiceProcess(probeChild.pid, probePort, probeScript), true);
+      assert.equal(verifyOwnedServiceProcess(probeChild.pid, probePort === 65535 ? 65534 : probePort + 1, probeScript), false);
+      assert.equal(verifyOwnedServiceProcess(probeChild.pid, probePort, join(root, 'wrong-service.mjs')), false);
+    } finally {
+      spawn('taskkill', ['/PID', String(probeChild.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    }
+  }
+
   const app = join(root, 'app'), home = join(root, 'experience');
   mkdirSync(app);
   assert.equal(validateExperienceHome(home, app), home);
