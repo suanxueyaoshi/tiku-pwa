@@ -55,6 +55,9 @@ function load() {
   }
 }
 let saveTimer = null; let dirty = false;
+// PGlite 写入必须串行等待；保留首个失败，避免异步 save() 静默吞掉持久化错误。
+let pgWriteChain = Promise.resolve();
+let pgWriteError = null;
 function flush() {
   if (pg || !dirty) return;
   dirty = false;
@@ -73,7 +76,10 @@ function flush() {
 function save() {
   dirty = true;
   if (pg) {
-    pg.query('INSERT INTO app_state(id,json) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET json=excluded.json', [JSON.stringify(state)]).catch(() => {});
+    const json = JSON.stringify(state);
+    pgWriteChain = pgWriteChain.then(() =>
+      pg.query('INSERT INTO app_state(id,json) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET json=excluded.json', [json])
+    ).catch((error) => { pgWriteError ??= error; });
     return;
   }
   if (saveTimer) return;
@@ -315,6 +321,8 @@ export const audit = {
 export async function flushStore() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (pg) {
+    await pgWriteChain;
+    if (pgWriteError) throw new Error('PGlite 先前写入失败，拒绝报告持久化成功', { cause: pgWriteError });
     await pg.query('INSERT INTO app_state(id,json) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET json=excluded.json', [JSON.stringify(state)]);
     return;
   }
