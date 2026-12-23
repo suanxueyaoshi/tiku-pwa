@@ -27,6 +27,8 @@ try {
   if ($json.Contains('DISCOVERY-SECRET-MUST-NOT-LEAK')) { throw 'Unknown config field value leaked.' }
   if (-not ($report.applicationConfig.unknownFieldNamesOnly -contains 'AI_SETUP_KEK')) { throw 'Unknown field name should be reported without its value.' }
   if (-not ($report.dataDirectoryCandidates | Where-Object { $_.value -eq $data })) { throw 'DATA_DIR candidate missing.' }
+  if (-not ($output | ForEach-Object { [string]$_ } | Where-Object { $_ -like ('DATA_DIR_CANDIDATE=*|' + $data + '|*') })) { throw 'Safe DATA_DIR console summary missing.' }
+  if (-not ($output | ForEach-Object { [string]$_ } | Where-Object { $_ -eq 'STORE_CANDIDATE=process-environment|pglite' })) { throw 'Safe STORE console summary missing.' }
   Remove-Item -LiteralPath $reportPath -Force
   Write-Host 'Windows local discovery synthetic tests passed.'
 } finally {
