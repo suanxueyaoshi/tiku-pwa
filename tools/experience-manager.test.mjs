@@ -41,7 +41,6 @@ try {
   mkdirSync(join(newRelease, 'server', 'src'), { recursive: true });
   writeFileSync(join(oldRelease, 'server', 'src', 'app.js'), '// synthetic');
   writeFileSync(join(newRelease, 'server', 'src', 'app.js'), '// synthetic');
-  mkdirSync(rollbackHome);
   writeFileSync(join(rollbackHome, 'active.json'), JSON.stringify({ sha: 'new', releaseDir: newRelease }));
   writeFileSync(join(rollbackHome, 'previous.json'), JSON.stringify({ sha: 'old', releaseDir: oldRelease }));
   const rolled = await rollbackExperience({ home: rollbackHome });
