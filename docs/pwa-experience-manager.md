@@ -8,6 +8,7 @@
 - 体验数据库、JSON 状态、附件、备份和独立 AI KEK 放在体验目录的 data/。
 - active.json 只切换当前代码版本；更新失败时不会切换当前版本，也不会改写体验数据。
 - 仓库为私有仓库；更新通过本机 GitHub CLI 已登录账号获取集成分支，并在切换前执行 npm ci。不会把 GitHub token 写入配置或传给服务子进程。
+- 获取代码时优先使用浅克隆；若 `github.com:443` 的 Git 传输失败，则通过同一 GitHub CLI 登录态访问 `api.github.com`，先解析分支对应的完整 commit SHA，再按该不可变 SHA 下载源码归档并解压。两种方式都必须通过 `npm ci`，且不会手工伪造 release 目录。
 - 只使用 SQLite，明确设置 STORE=sqlite；PGlite 不作为默认体验存储。
 - 子进程只继承必要的 Windows/Node 系统环境变量，不继承宿主机 AI Key、数据库连接串或其他应用配置。
 - API 与页面分别使用独立端口；端口冲突即停止，不连接或终止未知进程。
