@@ -14,9 +14,9 @@ try {
   [Environment]::SetEnvironmentVariable('STORE','pglite','Process')
 
   $output = & $scriptPath -ProjectRoot $project 2>&1
-  $line = $output | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^本地报告：' } | Select-Object -First 1
+  $line = $output | ForEach-Object { [string]$_ } | Where-Object { $_ -match '^REPORT_PATH=' } | Select-Object -First 1
   if (-not $line) { throw 'Discovery report path was not printed.' }
-  $reportPath = $line -replace '^本地报告：',''
+  $reportPath = $line -replace '^REPORT_PATH=',''
   if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) { throw 'Discovery report file was not created.' }
   $json = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8
   $report = $json | ConvertFrom-Json
