@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -57,6 +57,13 @@ try {
   mkdirSync(partial);
   writeFileSync(join(partial, 'state.json'), '{"users":[]}');
   assert.throws(() => seedExperienceData(partial), /只存在其中一个/);
+  const danglingDbDir = join(home, 'dangling-db-data');
+  mkdirSync(danglingDbDir);
+  writeFileSync(join(danglingDbDir, 'state.json'), '{"users":[]}');
+  const outsideDb = join(root, 'must-not-create.db');
+  symlinkSync(outsideDb, join(danglingDbDir, 'state.db'));
+  assert.throws(() => seedExperienceData(danglingDbDir), /数据库不是普通文件/);
+  assert.equal(existsSync(outsideDb), false);
   const brokenKeyDir = join(home, 'broken-key-data');
   mkdirSync(brokenKeyDir);
   writeFileSync(join(brokenKeyDir, 'ai-setup.json'), '{}');
