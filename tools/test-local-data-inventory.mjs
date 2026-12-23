@@ -46,6 +46,14 @@ try {
   assert.equal(hashTree(unknown), beforeUnknown);
   passed++; console.log('  ✓ unknown 模式不打开数据库且源目录不变');
 
+  if (process.platform === 'win32') {
+    const caseVariantRoot = unknown.toUpperCase();
+    const caseVariantReport = await scanLocalData({ root: caseVariantRoot });
+    assert.equal(caseVariantReport.storeMode, 'unknown');
+    assert.equal(caseVariantReport.scanStable, true);
+    passed++; console.log('  ✓ Windows 目录路径大小写变体仍可识别为同一真实目录');
+  }
+
   const pg = join(temp, 'pglite'); mkdirSync(join(pg, 'pglite'), { recursive: true });
   writeFileSync(join(pg, 'pglite', 'data.bin'), 'synthetic pglite bytes');
   const pgBefore = hashTree(pg);
