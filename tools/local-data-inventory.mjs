@@ -17,7 +17,8 @@ function inside(root, target) {
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 }
 function normalizedKey(value) {
-  return resolve(value).normalize('NFC').replace(/[\\/]+$/, '').toLocaleLowerCase('en-US');
+  const normalized = resolve(value).normalize('NFC').replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? normalized.toLocaleLowerCase('en-US') : normalized;
 }
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -254,7 +255,10 @@ export async function main(argv = process.argv.slice(2)) {
   if (args.report) {
     if (!isAbsolute(args.report)) throw new Error('--report 必须是绝对路径');
     const target = resolve(args.report);
-    if (inside(resolve(args.root), target)) throw new Error('--report 不得写入源数据目录');
+    const source = realpathSync(resolve(args.root));
+    const parent = realpathSync(dirname(target));
+    const actualTarget = resolve(parent, basename(target));
+    if (inside(source, actualTarget)) throw new Error('--report 不得写入源数据目录');
     // 输出报告属于显式请求；不会写入源目录。
     const { writeFileSync } = await import('node:fs');
     writeFileSync(target, output + '\n', { flag: 'wx', mode: 0o600 });
