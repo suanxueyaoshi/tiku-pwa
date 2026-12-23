@@ -111,7 +111,8 @@ try {
     new Promise((resolve) => webProbe.listen(0, '127.0.0.1', resolve)),
   ]);
   writeFileSync(join(stopHome, 'runtime.json'), JSON.stringify({
-    instanceId: 'expected-instance', apiPid: process.pid, webPid: process.pid,
+    instanceId: '12345678-1234-1234-1234-123456789012', sha: 'a'.repeat(40),
+    apiPid: process.pid, webPid: process.ppid,
     apiPort: apiProbe.address().port, webPort: webProbe.address().port,
   }));
   try {
