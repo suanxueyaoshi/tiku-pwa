@@ -143,6 +143,35 @@ try {
     console.log('  - 当前系统权限不允许创建符号链接，跳过该项');
   }
 
+  // 父目录符号链接逃逸：DB/state 文件名本身是普通文件，但父目录指向源目录外。
+  const ancestorRoot = join(temp, 'ancestor-symlink-root');
+  const outsideDir = join(temp, 'outside-target');
+  mkdirSync(ancestorRoot); mkdirSync(outsideDir);
+  const outsideState = { files: [], backups: [], marker: 'OUTSIDE-STATE-MUST-NOT-BE-READ' };
+  writeFileSync(join(outsideDir, 'state.json'), JSON.stringify(outsideState));
+  const outsideDb = new DatabaseSync(join(outsideDir, 'state.db'));
+  outsideDb.exec('CREATE TABLE state (id INTEGER PRIMARY KEY, json TEXT NOT NULL)');
+  outsideDb.prepare('INSERT INTO state(id,json) VALUES(1,?)').run(JSON.stringify(outsideState));
+  outsideDb.close();
+  try {
+    symlinkSync(outsideDir, join(ancestorRoot, 'linked-parent'), 'dir');
+    const ancestorBefore = hashTree(outsideDir);
+    const ancestorReport = await scanLocalData({
+      root: ancestorRoot,
+      store: 'sqlite',
+      dbFile: join(ancestorRoot, 'linked-parent', 'state.db'),
+      stateFile: join(ancestorRoot, 'linked-parent', 'state.json'),
+    });
+    assert.match(ancestorReport.database.integrity, /^unsafe-path-symlink$/);
+    assert.equal(JSON.stringify(ancestorReport).includes('OUTSIDE-STATE-MUST-NOT-BE-READ'), false);
+    assert.equal(hashTree(outsideDir), ancestorBefore);
+    assert.ok(ancestorReport.files.some(x => x.path === 'linked-parent' && x.type === 'symlink'));
+    passed++; console.log('  ✓ DB/state 父目录指向源目录外时拒绝访问');
+  } catch (error) {
+    if (!['EPERM','EACCES','ENOTSUP'].includes(error.code)) throw error;
+    console.log('  - 当前系统权限不允许创建目录符号链接，跳过父目录逃逸项');
+  }
+
   console.log('\n只读数据盘点测试通过 ' + passed + ' 项\n');
 } finally {
   rmSync(temp, { recursive: true, force: true });
