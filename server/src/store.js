@@ -55,7 +55,7 @@ function load() {
     activeStorageType = 'sqlite';
   } catch (error) {
     if (strictStoragePreflight) throw new Error(`严格存储预检模式下 SQLite 读取失败：${error.message}`);
-    if (!existsSync(file)) return;
+    if (!existsSync(file)) { activeStorageType = 'json'; return; }
     activeStorageType = 'json';
     try { state = { ...empty, ...JSON.parse(readFileSync(file, 'utf8')) }; }
     catch { state = empty; }
