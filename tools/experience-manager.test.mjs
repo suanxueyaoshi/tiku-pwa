@@ -119,8 +119,8 @@ try {
     await assert.rejects(() => stopExperience({ home: stopHome }), /服务身份与体验记录不一致/);
     process.kill(process.pid, 0);
     const malformedHome = join(root, 'malformed-runtime-home');
-  initializeExperienceHome(malformedHome);
-      writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
+    initializeExperienceHome(malformedHome);
+    writeFileSync(join(malformedHome, 'runtime.json'), JSON.stringify({
       instanceId: '12345678-1234-1234-1234-123456789012',
       sha: 'a'.repeat(40), apiPid: process.pid, webPid: process.pid,
       apiPort: apiProbe.address().port, webPort: webProbe.address().port,
