@@ -8,6 +8,8 @@ import * as bank from '../src/modules/bank/index.js';
 import * as compose from '../src/modules/compose/index.js';
 import * as klass from '../src/modules/class/index.js';
 import * as assignment from '../src/modules/assignment/index.js';
+import * as practice from '../src/modules/practice/index.js';
+import * as analytics from '../src/modules/analytics/index.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -96,6 +98,12 @@ await test('B班学生拿 A班同学的 attemptId 做全校作业：串号被挡
   await assert.rejects(() => assignment.submitForStudent(aidAll, myAttempt));
   const { rows } = await data.list('assignmentSubmission', { limit: 100 });
   assert.equal(rows.some((x) => x.attemptId === myAttempt), true, '原作答仍属小明，没被串走');
+});
+
+await test('学生学情与作答历史不能列出同班其他学生的记录', async () => {
+  await asStudent(bClass.id, '小红');
+  assert.equal((await practice.listAttempts()).some((x) => x.id === myAttempt), false);
+  assert.equal((await analytics.loadAll()).some((x) => x.id === myAttempt), false);
 });
 
 await test('B班学生做全校作业：正常出分', async () => {
