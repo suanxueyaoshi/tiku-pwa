@@ -160,8 +160,9 @@ export async function loginStudent({ joinCode, studentId }) {
   await data.open();
   const code = normalizeCode(joinCode);
   if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
-  const { rows } = await data.list('class', { limit: 200 });
-  const cls = rows.find((r) => normalizeCode(r.joinCode) === code && !r.archivedAt);
+  // joinCode 有 IndexedDB 索引；只取匹配班级，不扫描全校班级及名单。
+  const matches = await data.byIndex('class', 'joinCode', code, 2);
+  const cls = matches.find((r) => normalizeCode(r.joinCode) === code && !r.archivedAt);
   if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
 
   const member = (cls.members ?? []).find((m) => m.studentId === studentId);
