@@ -75,11 +75,23 @@ try {
   const s1Changes = store.pullChanges({ id: 's1', role: 'student' }, 0).changes;
   assert.equal(s1Changes.some((x) => x.entity === 'attempt' && x.entityId === 'att'), true, '原班历史作答仍归属原班学生');
 
-  // 4. 存储层旧记录本身不因改班被改写：attempt/submission 仍属 A
+  // 4. 作业从 B 班移除全部班级后，A/B 均不得再收到此前任一版本。
+  const clear = store.pushChanges({ id: 't1', role: 'teacher' }, [{
+    entity: 'assignment', entityId: 'asg', op: 'upsert', baseRev: 2, classIds: [], classId: null,
+    payload: { id: 'asg', title: '已取消班级范围', ownerId: 't1', classIds: [], classId: null },
+  }]);
+  assert.equal(clear.accepted[0]?.rev, 3, '清空班级归属应整体替换成功');
+  assert.deepEqual(store.snapshot().assignments[0].classIds, [], '当前作业不再属于任何班级');
+  const aAfterClear = store.pullChanges({ id: 'sA', role: 'student' }, 0).changes;
+  const bAfterClear = store.pullChanges({ id: 's2', role: 'student' }, 0).changes;
+  assert.equal(aAfterClear.some((x) => x.entity === 'assignment' && x.entityId === 'asg'), false, 'A 班不能再收到作业旧版本');
+  assert.equal(bAfterClear.some((x) => x.entity === 'assignment' && x.entityId === 'asg'), false, 'B 班不能再收到作业旧版本');
+
+  // 5. 存储层旧记录本身不因改班被改写：attempt/submission 仍属 A
   assert.deepEqual(store.snapshot().attempts[0].classIds, ['A']);
   assert.deepEqual(store.snapshot().submissions[0].classIds, ['A']);
 
-  console.log(JSON.stringify({ ok: true, passed: 11, movedTo: row.classIds }, null, 2));
+  console.log(JSON.stringify({ ok: true, passed: 15, movedTo: row.classIds }, null, 2));
 } finally {
   store.closeStorage?.();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

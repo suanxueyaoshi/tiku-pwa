@@ -318,7 +318,8 @@ export function pullChanges(user, cursor = 0) {
     const current = table?.find((x) => x.id === c.entityId);
     if (current) {
       const currentIds = classIdsOf(current);
-      if (currentIds.length && !currentIds.some((cid) => members.isMember(cid, user.id))) return false;
+      // 当前实体已不再属于任何班级时，也必须撤回其旧班级变更；不能因 currentIds 为空而放行历史版本。
+      if (!currentIds.some((cid) => members.isMember(cid, user.id))) return false;
     }
     // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
     if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
