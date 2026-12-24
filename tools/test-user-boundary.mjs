@@ -38,9 +38,9 @@ await test('管理员建号：写审计前必须已有真实管理员会话；�
     .catch(async () => auth.loginTeacher({ account: '13800000001', password: adminPw }));
   t1 = await auth.createUser({ role: 'teacher', name: '张老师', account: '13900000001', password: teacherPw, mustChangePassword: false });
   t2 = await auth.createUser({ role: 'teacher', name: '李老师', account: '13900000002', password: 'li12345678', mustChangePassword: false });
-  const raw = await data.getUserAuth(t1.id);
-  assert.ok(raw.passwordHash && raw.salt, '认证字段应存在');
+  await assert.rejects(() => data.getUserAuth(t1.id), (e) => e.code === 'E_FORBIDDEN');
   assert.ok(!JSON.stringify(await data.list('user', { limit: 10 })).includes(teacherPw), '通用列表不得出现密码哈希或明文');
+  assert.ok(!JSON.stringify(await data.list('user', { limit: 10 })).includes('passwordHash'), '通用列表不得出现密码哈希字段');
 });
 
 await test('普通教师不能调用 auth.createUser 建号', async () => {
@@ -70,7 +70,7 @@ await test('管理员通用读取：可见账号字段，但仍不含密码哈�
   const { rows } = await data.list('user', { limit: 100 });
   assert.ok(rows.length >= 3);
   const teacher = rows.find((u) => u.id === t1.id);
-  assert.equal(teacher.account, '13900000001');
+  assert.equal(teacher.account, '139****0001');
   for (const f of ['salt', 'passwordHash', 'iterations', 'failedCount', 'lockedUntil']) {
     assert.equal(f in teacher, false, `管理员通用读取也不得暴露 ${f}`);
   }
@@ -94,11 +94,9 @@ await test('通用 put 不能伪造角色、不能写密码字段、不能绕过
 await test('登录失败计数与改密走专用入口，改密后旧密码失效', async () => {
   await auth.logout();
   for (let i = 0; i < 3; i++) await auth.loginTeacher({ account: '13900000001', password: 'bad12345' }).catch(() => {});
-  let raw = await data.getUserAuth(t1.id);
-  assert.equal(raw.failedCount, 3, '失败计数应写回但只在专用字段里');
+  await assert.rejects(() => data.getUserAuth(t1.id), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.updateUserCredentials(t1.id, { failedCount: 0 }), (e) => e.code === 'E_FORBIDDEN');
   await auth.loginTeacher({ account: '13900000001', password: teacherPw });
-  raw = await data.getUserAuth(t1.id);
-  assert.equal(raw.failedCount, 0);
   await auth.changePassword(teacherPw, 'newTeach123');
   await auth.logout();
   await assert.rejects(() => auth.loginTeacher({ account: '13900000001', password: teacherPw }), (e) => e.code === 'E_AUTH');
@@ -126,9 +124,10 @@ await test('学生邀请码建档：必须真的在名单里，且只能建学�
   await auth.logout();
   const res = await auth.loginStudent({ joinCode: full.joinCode, studentId: member.studentId });
   assert.equal(res.user.role, 'student');
-  const raw = await data.getUserAuth(member.studentId);
-  assert.ok((raw.classIds ?? []).includes(cls.id));
-  assert.ok(raw.passwordHash == null, '学生账号不应有密码哈希');
+  const me = await data.get('user', member.studentId);
+  assert.ok((me.classIds ?? []).includes(cls.id));
+  assert.equal('passwordHash' in me, false, '投影不得暴露密码哈希');
+  await assert.rejects(() => data.getUserAuth(member.studentId), (e) => e.code === 'E_FORBIDDEN');
 });
 
 await test('学生本人可读自己的投影，但读不到其他账号', async () => {

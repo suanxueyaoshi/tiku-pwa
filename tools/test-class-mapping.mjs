@@ -1,4 +1,4 @@
-// 本地班级 ID ↔ 云端班级 ID：显式绑定、持久化、多班、多设备、历史隔离与并发一致性。
+// 本地班级 ID ↔ 云端班级 ID：云端权威校验、显式绑定、持久化、多班、多设备、历史隔离与并发一致性。
 import assert from 'node:assert/strict';
 import { seedDemo } from './fixtures-demo.mjs';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
@@ -19,8 +19,14 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true, writable: true,
 });
 let pullPayload = [];
+let cloudClasses = [];
+let cloudVerifyFail = false;
 Object.defineProperty(globalThis, 'fetch', {
   value: async (url) => {
+    if (String(url).includes('/api/classes')) {
+      if (cloudVerifyFail) return new Response(JSON.stringify({ ok: false, error: 'unavailable' }), { status: 503 });
+      return new Response(JSON.stringify({ ok: true, classes: cloudClasses }), { status: 200 });
+    }
     if (String(url).includes('/api/sync/pull')) {
       return new Response(JSON.stringify({ ok: true, changes: pullPayload, cursor: 100 }), { status: 200 });
     }
@@ -41,48 +47,97 @@ async function test(name, fn) {
 
 let zhangId, clsA, clsB, memberA, studentId;
 const cloud = await import('../src/modules/cloud-client/index.js?cas=' + Date.now());
+function setCloudUser(id = zhangId, role = 'teacher') {
+  store.set(KEY, JSON.stringify({ server: 'http://x', token: 't', user: { id, role }, class: { id: 'cloud-A' }, cursor: 0 }));
+}
 
-await test('准备：两个本地班，A 班有学生；教师显式绑定云端班', async () => {
+await test('准备：两个本地班，A 班有学生；教师经云端权威校验后显式绑定', async () => {
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   zhangId = (await auth.session()).user.id;
   clsA = await klass.create({ name: 'A班' });
   clsB = await klass.create({ name: 'B班' });
-  await klass.addMembersText(clsA.id, '小明 001');
+  await klass.addMembersText(clsA.id, '小红 001');
   memberA = (await klass.get(clsA.id)).members[0];
   studentId = memberA.studentId;
-
-  await classMapping.bindClass(clsA.id, 'cloud-A');
-  await classMapping.bindClass(clsB.id, 'cloud-B');
+  cloudClasses = [
+    { id: 'cloud-A', teacherId: zhangId }, { id: 'cloud-A2', teacherId: zhangId },
+    { id: 'cloud-B', teacherId: zhangId }, { id: 'cloud-B1', teacherId: zhangId },
+    { id: 'cloud-B2', teacherId: zhangId }, { id: 'cloud-B3', teacherId: zhangId },
+    { id: 'cloud-X', teacherId: zhangId }, { id: 'cloud-Y', teacherId: zhangId },
+  ];
+  setCloudUser();
+  await cloud.bindLocalClass(clsA.id, 'cloud-A');
+  await cloud.bindLocalClass(clsB.id, 'cloud-B');
   const map = await classMapping.readMap();
   assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
   assert.equal(classMapping.toLocal(map, 'cloud-B'), clsB.id);
 });
 
-await test('映射写进 settings，新建实例重读仍然存在（刷新/重启不丢）', async () => {
-  const raw = await data.get('settings', 'classIdMap');
-  assert.equal(raw.localToCloud[clsA.id], 'cloud-A');
-  const fresh = await import('../src/modules/class/mapping.js?reload=' + Date.now());
-  const map = await fresh.readMap();
-  assert.equal(fresh.toCloud(map, clsB.id), 'cloud-B');
+await test('未提供云端验证器时拒绝绑定，不把任意字符串标成已绑定', async () => {
+  await assert.rejects(() => classMapping.bindClass(clsA.id, 'cloud-forged'), (e) => e.code === 'E_CLOUD_UNVERIFIED');
+  const map = await classMapping.readMap();
+  assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
+});
+
+await test('伪造云班级 ID 与他人云班级 ID 都被拒绝', async () => {
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-forged'), (e) => e.code === 'E_FORBIDDEN');
+  cloudClasses.push({ id: 'cloud-other', teacherId: 'other-teacher' });
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-other'), (e) => e.code === 'E_FORBIDDEN');
+  const map = await classMapping.readMap();
+  assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
+});
+
+await test('云端校验不可用/无登录时拒绝绑定', async () => {
+  cloudVerifyFail = true;
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-A2'), (e) => e.code === 'E_CLOUD_UNVERIFIED');
+  cloudVerifyFail = false;
+  setCloudUser(); store.set(KEY, JSON.stringify({ ...JSON.parse(store.get(KEY)), token: '' }));
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-A2'), (e) => e.code === 'E_CLOUD_UNVERIFIED');
+  setCloudUser();
+  const map = await classMapping.readMap();
+  assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
+});
+
+await test('云端班已被其他本地班占用时拒绝抢占', async () => {
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-B'), (e) => e.code === 'E_CONFLICT');
+  const map = await classMapping.readMap();
+  assert.equal(classMapping.toCloud(map, clsB.id), 'cloud-B');
+  assert.equal(classMapping.toLocal(map, 'cloud-B'), clsB.id);
+});
+
+await test('映射写进受控设置并持久保存；通用 settings 接口和伪造能力都不能读写 classIdMap', async () => {
+  const map = await classMapping.readMap();
+  assert.equal(classMapping.toCloud(map, clsB.id), 'cloud-B');
+  await assert.rejects(() => data.get('settings', 'classIdMap'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.put('settings', { id: 'classIdMap', localToCloud: {}, cloudToLocal: {} }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.remove('settings', 'classIdMap'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.restore('settings', 'classIdMap'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.readClassIdMapSetting(Object.freeze(Object.create(null))), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.writeClassIdMapSetting({ localToCloud: {}, cloudToLocal: {} }, null), (e) => e.code === 'E_FORBIDDEN');
+  const list = await data.list('settings', { limit: 5000 });
+  assert.equal(list.rows.some((r) => r.id === 'classIdMap'), false, '列表不能暴露映射记录');
 });
 
 await test('多班/多设备：同一本地班重绑会替换旧云端班，保持一一对应', async () => {
-  await classMapping.bindClass(clsA.id, 'cloud-A2');
+  await cloud.bindLocalClass(clsA.id, 'cloud-A2');
   let map = await classMapping.readMap();
   assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A2');
   assert.equal(classMapping.toLocal(map, 'cloud-A'), null, '旧云端班要解绑');
   assert.equal(Object.values(map.cloudToLocal).filter((x) => x === clsA.id).length, 1);
-  await classMapping.bindClass(clsA.id, 'cloud-A');
+  await cloud.bindLocalClass(clsA.id, 'cloud-A');
 });
 
 await test('越权绑定：别的老师/未登录都不能改写映射', async () => {
   await auth.logout();
-  await assert.rejects(() => classMapping.bindClass(clsA.id, 'cloud-evil'), (e) => e.code === 'E_AUTH');
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-evil'), (e) => e.code === 'E_AUTH');
   await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
-  await assert.rejects(() => classMapping.bindClass(clsA.id, 'cloud-evil'), (e) => e.code === 'E_FORBIDDEN' || e.code === 'E_NOT_FOUND');
+  setCloudUser('li-id');
+  await assert.rejects(() => cloud.bindLocalClass(clsA.id, 'cloud-A2'), (e) => e.code === 'E_FORBIDDEN' || e.code === 'E_NOT_FOUND');
   const map = await classMapping.readMap();
   assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
   await auth.logout();
+  setCloudUser();
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
 
 await test('批量映射：未建立的 ID 进入 missing，绝不当作已映射', () => {
@@ -92,17 +147,16 @@ await test('批量映射：未建立的 ID 进入 missing，绝不当作已映�
 });
 
 await test('并发绑定：同一班级并发改绑后仍是一一对应，不留双写', async () => {
-  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   await Promise.allSettled([
-    classMapping.bindClass(clsB.id, 'cloud-B1'),
-    classMapping.bindClass(clsB.id, 'cloud-B2'),
-    classMapping.bindClass(clsB.id, 'cloud-B3'),
+    cloud.bindLocalClass(clsB.id, 'cloud-B1'),
+    cloud.bindLocalClass(clsB.id, 'cloud-B2'),
+    cloud.bindLocalClass(clsB.id, 'cloud-B3'),
   ]);
   const map = await classMapping.readMap();
   const cloudIds = Object.entries(map.cloudToLocal).filter(([, l]) => l === clsB.id).map(([c]) => c);
   assert.equal(cloudIds.length, 1, '一个本地班只能对应一个云端班');
   assert.equal(map.localToCloud[clsB.id], cloudIds[0]);
-  await classMapping.bindClass(clsB.id, 'cloud-B');
+  await cloud.bindLocalClass(clsB.id, 'cloud-B');
 });
 
 await test('服务端下发已映射班级的作业：学生能收到且只落在自己班', async () => {

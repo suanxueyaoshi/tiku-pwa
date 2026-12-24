@@ -1,0 +1,86 @@
+// 存储层直接核验：班级替换是整体替换（不并集旧班）、历史 attempt/submission 班级不可改写。
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dir = mkdtempSync(join(tmpdir(), 'tiku-class-immutable-'));
+process.env.STATE_FILE = join(dir, 'state.json');
+const store = await import('./src/store.js');
+try {
+  store.restoreState({
+    users: [], classes: [], members: [
+      { classId: 'A', userId: 't1', role: 'teacher' },
+      { classId: 'A', userId: 's1', role: 'student' },
+      { classId: 'A', userId: 'sA', role: 'student' },
+      { classId: 'B', userId: 't1', role: 'teacher' },
+      { classId: 'B', userId: 's1', role: 'student' },
+      { classId: 'B', userId: 's2', role: 'student' },
+    ],
+    questions: [],
+    assignments: [{
+      id: 'asg', ownerId: 't1', classId: 'A', classIds: ['A'], rev: 1,
+      payload: { id: 'asg', title: '原作业', ownerId: 't1', classIds: ['A'], classId: 'A' },
+    }],
+    attempts: [{
+      id: 'att', ownerId: 's1', classId: 'A', classIds: ['A'], rev: 1,
+      payload: { id: 'att', assignmentId: 'asg', ownerId: 's1', classIds: ['A'], classId: 'A' },
+    }],
+    submissions: [{
+      id: 'sub', ownerId: 's1', classId: 'A', classIds: ['A'], rev: 1,
+      payload: { id: 'sub', assignmentId: 'asg', ownerId: 's1', studentId: 's1', classIds: ['A'], classId: 'A' },
+    }],
+    changes: [
+      { seq: 1, userId: 's1', entity: 'attempt', entityId: 'att', rev: 1, op: 'upsert', classId: 'A', classIds: ['A'], payload: { id: 'att', assignmentId: 'asg', ownerId: 's1', classIds: ['A'], classId: 'A' } },
+      { seq: 2, userId: 's1', entity: 'assignmentSubmission', entityId: 'sub', rev: 1, op: 'upsert', classId: 'A', classIds: ['A'], payload: { id: 'sub', assignmentId: 'asg', ownerId: 's1', studentId: 's1', classIds: ['A'], classId: 'A' } },
+    ],
+    presence: [], files: [], backups: [], settings: [], audit: [], seq: 2, sessions: [],
+  });
+
+  // 1. 历史 attempt 改班必须拒绝（即使学生同时属于 A 与 B 两个班）
+  const changeAttempt = store.pushChanges({ id: 's1', role: 'student' }, [{
+    entity: 'attempt', entityId: 'att', op: 'upsert', baseRev: 1, classIds: ['B'], classId: 'B',
+    payload: { id: 'att', assignmentId: 'asg', ownerId: 's1', classIds: ['B'], classId: 'B' },
+  }]);
+  assert.equal(changeAttempt.rejected[0]?.reason, 'class_replacement_forbidden', '历史作答班级不可改写');
+  assert.deepEqual(store.snapshot().attempts[0].classIds, ['A'], '原作答归属保持不变');
+
+  const changeSub = store.pushChanges({ id: 's1', role: 'student' }, [{
+    entity: 'assignmentSubmission', entityId: 'sub', op: 'upsert', baseRev: 1, classIds: ['B'], classId: 'B',
+    payload: { id: 'sub', assignmentId: 'asg', ownerId: 's1', studentId: 's1', classIds: ['B'], classId: 'B' },
+  }]);
+  assert.equal(changeSub.rejected[0]?.reason, 'class_replacement_forbidden', '历史提交班级不可改写');
+
+  // 2. 作业改班是整体替换 A→B（不并集旧班）
+  const move = store.pushChanges({ id: 't1', role: 'teacher' }, [{
+    entity: 'assignment', entityId: 'asg', op: 'upsert', baseRev: 1, classIds: ['B'], classId: 'B',
+    payload: { id: 'asg', title: '改到 B 班', ownerId: 't1', classIds: ['B'], classId: 'B' },
+  }]);
+  assert.equal(move.accepted[0]?.rev, 2);
+  const row = store.snapshot().assignments[0];
+  assert.deepEqual(row.classIds, ['B'], '行 classIds 只保留 B');
+  assert.equal(row.classId, 'B');
+  assert.deepEqual(row.payload.classIds, ['B'], 'payload classIds 只保留 B');
+  assert.equal(row.payload.classId, 'B');
+
+  // 3. pull 过滤：B 班只看到新版本；A 班不再看到已转走作业，但历史作答仍归 A 班
+  const bChanges = store.pullChanges({ id: 's2', role: 'student' }, 0).changes.filter((x) => x.entityId === 'asg');
+  assert.equal(bChanges.length, 1, 'B 班只看到最新版本');
+  assert.equal(bChanges[0].rev, 2);
+  assert.equal(bChanges[0].classIds.includes('A'), false, '变更记录不得带旧 A 班');
+  const bAll = store.pullChanges({ id: 's2', role: 'student' }, 0).changes;
+  assert.equal(bAll.some((x) => x.entity === 'attempt' && x.entityId === 'att'), false, 'B 班不能拉 A 班历史作答');
+  const aChanges = store.pullChanges({ id: 'sA', role: 'student' }, 0).changes;
+  assert.equal(aChanges.some((x) => x.entity === 'assignment' && x.entityId === 'asg'), false, 'A 班不再看到已转走作业');
+  const s1Changes = store.pullChanges({ id: 's1', role: 'student' }, 0).changes;
+  assert.equal(s1Changes.some((x) => x.entity === 'attempt' && x.entityId === 'att'), true, '原班历史作答仍归属原班学生');
+
+  // 4. 存储层旧记录本身不因改班被改写：attempt/submission 仍属 A
+  assert.deepEqual(store.snapshot().attempts[0].classIds, ['A']);
+  assert.deepEqual(store.snapshot().submissions[0].classIds, ['A']);
+
+  console.log(JSON.stringify({ ok: true, passed: 11, movedTo: row.classIds }, null, 2));
+} finally {
+  store.closeStorage?.();
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

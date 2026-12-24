@@ -31,12 +31,12 @@ await test('管理员建号：返回初始密码，密码不落明文', async ()
   adminId = me.id;
 });
 
-await test('列表：管理员能看明文手机号，同时提供打码版', async () => {
+await test('列表：管理员只得到脱敏手机号，不再返回完整账号', async () => {
   const rows = await account.listUsers();
   const wang = rows.find((r) => r.id === teacherId);
   assert.equal(wang.name, '王老师');
-  assert.equal(wang.account, '13800000008', '管理员要看明文（方便联系）');
-  assert.equal(wang.accountMasked, '138****0008', '打码版同时保留，界面可切换');
+  assert.equal('account' in wang, false, '账号列表不得返回明文手机号');
+  assert.equal(wang.accountMasked, '138****0008', '只提供脱敏版');
 });
 
 await test('列表：非管理员调不到（打码也没有）', async () => {

@@ -1879,6 +1879,18 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "文件版同步包班级归属合并的纯逻辑测试"
+    },
+    {
+      "id": "test-settings-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "settings 按 key 的 session/classIdMap/adminView 读写受控策略纯逻辑测试"
+    },
+    {
+      "id": "test-bootstrap-security.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "首位管理员 bootstrap 内部能力与数据层原子串行初始化纯逻辑测试"
     }
   ]
 }

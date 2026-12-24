@@ -178,9 +178,26 @@ export async function createClass(name) {
   return r;
 }
 
-/** 把本地班级绑定到云端班级。没有显式绑定就不猜测、不用名称匹配。 */
+/** 向云端核实目标班级确实存在且属于当前可管理范围（教师只看自己的班）。 */
+async function verifyCloudClassOwnership(cloudClassId) {
+  const c = cfg();
+  if (!c.token || !c.user?.id) throw new Error('云端登录状态不可用，无法验证班级归属');
+  const isAdmin = c.user.role === 'admin';
+  const r = isAdmin ? await api('/api/admin/classes') : await api('/api/classes');
+  const list = Array.isArray(r?.classes) ? r.classes : [];
+  const hit = list.find((x) => String(x.id) === String(cloudClassId));
+  if (!hit) return false;
+  if (!isAdmin && hit.teacherId != null && String(hit.teacherId) !== String(c.user.id)) return false;
+  return true;
+}
+
+/** 把本地班级绑定到云端班级。必须通过云端权威校验；没有显式绑定就不猜测、不用名称匹配。 */
 export async function bindLocalClass(localClassId, cloudClassId = cfg().class?.id) {
-  return classMapping.bindClass(localClassId, cloudClassId);
+  const cloud = String(cloudClassId ?? '').trim();
+  if (!cloud) throw new Error('缺少云端班级 ID，请先选择云端班级');
+  return classMapping.bindClass(localClassId, cloud, {
+    verifyCloudClass: (id) => verifyCloudClassOwnership(id),
+  });
 }
 /** 本地表 ↔ 云端 entity：作业/作答/提交跟题目走同一条 push/pull 通道。 */
 const ENTITY_TABLE = {
@@ -190,14 +207,24 @@ const ENTITY_TABLE = {
   assignmentSubmission: 'assignmentSubmission',
 };
 
-/** 一行数据应使用的云端班级 ID：优先用 pull 时记录下来的云端归属，其次把本地 classIds 映射过去。 */
+function uniqueIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || '')).filter(Boolean))];
+}
+
+/**
+ * 一行数据应使用的云端班级 ID：
+ * - 有本地 classIds 时，本地 classIds 是唯一权威来源，按当前映射实时换算；
+ *   从云端拉取留下的 cloudClassIds 不再作为推送依据（本地改班后自然失效）。
+ * - 没有本地 classIds 且仍是未映射的云端待绑定行时，沿用其原始 cloudClassIds，
+ *   既不猜班也不把空列表当全校。
+ */
 async function cloudClassIdsForRow(row, map) {
-  if (Array.isArray(row.cloudClassIds) && row.cloudClassIds.length) {
-    return { mapped: row.cloudClassIds.map(String), missing: [] };
+  const localIds = uniqueIds(row.classIds);
+  if (localIds.length) return classMapping.mapLocalIds(map, localIds);
+  if (row.classMappingPending && Array.isArray(row.cloudClassIds) && row.cloudClassIds.length) {
+    return { mapped: uniqueIds(row.cloudClassIds), missing: [] };
   }
-  const localIds = (row.classIds ?? []).map(String).filter(Boolean);
-  if (!localIds.length) return { mapped: [], missing: [] };
-  return classMapping.mapLocalIds(map, localIds);
+  return { mapped: [], missing: [] };
 }
 
 /** 把云端行映射回本地班级空间；未映射的显式标记 pending，绝不把空当全校。 */
@@ -240,8 +267,9 @@ async function collectAssignmentChanges() {
       // 作答/提交：只推本人写的，不把别人的成绩往自己账号下灌
       if (meId && entity !== 'assignment' && row.ownerId && row.ownerId !== meId) continue;
       let cloud = await cloudClassIdsForRow(row, map);
-      // 作答/提交没有班级字段时，从所属作业继承云端班级。
-      if (!cloud.mapped.length && !cloud.missing.length && row.assignmentId) {
+      // 作答/提交自己带本地 classIds 时以其为历史归属；只有旧数据确实没有本地班级时，
+      // 才从所属作业继承（新作答/提交创建时就会写入当时的班级归属）。
+      if (!uniqueIds(row.classIds).length && !cloud.mapped.length && !cloud.missing.length && row.assignmentId) {
         const a = await data.get('assignment', row.assignmentId).catch(() => null);
         if (a) cloud = await cloudClassIdsForRow(a, map);
       }
@@ -256,10 +284,13 @@ async function collectAssignmentChanges() {
         unmapped.push({ entity, entityId: row.id, missing: ['<no-class>'] });
         continue;
       }
+      const payload = { ...row, classId: cloud.mapped[0] ?? null, classIds: cloud.mapped };
+      delete payload.cloudClassIds;
+      delete payload.classMappingPending;
       changes.push({
         entity, entityId: row.id, op: 'upsert', baseRev: Number(row.rev || 0),
-        classId: cloud.mapped[0] ?? null, classIds: cloud.mapped,
-        payload: cloud.mapped.length ? { ...row, classId: cloud.mapped[0], classIds: cloud.mapped } : row,
+        classId: payload.classId, classIds: payload.classIds,
+        payload,
       });
     }
   }

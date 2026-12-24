@@ -45,5 +45,6 @@ try {
     teacherAfter: teacherAfter.length, studentAfter: studentAfter.length, adminAfter: adminAfter.length,
   }, null, 2));
 } finally {
+  store.closeStorage?.();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

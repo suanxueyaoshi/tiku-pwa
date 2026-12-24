@@ -60,9 +60,8 @@ export async function listUsers({ role, status, keyword } = {}) {
       id: u.id,
       name: u.name,
       role: u.role,
-      // 管理员需要打电话/发微信找人，所以给明文；同时保留打码版，界面可一键切换
-      account: u.account ?? null,
-      accountMasked: mask(u.account),
+      // 账号列表只暴露脱敏账号，不向普通模块/界面返回完整手机号。
+      accountMasked: mask(u.account ?? ''),
       status: u.status ?? 'active',
       quota: u.quota ?? null,
       mustChangePassword: Boolean(u.mustChangePassword),
@@ -153,7 +152,7 @@ export async function classesOfStudent(studentId) {
 export async function enable(userId) {
   await mustAdmin();
   await data.put('user', { id: userId, status: 'active' });
-  await data.resetUserLoginState(userId);
+  await auth.adminClearLoginLock(userId);
   await audit('enable', userId, 'disabled', 'active');
   return { ok: true };
 }

@@ -188,14 +188,33 @@ function canWrite(entity, user, row, payload) {
   return 'unsupported_entity';
 }
 
-function classIdsOf(row, extra) {
-  const merged = [
-    ...(Array.isArray(extra) ? extra : []),
-    ...(extra && typeof extra === 'string' ? [extra] : []),
-    ...(Array.isArray(row?.classIds) ? row.classIds : []),
-    ...(row?.classId ? [row.classId] : []),
-  ].map((x) => String(x || '')).filter(Boolean);
-  return [...new Set(merged)];
+function normalizeClassIds(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map((x) => String(x || '')).filter(Boolean))];
+}
+
+/** 读取一条记录自身权威的班级归属，不再把旧记录班级与本次提交并集。 */
+function classIdsOf(row) {
+  if (!row) return [];
+  if (Array.isArray(row.classIds)) return normalizeClassIds(row.classIds);
+  if (row.classId) return normalizeClassIds([row.classId]);
+  if (row.payload) {
+    if (Array.isArray(row.payload.classIds)) return normalizeClassIds(row.payload.classIds);
+    if (row.payload.classId) return normalizeClassIds([row.payload.classId]);
+  }
+  return [];
+}
+
+/** 本次推送显式声明的班级：classIds 数组（含空数组清空）优先，其次 classId/payload 同名字段。 */
+function incomingClassIds(change, payload) {
+  if (Array.isArray(change?.classIds)) return { provided: true, ids: normalizeClassIds(change.classIds) };
+  if (change && Object.prototype.hasOwnProperty.call(change, 'classId')) {
+    return { provided: true, ids: change.classId ? normalizeClassIds([change.classId]) : [] };
+  }
+  if (payload && Array.isArray(payload.classIds)) return { provided: true, ids: normalizeClassIds(payload.classIds) };
+  if (payload && Object.prototype.hasOwnProperty.call(payload, 'classId')) {
+    return { provided: true, ids: payload.classId ? normalizeClassIds([payload.classId]) : [] };
+  }
+  return { provided: false, ids: [] };
 }
 
 export function pushChanges(user, list) {
@@ -211,12 +230,17 @@ export function pushChanges(user, list) {
     const old = table.find((x) => x.id === id);
     const reason = canWrite(entity, user, old, c.payload ?? {});
     if (reason) { rejected.push({ entity, entityId: id, reason }); continue; }
-    // 班级归属：外层 classIds（多班）优先，兼容旧的单 classId 与旧记录。
-    const rowClassIds = classIdsOf(old, Array.isArray(c.classIds) ? c.classIds : (c.classId ?? c.payload?.classIds ?? c.payload?.classId));
+    // 班级归属：显式新值整体替换旧班级（含空数组清空），绝不把旧班级并集沿用。
+    const oldClassIds = classIdsOf(old);
+    const incoming = incomingClassIds(c, c.payload ?? {});
+    const rowClassIds = incoming.provided ? incoming.ids : oldClassIds;
     const rowClassId = rowClassIds[0] ?? null;
-    // 操作者必须属于所有目标班级（管理员除外）。
-    if (rowClassIds.length && user.role !== 'admin' && !rowClassIds.every((cid) => members.isMember(cid, user.id))) {
-      rejected.push({ entity, entityId: id, reason: 'not_member' }); continue;
+    // 改班/移除班级时，非管理员必须同时属于旧班级与新班级的全部班级。
+    if (user.role !== 'admin') {
+      const requiredIds = normalizeClassIds([...oldClassIds, ...rowClassIds]);
+      if (requiredIds.length && !requiredIds.every((cid) => members.isMember(cid, user.id))) {
+        rejected.push({ entity, entityId: id, reason: 'not_member' }); continue;
+      }
     }
     if ((entity === 'question' || entity === 'assignment') && c.payload?.ownerId && c.payload.ownerId !== (old?.ownerId ?? user.id)) {
       rejected.push({ entity, entityId: id, reason: 'owner_mismatch' }); continue;
@@ -224,6 +248,11 @@ export function pushChanges(user, list) {
     if (STUDENT_WRITABLE.has(entity)) {
       const owner = old?.ownerId ?? c.payload?.ownerId ?? c.payload?.studentId;
       if (!rowClassIds.length) { rejected.push({ entity, entityId: id, reason: 'missing_class' }); continue; }
+      // 历史作答/提交的班级归属在创建时固定，更新时不得改写到其他班级。
+      if (old && incoming.provided &&
+          (rowClassIds.length !== oldClassIds.length || rowClassIds.some((cid, i) => cid !== oldClassIds[i]))) {
+        rejected.push({ entity, entityId: id, reason: 'class_replacement_forbidden' }); continue;
+      }
       if (c.payload?.ownerId && c.payload?.studentId && c.payload.ownerId !== c.payload.studentId) {
         rejected.push({ entity, entityId: id, reason: 'owner_mismatch' }); continue;
       }
@@ -234,7 +263,10 @@ export function pushChanges(user, list) {
       if ((entity === 'attempt' || entity === 'assignmentSubmission') && c.payload?.assignmentId) {
         const assignment = state.assignments.find((x) => x.id === c.payload.assignmentId && !x.deleted);
         const assignmentClassIds = assignment ? classIdsOf(assignment) : [];
-        if (!assignment || !rowClassIds.some((cid) => assignmentClassIds.includes(cid))) {
+        // 全校作业（assignment 没有任何 classIds）允许学生用本人所在班提交；
+        // 指定了班级的作业则必须与目标班有交集。
+        const schoolWide = Boolean(assignment) && assignmentClassIds.length === 0;
+        if (!assignment || (!schoolWide && !rowClassIds.some((cid) => assignmentClassIds.includes(cid)))) {
           rejected.push({ entity, entityId: id, reason: 'assignment_class_mismatch' }); continue;
         }
       }
@@ -254,6 +286,7 @@ export function pushChanges(user, list) {
     payloadBase.ownerId = owner;
     if (entity === 'assignmentSubmission' && payloadBase.studentId) payloadBase.studentId = owner;
     if (rowClassIds.length) { payloadBase.classIds = rowClassIds; payloadBase.classId = rowClassId; }
+    else if (incoming.provided || oldClassIds.length) { payloadBase.classIds = []; payloadBase.classId = null; }
     else if (!payloadBase.classId && rowClassId) payloadBase.classId = rowClassId;
     const row = {
       id, ownerId: owner, classId: rowClassId, classIds: rowClassIds,
@@ -279,6 +312,14 @@ export function pullChanges(user, cursor = 0) {
     const ids = classIdsOf(c);
     if (!ids.length) return c.userId === user.id;
     if (!ids.some((cid) => members.isMember(cid, user.id))) return false;
+    // 实体当前归属已经迁出本班时（例如作业从 A 班改到 B 班），旧版本变更不再下发给旧班；
+    // 历史作答/提交自身 classIds 未变，仍按原班归属与成员关系保护。
+    const table = tableFor(c.entity);
+    const current = table?.find((x) => x.id === c.entityId);
+    if (current) {
+      const currentIds = classIdsOf(current);
+      if (currentIds.length && !currentIds.some((cid) => members.isMember(cid, user.id))) return false;
+    }
     // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
     if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
       return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
@@ -362,4 +403,11 @@ export function restoreState(next) {
   if (!validSnapshot(next)) throw new Error('bad_backup');
   state = { ...empty, ...next };
   save();
+}
+/** 测试清理用：关闭本地 SQLite 句柄，避免 Windows 临时目录删除时 EBUSY。 */
+export function closeStorage() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  dirty = false;
+  try { db?.close(); } catch { /* 忽略重复关闭 */ }
+  db = null;
 }

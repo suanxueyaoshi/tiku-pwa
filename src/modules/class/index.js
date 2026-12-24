@@ -120,6 +120,7 @@ export async function removeMember(classId, studentId) {
   const cls = await mustOwn(classId);
   const members = (cls.members ?? []).filter((m) => m.studentId !== studentId);
   await data.put('class', { id: classId, members });
+  await data.removeStudentClass(studentId, classId).catch(() => {});
   return { ok: true, removed: (cls.members ?? []).length - members.length };
 }
 

@@ -118,4 +118,68 @@ await test('管理员可读取完整班级行', async () => {
   await auth.logout();
 });
 
+await test('学生加入流程：数据层重验班级码，无内部能力/伪造能力一律拒绝', async () => {
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+  const full = await klass.get(zhangClass.id);
+  await auth.logout();
+  const payload = { joinCode: full.joinCode, classId: zhangClass.id, studentId: member.studentId };
+  await assert.rejects(() => data.joinStudentByCode(null, payload), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.joinStudentByCode(Object.freeze(Object.create(null)), payload), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => auth.loginStudent({ joinCode: 'FFFFFFFF', studentId: member.studentId }), (e) => e.code === 'E_AUTH');
+  await assert.rejects(() => auth.loginStudent({ joinCode: full.joinCode, studentId: 's_not_in_roster' }), (e) => e.code === 'E_AUTH');
+  const res = await auth.loginStudent({ joinCode: full.joinCode, studentId: member.studentId });
+  assert.equal(res.user.role, 'student');
+  await auth.logout();
+});
+
+await test('直接 update/removeStudentClass：未登录、学生、非本班教师被拒，管理教师可合法维护', async () => {
+  const joinCode = await (async () => {
+    await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+    const c = await klass.get(zhangClass.id);
+    await auth.logout();
+    return c.joinCode;
+  })();
+  await auth.logout();
+  await assert.rejects(() => data.updateStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_AUTH');
+  await assert.rejects(() => data.removeStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_AUTH');
+  await auth.loginStudent({ joinCode, studentId: member.studentId });
+  await assert.rejects(() => data.updateStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.removeStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_FORBIDDEN');
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
+  await assert.rejects(() => data.updateStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.removeStudentClass(member.studentId, zhangClass.id), (e) => e.code === 'E_FORBIDDEN');
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+  assert.equal(await data.updateStudentClass(member.studentId, zhangClass.id), true);
+  assert.equal(await data.removeStudentClass(member.studentId, zhangClass.id), true);
+  assert.equal(await data.updateStudentClass(member.studentId, zhangClass.id), true);
+  await auth.logout();
+});
+
+await test('直接 moveStudentClass：必须同时管理原班/目标班并核验名单与既有关系', async () => {
+  await auth.logout();
+  await assert.rejects(() => data.moveStudentClass(member.studentId, zhangClass.id, zhangClass.id), (e) => e.code === 'E_AUTH');
+  await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
+  await assert.rejects(() => data.moveStudentClass(member.studentId, zhangClass.id, liClass.id), (e) => e.code === 'E_FORBIDDEN');
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
+  const toClass = await klass.create({ name: '目标班' });
+  const emptyClass = await klass.create({ name: '空名单班' });
+  await data.put('class', { id: toClass.id, members: [{ studentId: member.studentId, name: member.name, studentNo: member.studentNo }] });
+  // 目标班名单里没有该学生
+  await assert.rejects(() => data.moveStudentClass(member.studentId, zhangClass.id, emptyClass.id), (e) => e.code === 'E_FORBIDDEN');
+  // 原班关系不匹配
+  await assert.rejects(() => data.moveStudentClass(member.studentId, toClass.id, zhangClass.id), (e) => e.code === 'E_FORBIDDEN');
+  assert.equal(await data.moveStudentClass(member.studentId, zhangClass.id, toClass.id), true);
+  const toJoinCode = (await klass.get(toClass.id)).joinCode;
+  await auth.logout();
+  await auth.loginStudent({ joinCode: toJoinCode, studentId: member.studentId });
+  const me = await data.get('user', member.studentId);
+  assert.ok((me.classIds ?? []).includes(toClass.id));
+  assert.equal((me.classIds ?? []).includes(zhangClass.id), false, '转班后旧班关系已移除');
+  await auth.logout();
+});
+
 console.log(`\n通过 ${passed} 项\n`);

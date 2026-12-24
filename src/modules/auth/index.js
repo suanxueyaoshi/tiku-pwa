@@ -13,6 +13,9 @@ export const batch = 1;
 
 const KEY = 'session';
 const DAY = 24 * 60 * 60 * 1000;
+// 认证模块私有的不可伪造能力对象：不外传、不可用字符串/普通对象伪造。
+const INTERNAL_AUTH = Object.freeze(Object.create(null));
+data.bindInternalCapability('auth', INTERNAL_AUTH);
 // 本机会话与云端会话统一 30 天（产品决策）。曾经有「记住我」勾选框，
 // 但两个分支的天数相同、控件毫无作用，已移除；不要再引入无效果的长会话开关。
 export const SESSION_DAYS = 30;
@@ -61,8 +64,8 @@ export async function countUsers() {
   return data.countUsers();
 }
 
-/** 仅内部使用：写入一条账号记录；权限由公开入口或首次初始化入口负责。 */
-async function createUserRecord({ role, name, account, password, mustChangePassword = true }, { mode = 'admin' } = {}) {
+/** 仅内部使用：校验并生成账号行（含密码哈希）；不直接写库。 */
+async function prepareUserRecord({ role, name, account, password, mustChangePassword = true } = {}) {
   await data.open();
   if (!['admin', 'teacher', 'student'].includes(role)) throw fail('E_VALIDATION', '角色不对');
   if (role !== 'student') {
@@ -71,7 +74,7 @@ async function createUserRecord({ role, name, account, password, mustChangePassw
     if (weak(password)) throw fail('E_WEAK_PASSWORD', '密码至少 8 位，且不能全是数字');
   }
   if (account) {
-    const exists = await data.findUserAuthByAccount(account);
+    const exists = await data.findUserAuthByAccount(account, INTERNAL_AUTH);
     if (exists) throw fail('E_CONFLICT', '这个手机号已经建过账号了');
   }
 
@@ -88,15 +91,16 @@ async function createUserRecord({ role, name, account, password, mustChangePassw
     lockedUntil: 0,
     status: 'active',
   };
-  const uid = await data.createUserRow(row, { mode });
-  return { id: uid, account, initialPassword: password ?? null };
+  return { row, account, initialPassword: password ?? null };
 }
 
 /** 普通建号入口必须恢复并验证真实管理员会话。 */
 export async function createUser(input) {
   const s = await session();
   if (!s || s.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能创建账号');
-  return createUserRecord(input);
+  const prepared = await prepareUserRecord(input);
+  const id = await data.createAdminUserRecord(INTERNAL_AUTH, prepared.row);
+  return { id, account: prepared.account, initialPassword: prepared.initialPassword };
 }
 
 function randomPassword() {
@@ -108,7 +112,7 @@ function randomPassword() {
 /* ---------------- 登录 ---------------- */
 
 async function findByAccount(account) {
-  return data.findUserAuthByAccount(account);
+  return data.findUserAuthByAccount(account, INTERNAL_AUTH);
 }
 
 async function verify(user, password) {
@@ -123,7 +127,7 @@ async function startSession(user) {
     expiresAt: Date.now() + SESSION_DAYS * DAY,
     createdAt: Date.now(),
   };
-  await data.put('settings', session);
+  await data.saveSessionSetting(INTERNAL_AUTH, session);
   data.setActor({ id: user.id, role: user.role, name: user.name });
   setCurrentSession({ user: { id: user.id, name: user.name, role: user.role }, role: user.role });
   return session;
@@ -147,11 +151,11 @@ export async function loginTeacher({ account, password }) {
   if (!ok) {
     const failedCount = (user.failedCount ?? 0) + 1;
     const lockedUntil = failedCount >= MAX_FAILED ? Date.now() + LOCK_MS : 0;
-    await data.updateUserCredentials(user.id, { failedCount, lockedUntil });
+    await data.updateUserCredentials(user.id, { failedCount, lockedUntil }, INTERNAL_AUTH);
     throw fail(lockedUntil ? 'E_LOCKED' : 'E_AUTH', lockedUntil ? '错误次数过多，请 10 分钟后再试' : '账号或密码不对');
   }
 
-  await data.updateUserCredentials(user.id, { failedCount: 0, lockedUntil: 0 });
+  await data.updateUserCredentials(user.id, { failedCount: 0, lockedUntil: 0 }, INTERNAL_AUTH);
   return { user: { id: user.id, name: user.name, role: user.role }, session: await startSession(user) };
 }
 
@@ -168,23 +172,8 @@ export async function loginStudent({ joinCode, studentId }) {
   const member = (cls.members ?? []).find((m) => m.studentId === studentId);
   if (!member) throw fail('E_AUTH', '名单里没有这个人');
 
-  const user = await data.getUserAuth(studentId);
-  if (user && user.status !== 'active') throw fail('E_DISABLED', '账号已停用');
-
-  if (!user) {
-    await data.createUserRow({
-      id: studentId,
-      role: 'student',
-      name: member.name,
-      account: 'stu:' + studentId,
-      studentNo: member.studentNo ?? '',
-      classIds: [cls.id],
-      status: 'active',
-      mustChangePassword: false,
-    }, { mode: 'student-join', classId: cls.id, studentId });
-  } else if (!(user.classIds ?? []).includes(cls.id)) {
-    await data.updateStudentClass(studentId, cls.id);
-  }
+  // 数据层再用班级码/名单/身份三重校验并建档或加入班级；不接受普通 mode 字符串。
+  await data.joinStudentByCode(INTERNAL_AUTH, { joinCode: code, classId: cls.id, studentId });
 
   let session;
   if (IS_LITE) {
@@ -243,11 +232,11 @@ export async function session() {
     return exitLocalStudent();
   }
   await data.open();
-  const s = await data.get('settings', KEY).catch(() => null);
+  const s = await data.getSessionSetting(INTERNAL_AUTH).catch(() => null);
   if (!s || !s.userId) return null;
   if (s.expiresAt < Date.now()) { await logout(); return null; }
 
-  const user = await data.getUserAuth(s.userId);
+  const user = await data.getUserAuth(s.userId, INTERNAL_AUTH);
   if (!user || user.status !== 'active') { await logout(); return null; }
   // 改角色 / 改密码后，旧会话里存的 role 会与用户表不一致 → 立即失效
   if (user.role !== s.role) { await logout(); return null; }
@@ -260,7 +249,7 @@ export async function session() {
 
 export async function logout() {
   await data.open();
-  await data.put('settings', { id: KEY, userId: null, expiresAt: 0 }).catch(() => {});
+  await data.clearSessionSetting(INTERNAL_AUTH).catch(() => {});
   currentSession = null;
   if (IS_LITE) { exitLocalStudent(); return; } // 单机版退出回到本机老师，不留 guest 真空
   data.setActor({ id: null, role: 'guest', name: '未登录' });
@@ -273,7 +262,7 @@ export async function changePassword(oldPassword, newPassword) {
   if (!s) throw fail('E_AUTH', '请先登录');
   if (weak(newPassword)) throw fail('E_WEAK_PASSWORD', '密码至少 8 位，且不能全是数字');
 
-  const user = await data.getUserAuth(s.user.id);
+  const user = await data.getUserAuth(s.user.id, INTERNAL_AUTH);
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
   if (user.passwordHash && !(await verify(user, oldPassword ?? ''))) throw fail('E_AUTH', '原密码不对');
 
@@ -282,7 +271,7 @@ export async function changePassword(oldPassword, newPassword) {
     salt: b64(salt),
     passwordHash: await hashPassword(newPassword, salt),
     mustChangePassword: false,
-  });
+  }, INTERNAL_AUTH);
   return { ok: true };
 }
 
@@ -290,7 +279,7 @@ export async function changePassword(oldPassword, newPassword) {
 export async function adminResetPassword(userId) {
   const s = await session();
   if (!s || s.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能重置密码');
-  const target = await data.getUserAuth(userId);
+  const target = await data.getUserAuth(userId, INTERNAL_AUTH);
   if (!target) throw fail('E_NOT_FOUND', '没有这个账号');
 
   const initialPassword = randomPassword();
@@ -301,8 +290,16 @@ export async function adminResetPassword(userId) {
     mustChangePassword: true,
     failedCount: 0,
     lockedUntil: 0,
-  });
+  }, INTERNAL_AUTH);
   return { initialPassword };
+}
+
+/** 管理员解除登录锁定：必须验证真实管理员会话，普通模块不能直接清他人锁定状态。 */
+export async function adminClearLoginLock(userId) {
+  const s = await session();
+  if (!s || s.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能清除登录锁定');
+  await data.resetUserLoginState(userId, INTERNAL_AUTH);
+  return { ok: true };
 }
 
 /* ---------------- 权限 ---------------- */
@@ -346,14 +343,16 @@ let bootstrapChain = Promise.resolve();
 
 /**
  * 首次启动：系统里没有任何账号时，由使用者自己创建管理员。
- * 串行化 bootstrap，避免并发/重复点击时 count-then-create 的竞态；
- * data.createUserRow({mode:'bootstrap'}) 在写入前再查一次账号数。
+ * 认证层与数据层双重串行 + 原子检查；数据层内部再次确认账号总数为 0 后才写入，
+ * 不接受普通字符串 mode，也不允许并发抢占创建多个首位管理员。
  */
 export function bootstrapAdmin(input) {
   const run = async () => {
     await data.open();
     if ((await data.countUsers()) > 0) throw fail('E_CONFLICT', '已经初始化过了');
-    return createUserRecord({ ...input, role: 'admin', mustChangePassword: false }, { mode: 'bootstrap' });
+    const prepared = await prepareUserRecord({ ...input, role: 'admin', mustChangePassword: false });
+    const id = await data.bootstrapFirstAdminRecord(INTERNAL_AUTH, prepared.row);
+    return { id, account: prepared.account, initialPassword: prepared.initialPassword };
   };
   bootstrapChain = bootstrapChain.then(run, run);
   return bootstrapChain;

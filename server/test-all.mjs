@@ -12,6 +12,8 @@ const steps = [
   ['sync', 'test-sync.mjs'],
   ['assignment-sync', 'test-sync-assignment.mjs'],
   ['multiclass-sync', 'test-sync-multiclass.mjs'],
+  ['class-immutable', 'test-class-immutable.mjs'],
+  ['class-replace', 'test-sync-class-replace.mjs'],
   ['pglite', 'test-pglite.mjs'],
 ];
 let failed = 0;

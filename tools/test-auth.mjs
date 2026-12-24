@@ -48,11 +48,11 @@ await test('建号：管理员登录后可创建账号，密码不落明文', as
     role: 'teacher', name: '张老师', account: teacherAccount, password: teacherPassword,
   });
   teacherId = t.id;
-  const row = await data.getUserAuth(teacherId);
-  assert.ok(row.passwordHash && row.salt, '应有哈希与盐');
-  assert.equal(row.password, undefined, '不能有明文密码');
-  assert.ok(!JSON.stringify(row).includes(teacherPassword), '整行里不该出现密码原文');
-  assert.equal(row.mustChangePassword, true, '新号首登必须改密');
+  await assert.rejects(() => data.getUserAuth(teacherId), (e) => e.code === 'E_FORBIDDEN');
+  const projected = await data.get('user', teacherId);
+  assert.equal(projected.passwordHash, undefined, '通用投影不得暴露密码哈希');
+  assert.ok(!JSON.stringify(projected).includes(teacherPassword), '整行里不该出现密码原文');
+  assert.equal(projected.mustChangePassword, true, '新号首登必须改密');
 });
 
 await test('建号：手机号重复要被挡住', async () => {
@@ -96,7 +96,10 @@ await test('连续错 5 次：锁定，且正确密码也进不去', async () =>
     () => auth.loginTeacher({ account: teacherAccount, password: teacherPassword }),
     (e) => e.code === 'E_LOCKED',
   );
-  await data.resetUserLoginState(teacherId);
+  await assert.rejects(() => data.resetUserLoginState(teacherId), (e) => e.code === 'E_FORBIDDEN');
+  await auth.loginTeacher({ account: adminAccount, password: adminPassword });
+  await auth.adminClearLoginLock(teacherId);
+  await auth.logout();
 });
 
 await test('会话：session() 能读回，logout() 之后为 null', async () => {
@@ -151,10 +154,24 @@ await test('权限 can()：本人可改、他人不可改、管理员也不可�
 
 await test('停用后：登录被拒；已有会话也失效', async () => {
   await auth.loginTeacher({ account: teacherAccount, password: teacherPw });
-  await data.updateUserCredentials(teacherId, { status: 'disabled' });
+  data.setActor({ id: adminId, role: 'admin', name: '管理员' });
+  await data.put('user', { id: teacherId, status: 'disabled' });
   assert.equal(await auth.session(), null, '会话应立刻失效');
   await assert.rejects(() => auth.loginTeacher({ account: teacherAccount, password: teacherPw }), (e) => e.code === 'E_DISABLED');
-  await data.updateUserCredentials(teacherId, { status: 'active' });
+  await auth.loginTeacher({ account: adminAccount, password: adminPassword });
+  await data.put('user', { id: teacherId, status: 'active' });
+  await auth.logout();
+});
+
+await test('直接调用原始凭据与建号入口一律拒绝', async () => {
+  await auth.loginTeacher({ account: teacherAccount, password: teacherPw });
+  await assert.rejects(() => data.getUserAuth(teacherId), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.findUserAuthByAccount(teacherAccount), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.updateUserCredentials(teacherId, { passwordHash: 'x' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.resetUserLoginState(teacherId), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.createUserRow({ role: 'admin' }, { mode: 'bootstrap' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.createUserRow({ role: 'student' }, { mode: 'student-join', classId: 'c', studentId: 's' }), (e) => e.code === 'E_FORBIDDEN');
+  await auth.logout();
 });
 
 console.log(`\\n通过 ${passed} 项\\n`);

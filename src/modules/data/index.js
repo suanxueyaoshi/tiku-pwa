@@ -63,11 +63,10 @@ export function getActor() {
 /* ---------------- 打开仓库 ---------------- */
 
 export async function open(opts = {}) {
-  if (adapter) return adapter;
+  if (adapter) return;
   adapter = opts.adapter
     ?? (typeof indexedDB !== 'undefined' ? createIdbAdapter() : createMemoryAdapter());
   await adapter.init(STORES);
-  return adapter;
 }
 
 function need() {
@@ -89,6 +88,72 @@ let adminOverride = false;
 export function setAdminOverride(on) { adminOverride = Boolean(on); }
 export function getAdminOverride() { return adminOverride; }
 
+/* ---------------- 不可伪造的内部能力与系统设置 key 策略 ----------------
+ * 所有模块共享同一 JS 执行环境（不是恶意脚本沙箱），但普通业务模块不得通过
+ * 公开接口读取/修改认证凭据、会话、班级映射，也不得凭字符串 mode/source 取得特权。
+ * 内部能力是模块私有冻结对象（非字符串、非普通字段），只由 auth 模块在加载时
+ * 一次性绑定；未绑定或传入伪造对象一律拒绝。 */
+const INTERNAL_CAPABILITIES = new Map();
+
+export function bindInternalCapability(scope, capability) {
+  if (!['auth', 'mapping'].includes(scope)) throw fail('E_FORBIDDEN', '未知的内部授权范围');
+  if (INTERNAL_CAPABILITIES.has(scope)) throw fail('E_FORBIDDEN', '内部授权已绑定，拒绝重复绑定');
+  if (!capability || typeof capability !== 'object' || !Object.isFrozen(capability) ||
+      Object.getPrototypeOf(capability) !== null) {
+    throw fail('E_FORBIDDEN', '内部授权对象无效');
+  }
+  INTERNAL_CAPABILITIES.set(scope, capability);
+}
+
+function requireInternal(scope, capability) {
+  const bound = INTERNAL_CAPABILITIES.get(scope);
+  if (!bound || capability !== bound) throw fail('E_FORBIDDEN', '仅限认证内部受控入口调用');
+}
+
+/** settings 的 key 级策略：session/classIdMap 为受控内部状态，adminView 仅管理员可读写，
+ * 其余已知本地设置（试题篮、查重开关、OCR 配置、修正资产、复习记录、讲评进度、备份时间）
+ * 属于设备本地状态，不承载账号权限；未知 key 不视为授权来源。 */
+const RESTRICTED_SETTINGS = new Set(['session', 'classIdMap']);
+const ADMIN_SETTINGS = new Set(['adminView']);
+const LOCAL_SETTINGS = new Set([
+  'cart', 'dedupe', 'ocr', 'correctionAsset', 'autoBackupAt', 'backup:lastExport',
+]);
+const LOCAL_SETTING_PREFIXES = ['paperSession:', 'drill-review:'];
+
+function settingsKey(id_) {
+  return String(id_ ?? '');
+}
+function settingsPolicy(id_) {
+  const key = settingsKey(id_);
+  if (RESTRICTED_SETTINGS.has(key)) return { mode: 'internal' };
+  if (ADMIN_SETTINGS.has(key)) return { mode: 'admin' };
+  if (LOCAL_SETTINGS.has(key) || LOCAL_SETTING_PREFIXES.some((p) => key.startsWith(p))) return { mode: 'local' };
+  return { mode: 'unknown' };
+}
+function assertSettingsRead(table, id_) {
+  if (table !== 'settings') return;
+  const p = settingsPolicy(id_);
+  if (p.mode === 'internal') throw fail('E_FORBIDDEN', '系统受控设置不允许通过通用接口读取');
+  if (p.mode === 'admin' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能读取该设置');
+}
+function assertSettingsWrite(table, id_) {
+  if (table !== 'settings') return;
+  const p = settingsPolicy(id_);
+  if (p.mode === 'internal') throw fail('E_FORBIDDEN', '系统受控设置不允许通过通用接口修改');
+  if (p.mode === 'admin' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能修改该设置');
+  // 未登记 key 只作为设备本地状态（不参与任何授权判断），允许常规写入。
+}
+function settingsVisible(row) {
+  if (!row) return false;
+  if (settingsPolicy(row.id).mode === 'internal') return false;
+  if (settingsPolicy(row.id).mode === 'admin' && actor.role !== 'admin') return false;
+  return true;
+}
+
+function normalizeLocalClassIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || '')).filter(Boolean))].sort();
+}
+
 /* user / class 属于认证与班级系统表。通用读写必须收口：
  * - user 只能本人或管理员读，且永远不返回密码哈希、盐、失败计数等认证字段；
  * - class 邀请码与花名册只给管理员和本班教师，学生只拿班级身份。
@@ -106,9 +171,19 @@ function pickFields(row, fields) {
   return out;
 }
 
+function maskUserAccount(account) {
+  const raw = String(account ?? '');
+  if (/^1\d{10}$/.test(raw)) return raw.slice(0, 3) + '****' + raw.slice(7);
+  return raw;
+}
+
 function projectUser(row) {
   if (!row) return null;
-  if (actor.role === 'admin') return pickFields(row, ADMIN_USER_FIELDS);
+  if (actor.role === 'admin') {
+    const out = pickFields(row, ADMIN_USER_FIELDS);
+    if ('account' in out) out.account = maskUserAccount(out.account);
+    return out;
+  }
   if (row.id === actor.id) return pickFields(row, SELF_USER_FIELDS);
   return pickFields(row, MIN_USER_FIELDS);
 }
@@ -159,8 +234,10 @@ function matches(row, where = {}) {
 /* ---------------- 读 ---------------- */
 
 export async function get(table, id_) {
+  assertSettingsRead(table, id_);
   const row = await need().get(table, id_);
   if (!row || row.deleted) return null;
+  if (table === 'settings' && !settingsVisible(row)) throw fail('E_FORBIDDEN', '该设置项不可读取');
   if (!canSee(row, table)) throw fail('E_NOT_FOUND', '没有这条数据');  // 不是"拒绝"，是"没有"
   return projectRow(table, row);
 }
@@ -168,7 +245,9 @@ export async function get(table, id_) {
 export async function list(table, q = {}) {
   const { where = {}, order = 'updatedAt', desc = true, limit = 500, offset = 0, includeDeleted = false } = q;
   const all = await need().all(table);
-  let rows = all.filter((r) => (includeDeleted ? true : !r.deleted)).filter((r) => canSee(r, table)).filter((r) => matches(r, where));
+  let rows = all.filter((r) => (includeDeleted ? true : !r.deleted))
+    .filter((r) => (table === 'settings' ? settingsVisible(r) : true))
+    .filter((r) => canSee(r, table)).filter((r) => matches(r, where));
   rows.sort((a, b) => {
     const av = a[order] ?? 0, bv = b[order] ?? 0;
     return (av > bv ? 1 : av < bv ? -1 : 0) * (desc ? -1 : 1);
@@ -196,16 +275,19 @@ export async function getMany(table, ids = []) {
   const a = need();
   const out = [];
   for (const id of ids) {
+    if (table === 'settings') assertSettingsRead(table, id);
     const row = await a.get(table, id);
     // 保持与 get() 一致的可见性规则，不能因为走批量就绕开权限
-    if (row && !row.deleted && canSee(row, table)) out.push(projectRow(table, row));
+    if (row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row))) {
+      out.push(projectRow(table, row));
+    }
   }
   return out;
 }
 
 export async function byIndex(table, name, value, limit = 10000) {
   const a = need();
-  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table));
+  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row)));
   if (typeof a.byIndex === 'function') {
     // 适配器先按索引定位，再在权限过滤后应用 limit，避免私有记录占满结果页。
     const r = await a.byIndex(table, name, value, limit, visible);
@@ -218,7 +300,7 @@ export async function byIndex(table, name, value, limit = 10000) {
 
 export async function scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
   const a = need();
-  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table));
+  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row)));
   if (typeof a.scan === 'function') {
     const r = await a.scan(table, { index, desc, offset, limit, filter: visible });
     if (r !== null) return r.map((row) => projectRow(table, row));
@@ -235,6 +317,7 @@ export async function put(table, obj) {
   const a = need();
   const now = Date.now();
   const base = await (obj.id ? a.get(table, obj.id) : null);
+  assertSettingsWrite(table, obj.id ?? base?.id);
 
   if (table === 'user') {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能修改账号数据');
@@ -257,6 +340,18 @@ export async function put(table, obj) {
     deleted: obj.deleted ?? base?.deleted ?? false,
     deletedAt: obj.deletedAt ?? base?.deletedAt ?? null,
   };
+
+  // 作业三表的本地班级一旦由调用方显式改动，从云端拉取留下的旧 cloudClassIds
+  // 与 pending 标记立即失效：push 必须按当前本地 classIds 重新映射，不能把新数据
+  // 继续发给旧云端班（历史 attempt/submission 的 classIds 不改写即保持原归属）。
+  if (SYNC_TABLES.has(table) && (Array.isArray(obj.classIds) || obj.classId !== undefined)) {
+    const nextIds = normalizeLocalClassIds(obj.classIds ?? (obj.classId ? [obj.classId] : []));
+    const baseIds = normalizeLocalClassIds(base?.classIds ?? (base?.classId ? [base.classId] : []));
+    if (nextIds.length !== baseIds.length || nextIds.some((x, i) => x !== baseIds[i])) {
+      delete row.cloudClassIds;
+      if ('classMappingPending' in row) delete row.classMappingPending;
+    }
+  }
 
   if (table === 'class') {
     if (!actor.id) throw fail('E_AUTH', '请先登录再管理班级');
@@ -288,6 +383,7 @@ export async function put(table, obj) {
 
 /** 软删；被引用时返回 references（不拦，只提示） */
 export async function remove(table, id_) {
+  assertSettingsWrite(table, id_);
   const row = await need().get(table, id_);
   if (!row || !canSee(row, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
@@ -311,6 +407,7 @@ export async function remove(table, id_) {
 }
 
 export async function restore(table, id_) {
+  assertSettingsWrite(table, id_);
   const raw = await need().get(table, id_);
   if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复账号');
@@ -326,7 +423,7 @@ export async function restore(table, id_) {
 /** 回收站（含已删） */
 export async function trash(table) {
   const all = await need().all(table);
-  return all.filter((r) => r.deleted && canSee(r, table))
+  return all.filter((r) => r.deleted && canSee(r, table) && (table !== 'settings' || settingsVisible(r)))
     .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)).map((r) => projectRow(table, r));
 }
 
@@ -422,6 +519,7 @@ export function describe() {
 
 /** 同步专用：把服务端权威 rev 原样落库，不触发本地 rev+1。 */
 export async function setSyncedRev(table, id_, rev) {
+  if (table === 'settings') throw fail('E_FORBIDDEN', '系统设置不允许通过同步入口改写');
   const a = need();
   const base = await a.get(table, id_);
   if (!base) return false;
@@ -436,6 +534,8 @@ export async function setSyncedRev(table, id_, rev) {
 /** 所有者/管理员直接原样写入内容行（不含跨用户同步与备份）。 */
 export async function hardPut(table, row) {
   if (!row?.id) throw fail('E_VALIDATION', '硬写入缺少记录 ID');
+  if (table === 'user') throw fail('E_FORBIDDEN', '账号记录只能走认证受控入口或管理员备份恢复');
+  if (table === 'settings') assertSettingsWrite(table, row.id);
   if (!SYSTEM_TABLES.has(table) && !row?.ownerId) {
     throw fail('E_VALIDATION', `硬写入 ${table} 时缺少 ownerId`);
   }
@@ -454,6 +554,7 @@ export async function hardPut(table, row) {
 export async function restorePut(table, row) {
   if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
   if (!row?.id) throw fail('E_VALIDATION', `恢复 ${table} 时缺少记录 ID`);
+  if (table === 'settings') assertSettingsWrite(table, row.id);
   return need().put(table, row);
 }
 
@@ -573,21 +674,60 @@ export async function resolveClassByJoinCode(code) {
   };
 }
 
-/* ---------------- user 专用窄接口（auth/account 使用） ----------------
- * 这些接口有意不按当前 actor 校验（登录发生在拿到身份之前）。PWA 同源 JS 不是恶意脚本
- * 沙箱；它们的作用是把认证/账号管理从通用读写里分离出来，真正的跨账号边界在云端服务端。 */
+/* ---------------- 系统受控设置（session / classIdMap） ---------------- */
+
+/** 会话设置：仅 auth 模块凭内部能力读写，通用 settings 接口不能读取或篡改。 */
+export async function getSessionSetting(capability) {
+  requireInternal('auth', capability);
+  return need().get('settings', 'session');
+}
+export async function saveSessionSetting(capability, session) {
+  requireInternal('auth', capability);
+  return need().put('settings', { ...session, id: 'session' });
+}
+export async function clearSessionSetting(capability) {
+  requireInternal('auth', capability);
+  const row = await need().get('settings', 'session').catch(() => null);
+  const now = Date.now();
+  await need().put('settings', row
+    ? { ...row, userId: null, expiresAt: 0, updatedAt: now }
+    : { id: 'session', v: 1, userId: null, expiresAt: 0, createdAt: now, updatedAt: now });
+}
+
+/** 班级映射设置：只由 class/mapping.js 凭内部能力读写，通用 settings 接口全部拒绝。 */
+export async function readClassIdMapSetting(capability) {
+  requireInternal('mapping', capability);
+  return need().get('settings', 'classIdMap');
+}
+export async function writeClassIdMapSetting(map, capability) {
+  requireInternal('mapping', capability);
+  const dataRow = {
+    id: 'classIdMap',
+    cloudToLocal: { ...(map?.cloudToLocal ?? {}) },
+    localToCloud: { ...(map?.localToCloud ?? {}) },
+    updatedAt: Date.now(),
+  };
+  return need().put('settings', dataRow);
+}
+
+/* ---------------- user 专用窄接口（仅 auth 内部使用） ----------------
+ * 所有原始凭据读写/更新入口都必须携带 auth 模块私有的内部能力对象；普通业务模块
+ * 直接调用一律 E_FORBIDDEN。公开建号、进班、改密、管理员重置各有独立受控入口，
+ * 不再接受 mode/source 之类的可伪造字符串开关。 */
 
 export async function countUsers() {
   const all = await need().all('user');
   return all.filter((r) => !r.deleted).length;
 }
 
-export async function getUserAuth(id) {
+export async function getUserAuth(id, capability) {
+  requireInternal('auth', capability);
   const row = await need().get('user', id);
   return row && !row.deleted ? row : null;
 }
 
-export async function findUserAuthByAccount(account) {
+export async function findUserAuthByAccount(account, capability) {
+  requireInternal('auth', capability);
   if (!account) return null;
   const all = await need().all('user');
   return all.find((r) => !r.deleted && r.account === account) ?? null;
@@ -595,7 +735,8 @@ export async function findUserAuthByAccount(account) {
 
 const CREDENTIAL_PATCH_FIELDS = new Set(['salt', 'iterations', 'passwordHash', 'mustChangePassword', 'failedCount', 'lockedUntil', 'status']);
 
-export async function updateUserCredentials(id, patch = {}) {
+export async function updateUserCredentials(id, patch = {}, capability) {
+  requireInternal('auth', capability);
   for (const k of Object.keys(patch)) {
     if (k !== 'id' && !CREDENTIAL_PATCH_FIELDS.has(k)) throw fail('E_FORBIDDEN', `凭据字段 ${k} 不允许在这里修改`);
   }
@@ -605,75 +746,189 @@ export async function updateUserCredentials(id, patch = {}) {
   return true;
 }
 
-export async function resetUserLoginState(id) {
+export async function resetUserLoginState(id, capability) {
+  requireInternal('auth', capability);
   const base = await need().get('user', id);
   if (!base) throw fail('E_NOT_FOUND', '没有这个账号');
   await need().put('user', { ...base, failedCount: 0, lockedUntil: 0, id });
   return true;
 }
 
-/**
- * 建账号专用入口：
- *  - mode 'admin'（默认）：必须有管理员身份；
- *  - mode 'bootstrap'：仅当系统里还没有任何账号时允许，首次管理员初始化；
- *  - mode 'student-join'：只建学生，且必须在给定班级名单里存在该 studentId。
- */
-export async function createUserRow(row, opts = {}) {
-  const mode = opts.mode ?? 'admin';
-  if (!row?.role) throw fail('E_VALIDATION', '账号缺少角色');
-  if (mode === 'bootstrap') {
-    if ((await countUsers()) > 0) throw fail('E_CONFLICT', '已经初始化过了');
-  } else if (mode === 'student-join') {
-    if (row.role !== 'student') throw fail('E_FORBIDDEN', '只有学生能通过进班建档');
-    const cls = await need().get('class', opts.classId);
-    if (!cls || !(cls.members ?? []).some((m) => m.studentId === opts.studentId)) {
-      throw fail('E_FORBIDDEN', '学生不在班级名单里，不能建档');
-    }
-  } else if (actor.role !== 'admin') {
-    throw fail('E_FORBIDDEN', '只有管理员能创建账号');
-  }
-  const id = row.id ?? uid('u');
+/** 旧的可伪造 mode 入口已关闭；普通模块调用直接拒绝。 */
+export async function createUserRow() {
+  throw fail('E_FORBIDDEN', '建号入口已收口：不允许凭 mode 字符串直接创建账号');
+}
+
+function cleanUserInsertRow(row) {
   const now = Date.now();
-  await need().put('user', {
-    v: 1, rev: 1, createdAt: now, deleted: false,
-    ...row, id, updatedAt: now,
-  });
-  return id;
+  const id = String(row.id ?? '');
+  if (!id) throw fail('E_VALIDATION', '账号缺少 ID');
+  if (!['admin', 'teacher', 'student'].includes(row.role)) throw fail('E_VALIDATION', '账号角色无效');
+  return {
+    id, role: row.role, name: row.name ?? '', account: row.account ?? null,
+    salt: row.salt ?? null, iterations: row.iterations ?? 0, passwordHash: row.passwordHash ?? null,
+    mustChangePassword: Boolean(row.mustChangePassword),
+    failedCount: 0, lockedUntil: 0, status: row.status ?? 'active',
+    studentNo: row.studentNo ?? '', classIds: [...new Set((row.classIds ?? []).map(String))],
+    v: 1, rev: 1, createdAt: now, updatedAt: now, deleted: false, deletedAt: null,
+  };
+}
+
+/** 仅 auth 内部在已确认管理员会话后调用；非管理员或伪造能力一律拒绝。 */
+export async function createAdminUserRecord(capability, row) {
+  requireInternal('auth', capability);
+  if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能创建账号');
+  const insert = cleanUserInsertRow({ ...row, id: row.id ?? uid('u') });
+  const a = need();
+  if (await a.get('user', insert.id).catch(() => null)) throw fail('E_CONFLICT', '账号 ID 已存在');
+  if (insert.account) {
+    const all = await a.all('user');
+    if (all.some((r) => !r.deleted && r.account === insert.account)) throw fail('E_CONFLICT', '这个手机号已经建过账号了');
+  }
+  await a.put('user', insert);
+  return insert.id;
+}
+
+let bootstrapChain = Promise.resolve();
+let bootstrapBusy = false;
+
+/** 首位管理员：数据层原子串行初始化，只有账号总数为 0 时允许创建一条。 */
+export async function bootstrapFirstAdminRecord(capability, row) {
+  requireInternal('auth', capability);
+  if (row?.role !== 'admin') throw fail('E_FORBIDDEN', '首位初始化只能创建管理员');
+  const insert = cleanUserInsertRow({ ...row, role: 'admin', id: row.id ?? uid('u') });
+  const run = async () => {
+    if (bootstrapBusy) throw fail('E_CONFLICT', '首位管理员正在初始化');
+    bootstrapBusy = true;
+    try {
+      const a = need();
+      const all = await a.all('user');
+      if (all.some((r) => !r.deleted)) throw fail('E_CONFLICT', '已经初始化过了');
+      await a.put('user', insert);
+      return insert.id;
+    } finally {
+      bootstrapBusy = false;
+    }
+  };
+  bootstrapChain = bootstrapChain.then(run, run);
+  return bootstrapChain;
+}
+
+/**
+ * 学生凭班级码进班（仅 auth 登录流程凭内部能力调用）：
+ * 数据层再次校验班级码、班级状态与名单成员，不能只信上层传 className/studentId。
+ * 账号不存在则按名单资料原子建档（强制 student）；已存在则只加入本人 classIds。
+ */
+export async function joinStudentByCode(capability, { joinCode, classId, studentId }) {
+  requireInternal('auth', capability);
+  const code = String(joinCode ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  const sid = String(studentId ?? '');
+  if (!code || !sid || !classId) throw fail('E_AUTH', '班级码或学生身份无效');
+  const a = need();
+  const cls = await a.get('class', classId);
+  const clsCode = String(cls?.joinCode ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  if (!cls || cls.deleted || cls.archivedAt || !clsCode || clsCode !== code) {
+    throw fail('E_AUTH', '班级码不对或已失效');
+  }
+  const member = (cls.members ?? []).find((m) => String(m.studentId) === sid);
+  if (!member) throw fail('E_FORBIDDEN', '名单里没有这个学生');
+  const existing = await a.get('user', sid);
+  if (existing) {
+    if (existing.deleted || existing.role !== 'student') throw fail('E_FORBIDDEN', '名单里的账号不是学生');
+    if (existing.status !== 'active') throw fail('E_DISABLED', '账号已停用');
+    const classIds = [...new Set([...(existing.classIds ?? []).map(String), String(cls.id)])];
+    if (classIds.length !== (existing.classIds ?? []).length || !(existing.classIds ?? []).map(String).includes(String(cls.id))) {
+      await a.put('user', { ...existing, classIds, updatedAt: Date.now(), rev: (existing.rev ?? 0) + 1 });
+    }
+    return { id: sid, created: false };
+  }
+  const now = Date.now();
+  const row = {
+    id: sid, role: 'student', name: member.name ?? '', account: 'stu:' + sid,
+    salt: null, iterations: 0, passwordHash: null,
+    mustChangePassword: false, failedCount: 0, lockedUntil: 0, status: 'active',
+    studentNo: member.studentNo ?? '', classIds: [String(cls.id)],
+    v: 1, rev: 1, createdAt: now, updatedAt: now, deleted: false, deletedAt: null,
+  };
+  await a.put('user', row);
+  return { id: sid, created: true };
+}
+
+function requireLoggedActor() {
+  if (!actor?.id) throw fail('E_AUTH', '请先登录再操作班级成员关系');
+}
+
+function canManageClass(cls) {
+  return actor.role === 'admin' || (cls?.teacherIds ?? []).map(String).includes(String(actor.id));
+}
+
+function assertStudentManager() {
+  if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能直接操作班级成员关系');
 }
 
 export async function updateStudentClass(studentId, classId) {
-  const cls = await need().get('class', classId);
-  if (!cls || !(cls.members ?? []).some((m) => m.studentId === studentId)) {
+  requireLoggedActor();
+  assertStudentManager();
+  const a = need();
+  const cls = await a.get('class', classId);
+  if (!cls || cls.deleted) throw fail('E_NOT_FOUND', '没有这个班');
+  if (!canManageClass(cls)) throw fail('E_FORBIDDEN', '只能操作自己管理的班级');
+  if (!(cls.members ?? []).some((m) => String(m.studentId) === String(studentId))) {
     throw fail('E_FORBIDDEN', '学生不在班级名单里');
   }
-  const base = await need().get('user', studentId);
-  if (!base) throw fail('E_NOT_FOUND', '没有这个学生账号');
-  const classIds = [...new Set([...(base.classIds ?? []), classId])];
-  await need().put('user', { ...base, classIds, id: studentId });
+  const base = await a.get('user', studentId);
+  if (!base || base.deleted) throw fail('E_NOT_FOUND', '没有这个学生账号');
+  if (base.role !== 'student') throw fail('E_FORBIDDEN', '只能把学生账号加入班级');
+  const classIds = [...new Set([...(base.classIds ?? []).map(String), String(classId)])];
+  await a.put('user', { ...base, classIds, updatedAt: Date.now(), rev: (base.rev ?? 0) + 1 });
   return true;
 }
 
 export async function removeStudentClass(studentId, classId) {
-  const base = await need().get('user', studentId).catch(() => null);
-  if (!base) return false;
+  requireLoggedActor();
+  assertStudentManager();
+  const a = need();
+  const cls = await a.get('class', classId);
+  if (!cls || cls.deleted) throw fail('E_NOT_FOUND', '没有这个班');
+  if (!canManageClass(cls)) throw fail('E_FORBIDDEN', '只能操作自己管理的班级');
+  const base = await a.get('user', studentId).catch(() => null);
+  if (!base || base.deleted) return false;
+  if (base.role !== 'student') throw fail('E_FORBIDDEN', '只能移除学生账号的班级关系');
+  const inRoster = (cls.members ?? []).some((m) => String(m.studentId) === String(studentId));
+  const inClassIds = (base.classIds ?? []).map(String).includes(String(classId));
+  if (!inRoster && !inClassIds) throw fail('E_FORBIDDEN', '学生不在该班名单或班级关系中');
   const classIds = (base.classIds ?? []).map(String).filter((x) => x !== String(classId));
-  await need().put('user', { ...base, classIds, id: studentId });
+  await a.put('user', { ...base, classIds, updatedAt: Date.now(), rev: (base.rev ?? 0) + 1 });
   return true;
 }
 
 export async function moveStudentClass(studentId, fromClassId, toClassId) {
-  const base = await need().get('user', studentId).catch(() => null);
-  if (!base) return false;
-  const keep = (base.classIds ?? []).map(String).filter((x) => x !== String(fromClassId));
-  const classIds = [...new Set([...keep, String(toClassId)])];
-  await need().put('user', { ...base, classIds, id: studentId });
+  requireLoggedActor();
+  assertStudentManager();
+  const a = need();
+  const [from, to] = await Promise.all([a.get('class', fromClassId), a.get('class', toClassId)]);
+  if (!from || from.deleted || !to || to.deleted) throw fail('E_NOT_FOUND', '原班或目标班不存在');
+  if (!canManageClass(from) || !canManageClass(to)) throw fail('E_FORBIDDEN', '必须同时管理原班与目标班');
+  const base = await a.get('user', studentId).catch(() => null);
+  if (!base || base.deleted) return false;
+  if (base.role !== 'student') throw fail('E_FORBIDDEN', '只能转出学生账号');
+  const oldIds = (base.classIds ?? []).map(String);
+  if (!oldIds.includes(String(fromClassId))) throw fail('E_FORBIDDEN', '学生当前不在原班关系里');
+  if (!(to.members ?? []).some((m) => String(m.studentId) === String(studentId))) {
+    throw fail('E_FORBIDDEN', '目标班名单里没有这个学生');
+  }
+  const classIds = [...new Set([...oldIds.filter((x) => x !== String(fromClassId)), String(toClassId)])];
+  await a.put('user', { ...base, classIds, updatedAt: Date.now(), rev: (base.rev ?? 0) + 1 });
   return true;
 }
 
 /** 备份导出：仅管理员，返回包含认证字段的原始行。 */
 export async function exportRowsRaw(table, { includeDeleted = true } = {}) {
   if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能导出原始数据');
-  const all = await need().all(table);
+  let all = await need().all(table);
+  if (table === 'settings') {
+    all = all.filter((r) => settingsPolicy(r.id).mode !== 'internal');
+  }
   return includeDeleted ? all : all.filter((r) => !r.deleted);
 }
 
@@ -687,6 +942,9 @@ export async function userNames() {
 
 /** 物理删除：管理员可管理全库；普通用户仅能彻底删除自己拥有的记录。 */
 export async function hardDelete(table, id_) {
+  if (table === 'settings' && settingsPolicy(id_).mode === 'internal') {
+    throw fail('E_FORBIDDEN', '系统受控设置不允许通过通用接口物理删除');
+  }
   const a = need();
   const row = await a.get(table, id_);
   if (!row) return false;

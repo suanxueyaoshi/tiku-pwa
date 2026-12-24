@@ -50,6 +50,14 @@ async function studentClassIds(s) {
   return new Set((s.user?.classIds ?? []).map(String));
 }
 
+/** 一次作答/提交落库时的历史班级归属：目标班与本人当前在班取交集；全校作业用本人在班。 */
+async function attemptClassIdsFor(s, a) {
+  const mine = [...(await studentClassIds(s))];
+  const target = [...new Set((a.classIds ?? []).map(String).filter(Boolean))];
+  const chosen = target.length ? target.filter((id) => mine.includes(id)) : mine;
+  return [...new Set(chosen.length ? chosen : mine)];
+}
+
 /**
  * 班级归属校验：作业没指定班=全校可见；指定了班则学生必须在其中一个班。
  * 学生用手改 ID / 猜 ID 拿到别班作业，必须在这里挡住，不能只靠列表过滤。
@@ -203,7 +211,9 @@ export async function beginForStudent(aid) {
     title: a.title,
     studentName: s.user.name,
   });
-  await data.put('attempt', { id: attemptId, assignmentId: aid });
+  // 历史归属在开做时即固定，后续转班或作业改班不得改写这次作答的班级。
+  const classIds = await attemptClassIdsFor(s, a);
+  await data.put('attempt', { id: attemptId, assignmentId: aid, classIds });
   return { attemptId, title: a.title, items: forStudent(a), note: a.note ?? '', dueAt: a.dueAt ?? null };
 }
 
@@ -245,8 +255,13 @@ export async function submit(aid, attemptId) {
   const attempt = await data.get('attempt', attemptId);
   if (!attempt) throw fail('E_NOT_FOUND', '找不到这次作答');
   if (!attempt.finishedAt) throw fail('E_CONFLICT', '还没交卷');
+  const attemptIds = (attempt.classIds ?? []).map(String).filter(Boolean);
+  // 历史归属优先沿用作答创建时的班级；旧数据没有时按当前作业/班级补一次。
+  const classIds = attemptIds.length
+    ? attemptIds
+    : (s.role === 'student' ? await attemptClassIdsFor(s, a) : (a.classIds ?? []).map(String));
 
-  await data.put('attempt', { id: attemptId, assignmentId: aid });
+  await data.put('attempt', { id: attemptId, assignmentId: aid, ...(attemptIds.length ? {} : { classIds }) });
   const { rows } = await data.list('assignmentSubmission', { limit: 1000 });
   const existing = rows.find((x) => x.assignmentId === aid && x.studentId === s.user.id);
 
@@ -261,7 +276,7 @@ export async function submit(aid, attemptId) {
     score: attempt.gotScore ?? 0,
     total: attempt.totalScore ?? 0,
     submittedAt: Date.now(),
-    classIds: (a.classIds ?? []).map(String),
+    classIds,
     visibility: 'school',
   });
   return { ok: true };
