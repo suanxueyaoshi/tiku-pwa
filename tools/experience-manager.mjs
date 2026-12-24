@@ -658,31 +658,65 @@ async function stopExperienceUnlocked({ home = defaultHome() } = {}) {
       !Number.isInteger(r.webPid) || r.webPid < 1 || r.apiPid === r.webPid) {
     fail('EXPERIENCE_RUNTIME_INVALID', '运行记录字段无效或两个进程记录冲突；未终止任何进程');
   }
-  const checks = await Promise.all([
-    requestJson('http://127.0.0.1:' + r.apiPort + '/health').catch(() => null),
-    requestJson('http://127.0.0.1:' + r.webPort + '/__experience-health').catch(() => null),
-  ]);
-  if (checks[0]?.ok !== true || checks[0]?.service !== 'tiku-sync' ||
-      checks.some((x) => x?.instanceId !== r.instanceId || x?.ok !== true)) {
-    fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
-  }
   const release = join(p.releases, r.sha);
   if (!existsSync(release) || lstatSync(release).isSymbolicLink() || !lstatSync(release).isDirectory() ||
       !isInside(realpathSync(p.releases), realpathSync(release))) {
     fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', '运行记录对应的代码版本目录无效；未终止任何进程');
   }
-  const apiScript = join(release, 'server', 'src', 'app.js');
-  const webScript = join(release, 'tools', 'dev-server.mjs');
-  if (!verifyOwnedServiceProcess(r.apiPid, r.apiPort, apiScript) ||
-      !verifyOwnedServiceProcess(r.webPid, r.webPort, webScript)) {
-    fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', 'PID、监听端口与预期服务脚本无法同时匹配；为避免误停其他程序，未终止任何进程');
-  }
-  if (process.platform === 'win32') {
-    for (const pid of [r.webPid, r.apiPid]) {
-      const result = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' });
-      if (result.status !== 0) fail('EXPERIENCE_STOP_FAILED', '停止体验进程失败（PID ' + pid + '）');
+  const services = [
+    { name: 'API', pid: r.apiPid, port: r.apiPort, url: 'http://127.0.0.1:' + r.apiPort + '/health',
+      script: join(release, 'server', 'src', 'app.js'), api: true },
+    { name: 'Web', pid: r.webPid, port: r.webPort, url: 'http://127.0.0.1:' + r.webPort + '/__experience-health',
+      script: join(release, 'tools', 'dev-server.mjs'), api: false },
+  ];
+  // A process already stopped by an earlier partial attempt is acceptable only
+  // when its port is also free. This permits safe retries without trusting a
+  // stale health endpoint or accidentally adopting an unrelated listener.
+  for (const service of services) {
+    const alive = processIsAlive(service.pid);
+    if (alive === null) fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', service.name + ' 进程状态无法确认；未终止任何进程');
+    if (!alive) {
+      await assertPortFree(service.port, service.name);
+      continue;
     }
-  } else for (const pid of [r.webPid, r.apiPid]) process.kill(pid, 'SIGTERM');
+    let health;
+    try { health = await requestJson(service.url); } catch { health = null; }
+    if (health?.ok !== true || health?.instanceId !== r.instanceId ||
+        (service.api && health?.service !== 'tiku-sync')) {
+      fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', service.name + ' 服务身份与体验记录不一致；为避免误停其他程序，未终止任何进程');
+    }
+    if (!verifyOwnedServiceProcess(service.pid, service.port, service.script)) {
+      fail('EXPERIENCE_PROCESS_IDENTITY_MISMATCH', service.name + ' PID、监听端口与预期服务脚本无法匹配；为避免误停其他程序，未终止任何进程');
+    }
+  }
+  const failures = [];
+  for (const service of [services[1], services[0]]) {
+    const alive = processIsAlive(service.pid);
+    if (alive === false) continue;
+    if (alive === null) {
+      failures.push(service.pid);
+      continue;
+    }
+    try {
+      if (process.platform === 'win32') {
+        const result = spawnSync('taskkill', ['/PID', String(service.pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' });
+        if (result.status !== 0 && processIsAlive(service.pid) !== false) failures.push(service.pid);
+      } else {
+        try { process.kill(service.pid, 'SIGTERM'); }
+        catch (error) { if (error?.code !== 'ESRCH') failures.push(service.pid); }
+      }
+    } catch { if (processIsAlive(service.pid) !== false) failures.push(service.pid); }
+  }
+  if (failures.length) {
+    fail('EXPERIENCE_STOP_FAILED', '以下体验进程尚未确认停止（PID：' + failures.join(', ') + '）；运行记录已保留，可在确认进程退出后安全重试');
+  }
+  for (const service of services) {
+    const alive = processIsAlive(service.pid);
+    if (alive !== false) {
+      fail('EXPERIENCE_STOP_FAILED', '体验进程仍在运行（PID ' + service.pid + '）；运行记录已保留，可安全重试');
+    }
+    await assertPortFree(service.port, service.name);
+  }
   rmSync(p.runtime, { force: true });
   return { stopped: true };
 }
