@@ -117,6 +117,9 @@ await test('学生能看到自己的班（list 对学生按名单过滤）', asy
   assert.equal(mine.length, 1, '学生应只看到自己那一个班');
   assert.equal(mine[0].id, cid);
   assert.equal(mine[0].name, c.name, '应能拿到班名');
+  assert.equal(mine[0].joinCode, undefined, '学生班级列表不得暴露邀请码');
+  assert.equal(mine[0].members, undefined, '学生班级列表不得暴露完整花名册');
+  assert.equal(mine[0].teacherIds, undefined, '学生班级列表不得暴露教师内部归属字段');
   await auth.logout();
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });

@@ -50,9 +50,21 @@ export async function list() {
       // 学生只能看到"我在里面的班"
       ? rows.filter((c) => (c.members ?? []).some((m) => m.studentId === s.user.id))
       : rows.filter((c) => (c.teacherIds ?? []).includes(s.user.id));
-  return visible
+  const active = visible
     .filter((c) => !c.archivedAt)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+
+  // 学生端只需要班级身份信息；邀请码和完整花名册仅限班级管理/入班流程。
+  // 不把 joinCode、members 或教师内部字段随普通班级列表暴露给学生。
+  if (s.role === 'student') {
+    return active.map((c) => ({
+      id: c.id,
+      name: c.name,
+      grade: c.grade ?? '',
+      archivedAt: c.archivedAt ?? null,
+    }));
+  }
+  return active;
 }
 
 export async function get(classId) {
