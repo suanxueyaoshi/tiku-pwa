@@ -203,7 +203,7 @@ export function pushChanges(user, list) {
     if (reason) { rejected.push({ entity, entityId: id, reason }); continue; }
     // 班级成员校验：操作者必须属于提交目标班级。
     const rowClassId = c.classId ?? old?.classId ?? null;
-    if (rowClassId && !members.isMember(rowClassId, user.id)) { rejected.push({ entity, entityId: id, reason: 'not_member' }); continue; }
+    if (rowClassId && user.role !== 'admin' && !members.isMember(rowClassId, user.id)) { rejected.push({ entity, entityId: id, reason: 'not_member' }); continue; }
     if ((entity === 'question' || entity === 'assignment') && c.payload?.ownerId && c.payload.ownerId !== (old?.ownerId ?? user.id)) {
       rejected.push({ entity, entityId: id, reason: 'owner_mismatch' }); continue;
     }
