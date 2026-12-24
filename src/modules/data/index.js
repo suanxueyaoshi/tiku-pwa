@@ -32,7 +32,7 @@ const REFERENCES = {
 };
 
 /** 归"人"的表：写的时候强制把 ownerId 改成当前身份 */
-const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt']);
+const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt', 'assignment', 'assignmentSubmission']);
 
 let adapter = null;
 let actor = { id: null, role: 'guest', name: '未登录' };
@@ -94,7 +94,7 @@ function canSee(row, table) {
   if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
   if (row.ownerId === actor.id) return true;        // 自己的
   // D65：作答记录属于"学情数据"，老师/管理员要看得见（学生的作答不该对老师隐身）
-  if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;
+  if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;\n  // 学生只能读取自己的作业提交；校本可见不能让学生互相查看成绩。\n  if (table === 'assignmentSubmission' && actor.role === 'student') return row.ownerId === actor.id;
   if (row.visibility === 'school') return true;      // 公共题库
   return false;                                      // 私有池：默认管理员也看不到（D52）
 }
@@ -157,23 +157,26 @@ export async function getMany(table, ids = []) {
 
 export async function byIndex(table, name, value, limit = 10000) {
   const a = need();
+  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table));
   if (typeof a.byIndex === 'function') {
-    const r = await a.byIndex(table, name, value, limit);
+    // 适配器先按索引定位，再在权限过滤后应用 limit，避免私有记录占满结果页。
+    const r = await a.byIndex(table, name, value, limit, visible);
     if (r !== null) return r;
   }
   const all = await a.all(table);
-  return all.filter((row) => (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value)).slice(0, limit);
+  return all.filter((row) => visible(row) && (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value)).slice(0, limit);
 }
 
 export async function scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
   const a = need();
+  const visible = (row) => Boolean(row && !row.deleted && canSee(row, table));
   if (typeof a.scan === 'function') {
-    const r = await a.scan(table, { index, desc, offset, limit });
+    const r = await a.scan(table, { index, desc, offset, limit, filter: visible });
     if (r !== null) return r;
   }
-  const all = (await a.all(table)).filter((r) => !r.deleted);
+  const all = (await a.all(table)).filter(visible);
   const key = index || 'updatedAt';
-  all.sort((x, y) => ((x[key] ?? 0) > (y[key] ?? 0) ? 1 : -1) * (desc ? -1 : 1));
+  all.sort((x, y) => ((x[key] ?? 0) > (y[key] ?? 0) ? 1 : (x[key] ?? 0) < (y[key] ?? 0) ? -1 : 0) * (desc ? -1 : 1));
   return all.slice(offset, offset + limit);
 }
 
@@ -217,6 +220,7 @@ export async function put(table, obj) {
 /** 软删；被引用时返回 references（不拦，只提示） */
 export async function remove(table, id_) {
   const row = await get(table, id_);
+  if (OWNED.has(table) && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '只能删除自己拥有的数据');
   const refs = [];
   for (const rule of REFERENCES[table] ?? []) {
     const all = await need().all(rule.table);
@@ -234,7 +238,8 @@ export async function remove(table, id_) {
 
 export async function restore(table, id_) {
   const raw = await need().get(table, id_);
-  if (!raw) throw fail('E_NOT_FOUND', '没有这条数据');
+  if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+  if (OWNED.has(table) && raw.ownerId !== actor.id) throw fail('E_FORBIDDEN', '只能恢复自己拥有的数据');
   const next = { ...raw, deleted: false, deletedAt: null, updatedAt: Date.now(), rev: (raw.rev ?? 0) + 1 };
   await need().put(table, next);
   return { ok: true };
