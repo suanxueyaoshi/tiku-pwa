@@ -604,6 +604,13 @@ async function startExperienceUnlocked({ home = defaultHome(), apiPort = DEFAULT
   home = validateExperienceHome(home, APP_ROOT);
   assertOwnedExperienceHome(home);
   const p = paths(home);
+  const runtimeStat = lstatOrNull(p.runtime);
+  if (runtimeStat) {
+    if (runtimeStat.isSymbolicLink() || !runtimeStat.isFile()) {
+      fail('EXPERIENCE_RUNTIME_UNSAFE', '已有运行记录不是普通文件；拒绝启动第二个体验实例');
+    }
+    fail('EXPERIENCE_ALREADY_RUNNING', '发现已有体验运行记录。为防止启动第二套服务并覆盖运行记录，请先执行 stop；若上次异常退出，也必须先核验并清理运行记录。');
+  }
   for (const dir of [p.releases, p.data, p.logs]) {
     if (!existsSync(dir) || lstatSync(dir).isSymbolicLink() || !lstatSync(dir).isDirectory()) {
       fail('EXPERIENCE_PATH_UNSAFE', '体验目录结构缺失或包含符号链接/非目录路径；拒绝启动');
