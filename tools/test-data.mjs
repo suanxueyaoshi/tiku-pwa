@@ -113,8 +113,8 @@ await test('非所有者不能删除或恢复共享题目', async () => {
 });
 
 await test('学生不能读取其他学生的校本作业提交成绩', async () => {
-  data.setActor(zhang);
-  await data.put('assignmentSubmission', { id: 'sub_zhang', ownerId: 'student_a', studentId: 'student_a', assignmentId: 'a1', score: 9, visibility: 'school' });
+  data.setActor({ id: 'student_a', role: 'student', name: '学生甲' });
+  await data.put('assignmentSubmission', { id: 'sub_zhang', studentId: 'student_a', assignmentId: 'a1', score: 9, visibility: 'school' });
   data.setActor({ id: 'student_b', role: 'student', name: '学生乙' });
   assert.equal(await data.get('assignmentSubmission', 'sub_zhang'), null);
   assert.equal((await data.list('assignmentSubmission', { limit: 100 })).rows.some((r) => r.id === 'sub_zhang'), false);
