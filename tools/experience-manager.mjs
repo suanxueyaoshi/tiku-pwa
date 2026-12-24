@@ -22,16 +22,24 @@ function lstatOrNull(path) {
 const OPERATION_LOCK_NAME = '.experience-manager.lock';
 const LOCK_POLL_MS = 200;
 const LOCK_WAIT_MS = 120000;
+let ownProcessStartToken = null;
+function rememberOwnProcessStartToken(pid, token) {
+  if (pid === process.pid && token) ownProcessStartToken = token;
+  return token;
+}
 
 function processStartToken(pid) {
   if (!Number.isInteger(pid) || pid < 1) return null;
+  // The current process cannot be replaced while this JS process is alive.
+  // Cache only our own immutable start identity; never cache another PID.
+  if (pid === process.pid && ownProcessStartToken) return ownProcessStartToken;
   if (process.platform === 'win32') {
     const probe = "$ErrorActionPreference='Stop'; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = " + pid + "'; if ($null -ne $p) { ([DateTime]$p.CreationDate).ToFileTimeUtc().ToString() }";
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
       encoding: 'utf8', windowsHide: true, timeout: 10000,
     });
     const token = String(result.stdout || '').trim();
-    return result.status === 0 && /^\d+$/.test(token) ? token : null;
+    return rememberOwnProcessStartToken(pid, result.status === 0 && /^\d+$/.test(token) ? token : null);
   }
   const statPath = '/proc/' + pid + '/stat';
   if (existsSync(statPath)) {
@@ -39,12 +47,12 @@ function processStartToken(pid) {
       const stat = readFileSync(statPath, 'utf8');
       const close = stat.lastIndexOf(')');
       const fields = stat.slice(close + 2).trim().split(/\s+/);
-      return fields[19] || null; // Linux /proc: field 22 (starttime).
+      return rememberOwnProcessStartToken(pid, fields[19] || null); // Linux /proc: field 22 (starttime).
     } catch { return null; }
   }
   const result = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8' });
   const token = String(result.stdout || '').trim();
-  return result.status === 0 && token ? token : null;
+  return rememberOwnProcessStartToken(pid, result.status === 0 && token ? token : null);
 }
 function processIsAlive(pid) {
   try { process.kill(pid, 0); return true; }
