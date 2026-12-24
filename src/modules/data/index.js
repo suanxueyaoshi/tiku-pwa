@@ -33,6 +33,7 @@ const REFERENCES = {
 
 /** 归"人"的表：写的时候强制把 ownerId 改成当前身份 */
 const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt', 'assignment', 'assignmentSubmission']);
+const SYNC_TABLES = new Set(['assignment', 'attempt', 'assignmentSubmission']);
 
 let adapter = null;
 let actor = { id: null, role: 'guest', name: '未登录' };
@@ -256,6 +257,8 @@ export async function trash(table) {
  * 这样管理员能"移交"别人离职后的题库，但仍然看不到内容（D34 / D52）。
  */
 export async function transferOwner(table, fromId, toId) {
+  if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能移交数据归属');
+  if (!fromId || !toId || fromId === toId) throw fail('E_VALIDATION', '移交双方身份无效');
   const all = await need().all(table);
   const targets = all.filter((r) => r.ownerId === fromId);
   for (const r of targets) {
@@ -360,6 +363,7 @@ export async function hardPut(table, row, { source = 'owner' } = {}) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
   } else if (source === 'sync') {
     if (!actor.id) throw fail('E_AUTH', '云同步回放前必须登录');
+    if (!SYNC_TABLES.has(table)) throw fail('E_FORBIDDEN', '云同步回放不允许写入此类数据');
   } else if (SYSTEM_TABLES.has(table)) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能硬写系统数据');
   } else if (OWNED.has(table)) {
