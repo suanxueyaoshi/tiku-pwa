@@ -74,6 +74,11 @@ await test('登录成功：拿到会话，且归属写入 data', async () => {
   assert.equal(user.name, '张老师');
   assert.equal(session.role, 'teacher');
   assert.equal(data.getActor().id, teacherId, 'data 的当前身份应同步');
+  await assert.rejects(
+    () => auth.createUser({ role: 'teacher', name: '越权建号', account: '13900000006', password: 'blocked12345' }),
+    (e) => e.code === 'E_FORBIDDEN',
+  );
+  assert.equal(await auth.countUsers(), 2, '普通教师不能创建额外账号');
 });
 
 await test('登录失败：账号/密码错都是同一句话（不泄露账号是否存在）', async () => {
