@@ -199,7 +199,7 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
       const existing = await data.list(t, { limit: 100000, includeDeleted: true });
       for (const row of existing.rows) await data.hardDelete(t, row.id);
     }
-    for (const row of rows) await data.hardPut(t, row);
+    for (const row of rows) await data.hardPut(t, row, { source: 'backup' });
     restored[t] = rows.length;
   }
 
