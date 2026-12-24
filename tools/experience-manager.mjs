@@ -88,15 +88,39 @@ function removeQuarantinedLock(quarantine, expectedToken) {
   unlinkSync(join(quarantine, 'owner.json'));
   rmdirSync(quarantine);
 }
-function reclaimStaleOperationLock(lockDir, owner) {
-  const quarantine = lockDir + '.stale-' + randomUUID();
-  try { renameSync(lockDir, quarantine); }
+function reclaimStaleOperationLock(lockDir, owner, recoveryDir) {
+  // Serialize stale-lock recovery. Without this gate, two contenders could both
+  // observe one stale owner; the slower rename might move a newly-created live lock.
+  try { mkdirSync(recoveryDir); }
   catch (error) {
-    if (error?.code === 'ENOENT' || error?.code === 'EEXIST') return false;
+    if (error?.code === 'EEXIST') return false;
     throw error;
   }
-  removeQuarantinedLock(quarantine, owner.token);
-  return true;
+  try {
+    // Re-read the lock only after acquiring the recovery gate; never act on a
+    // stale observation made before another contender completed recovery.
+    const current = readOperationLock(lockDir);
+    if (!current?.owner || current.owner.token !== owner.token) return false;
+    const alive = processIsAlive(current.owner.pid);
+    if (alive === null) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法确认锁所有者进程状态；拒绝自动回收');
+    if (alive) {
+      const startToken = processStartToken(current.owner.pid);
+      if (!startToken) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法核对锁所有者的进程启动身份；拒绝自动回收');
+      if (startToken === current.owner.processStartToken) return false;
+    }
+    const quarantine = lockDir + '.stale-' + randomUUID();
+    try { renameSync(lockDir, quarantine); }
+    catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'EEXIST') return false;
+      throw error;
+    }
+    removeQuarantinedLock(quarantine, current.owner.token);
+    return true;
+  } finally {
+    // The recovery gate is intentionally not auto-reclaimed if a process crashes
+    // while holding it; an ambiguous gate must be inspected rather than guessed.
+    try { rmdirSync(recoveryDir); } catch {}
+  }
 }
 export async function acquireOperationLock(home, operation, { waitMs = LOCK_WAIT_MS, pollMs = LOCK_POLL_MS } = {}) {
   const root = resolve(home);
@@ -105,11 +129,23 @@ export async function acquireOperationLock(home, operation, { waitMs = LOCK_WAIT
     fail('EXPERIENCE_LOCK_HOME_UNSAFE', '取得操作锁前，体验目录必须是已存在的普通目录');
   }
   const lockDir = join(root, OPERATION_LOCK_NAME);
+  const recoveryDir = join(root, OPERATION_LOCK_NAME + '.recovery');
   const started = Date.now();
   const token = randomUUID();
   const owner = { pid: process.pid, processStartToken: processStartToken(process.pid), token, operation, acquiredAt: new Date().toISOString() };
   if (!owner.processStartToken) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法可靠读取当前进程启动身份；拒绝执行并发操作');
   while (true) {
+    const recoveryStat = lstatOrNull(recoveryDir);
+    if (recoveryStat) {
+      if (recoveryStat.isSymbolicLink() || !recoveryStat.isDirectory()) {
+        fail('EXPERIENCE_LOCK_UNSAFE', '操作锁恢复门不是普通目录；拒绝继续');
+      }
+      if (Date.now() - started >= waitMs) {
+        fail('EXPERIENCE_LOCK_BUSY', '另一个进程正在恢复操作锁；等待超时，未执行本次操作。');
+      }
+      await sleep(pollMs);
+      continue;
+    }
     try {
       mkdirSync(lockDir);
       try {
@@ -152,7 +188,7 @@ export async function acquireOperationLock(home, operation, { waitMs = LOCK_WAIT
         stale = currentStartToken !== record.owner.processStartToken;
       }
       if (stale) {
-        reclaimStaleOperationLock(lockDir, record.owner);
+        reclaimStaleOperationLock(lockDir, record.owner, recoveryDir);
         continue;
       }
     }
