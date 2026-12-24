@@ -42,6 +42,13 @@ try {
   // 跨进程互斥：持锁子进程运行期间，第二个进程必须超时拒绝；持锁进程退出后可安全回收。
   const lockHome = join(root, 'lock-home');
   mkdirSync(lockHome);
+  // 恢复门存在时不得绕过回收流程创建新锁；超时应 fail closed。
+  const recoveryGate = join(lockHome, '.experience-manager.lock.recovery');
+  mkdirSync(recoveryGate);
+  await assert.rejects(() => acquireOperationLock(lockHome, 'during-recovery', { waitMs: 50, pollMs: 10 }),
+    (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
+  assert.equal(existsSync(join(lockHome, '.experience-manager.lock')), false);
+  rmdirSync(recoveryGate);
   const lockModuleUrl = new URL('./experience-manager.mjs', import.meta.url).href;
   const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); const lock = await acquireOperationLock(process.argv[1], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => setTimeout(resolve, 700));`;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
