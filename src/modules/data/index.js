@@ -198,6 +198,12 @@ export async function put(table, obj) {
 
   if (OWNED.has(table)) {
     if (!actor.id) throw fail('E_AUTH', '请先登录再写数据');
+    // 共享可见只代表可读取，不代表可修改。已有记录只能由原所有者更新；
+    // 管理员的全库查看权限也不自动授予编辑权。跨用户的受控同步/恢复
+    // 必须走独立的内部入口，不能借普通 put() 冒充所有者。
+    if (base && base.ownerId !== actor.id) {
+      throw fail('E_FORBIDDEN', '只能修改自己拥有的数据');
+    }
     // 服务端/地基服务写死归属：调用方传什么都不算
     row.ownerId = base?.ownerId ?? actor.id;
     if (!row.visibility) row.visibility = 'private';
