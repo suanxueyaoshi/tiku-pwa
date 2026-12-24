@@ -36,6 +36,7 @@ export function createIdbAdapter() {
       } else {
         os = tx.objectStore(name);   // 自愈：老库里已存在的表也要补新索引
       }
+      if (name === 'class' && !os.indexNames.contains('joinCode')) os.createIndex('joinCode', 'joinCode', { unique: false });
       if (name === 'searchDoc') {
         if (!os.indexNames.contains('terms')) os.createIndex('terms', 'terms', { unique: false, multiEntry: true });
         if (!os.indexNames.contains('updatedAt')) os.createIndex('updatedAt', 'updatedAt', { unique: false });
@@ -58,10 +59,16 @@ export function createIdbAdapter() {
 
   const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
   const missingIndexes = () => {
-    if (!db.objectStoreNames.contains('searchDoc')) return false;
     try {
-      const os = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
-      return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !os.indexNames.contains(n));
+      if (db.objectStoreNames.contains('class')) {
+        const classes = db.transaction(['class'], 'readonly').objectStore('class');
+        if (!classes.indexNames.contains('joinCode')) return true;
+      }
+      if (db.objectStoreNames.contains('searchDoc')) {
+        const docs = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
+        if (['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !docs.indexNames.contains(n))) return true;
+      }
+      return false;
     } catch { return false; }
   };
 
