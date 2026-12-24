@@ -67,11 +67,15 @@ try {
       (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
   } finally {
     // Always release the test child, even if the assertion fails.
-    holder.stdin.write('exit');
+    holder.stdin.end('exit');
   }
   await new Promise((resolve, reject) => {
-    holder.once('error', reject);
-    holder.once('exit', (code) => code === 0 ? resolve() : reject(new Error('lock holder exit: ' + code)));
+    const timeout = setTimeout(() => reject(new Error('lock holder did not exit after stdin close')), 10000);
+    holder.once('error', (error) => { clearTimeout(timeout); reject(error); });
+    holder.once('exit', (code) => {
+      clearTimeout(timeout);
+      code === 0 ? resolve() : reject(new Error('lock holder exit: ' + code));
+    });
   });
   const recoveredLock = await acquireOperationLock(lockHome, 'after-holder-exit', { waitMs: 1000, pollMs: 10 });
   recoveredLock.release();
