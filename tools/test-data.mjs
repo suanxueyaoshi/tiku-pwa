@@ -122,6 +122,19 @@ await test('学生不能读取其他学生的校本作业提交成绩', async ()
   assert.equal((await data.get('assignmentSubmission', 'sub_zhang')).score, 9);
 });
 
+await test('硬写入和物理删除也必须遵守所有者边界', async () => {
+  data.setActor(zhang);
+  const { id } = await data.put('question', { stem: '硬操作保护', visibility: 'school', type: 'fill', parts: [] });
+  const original = await data.get('question', id);
+  data.setActor(li);
+  await assert.rejects(() => data.hardPut('question', { ...original, stem: '越权覆盖' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardDelete('question', id), (e) => e.code === 'E_FORBIDDEN');
+  data.setActor(zhang);
+  assert.equal((await data.get('question', id)).stem, '硬操作保护');
+  assert.equal(await data.hardDelete('question', id), true);
+  assert.equal(await data.get('question', id), null);
+});
+
 await test('被引用时删除会返回 references（不拦，只提示）', async () => {
   data.setActor(zhang);
   await data.put('paper', { title: '测试卷', items: [{ questionId: qid, order: 1, score: 5 }] });
