@@ -237,6 +237,8 @@ try {
     new Promise((resolve) => apiProbe.listen(0, '127.0.0.1', resolve)),
     new Promise((resolve) => webProbe.listen(0, '127.0.0.1', resolve)),
   ]);
+  // Supply the referenced release so stop reaches the intended service-identity rejection path.
+  mkdirSync(join(stopHome, 'releases', 'a'.repeat(40)), { recursive: true });
   writeFileSync(join(stopHome, 'runtime.json'), JSON.stringify({
     instanceId: '12345678-1234-1234-1234-123456789012', sha: 'a'.repeat(40),
     apiPid: process.pid, webPid: process.ppid,
