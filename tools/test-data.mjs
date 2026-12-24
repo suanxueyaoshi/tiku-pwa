@@ -122,6 +122,17 @@ await test('学生不能读取其他学生的校本作业提交成绩', async ()
   assert.equal((await data.get('assignmentSubmission', 'sub_zhang')).score, 9);
 });
 
+await test('班级表不能绕过班级模块的教师归属保护', async () => {
+  data.setActor(zhang);
+  const { id } = await data.put('class', { name: '张老师的班', teacherIds: ['t_0002'], members: [] });
+  assert.deepEqual((await data.get('class', id)).teacherIds, ['t_0001'], '普通教师创建班级时归属必须由数据层写死');
+  data.setActor(li);
+  await assert.rejects(() => data.put('class', { id, name: '被改写的班级' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.remove('class', id), (e) => e.code === 'E_FORBIDDEN');
+  data.setActor(zhang);
+  assert.equal((await data.get('class', id)).name, '张老师的班');
+});
+
 await test('硬写入和物理删除也必须遵守所有者边界', async () => {
   data.setActor(zhang);
   const { id } = await data.put('question', { stem: '硬操作保护', visibility: 'school', type: 'fill', parts: [] });
