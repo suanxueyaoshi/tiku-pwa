@@ -1,0 +1,48 @@
+// 同步读取授权回归：已退出/移除班级的用户不能凭历史提交者身份继续拉取班级数据。
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dir = mkdtempSync(join(tmpdir(), 'tiku-pull-membership-'));
+process.env.STATE_FILE = join(dir, 'state.json');
+const store = await import('./src/store.js');
+
+try {
+  store.restoreState({
+    users: [], classes: [], members: [
+      { classId: 'class-1', userId: 'teacher-1', role: 'teacher' },
+      { classId: 'class-1', userId: 'student-1', role: 'student' },
+    ],
+    questions: [], assignments: [], submissions: [], attempts: [],
+    changes: [
+      { seq: 1, userId: 'teacher-1', entity: 'question', entityId: 'class-question', classId: 'class-1', payload: { ownerId: 'teacher-1' } },
+      { seq: 2, userId: 'teacher-1', entity: 'question', entityId: 'private-question', classId: null, payload: { ownerId: 'teacher-1' } },
+      { seq: 3, userId: 'student-1', entity: 'attempt', entityId: 'student-attempt', classId: 'class-1', payload: { ownerId: 'student-1' } },
+    ],
+    presence: [], files: [], backups: [], settings: [], audit: [], seq: 3, sessions: [],
+  });
+
+  const teacherBefore = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
+  assert.deepEqual(teacherBefore.map((x) => x.entityId), ['class-question', 'private-question']);
+  const studentBefore = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
+  assert.deepEqual(studentBefore.map((x) => x.entityId), ['student-attempt']);
+
+  // 模拟教师和学生均已被移出班级；历史变更的 userId 仍指向他们。
+  store.snapshot().members = [];
+  const teacherAfter = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
+  assert.deepEqual(teacherAfter.map((x) => x.entityId), ['private-question']);
+  const studentAfter = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
+  assert.deepEqual(studentAfter, []);
+
+  // 管理员仍保留全局备份/运维读取能力。
+  const adminAfter = store.pullChanges({ id: 'admin-1', role: 'admin' }).changes;
+  assert.equal(adminAfter.length, 3);
+
+  console.log(JSON.stringify({
+    ok: true, teacherBefore: teacherBefore.length, studentBefore: studentBefore.length,
+    teacherAfter: teacherAfter.length, studentAfter: studentAfter.length, adminAfter: adminAfter.length,
+  }, null, 2));
+} finally {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

@@ -258,8 +258,10 @@ export function pullChanges(user, cursor = 0) {
   const rows = state.changes.filter((c) => {
     if (c.seq <= Number(cursor || 0)) return false;
     if (user.role === 'admin') return true;
-    if (c.userId === user.id) return true;
-    if (!c.classId || !members.isMember(c.classId, user.id)) return false;
+    // 无班级归属的私有记录只允许原提交者同步；有班级归属的记录，
+    // 每次 pull 都必须重新验证当前成员关系，不能因曾经由本人提交就绕过退班/移除。
+    if (!c.classId) return c.userId === user.id;
+    if (!members.isMember(c.classId, user.id)) return false;
     // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
     if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
       return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
