@@ -9,6 +9,7 @@ const steps = [
   ['pg-export', 'scripts/export-pg.mjs'],
   ['security', 'test-security.mjs'],
   ['sync', 'test-sync.mjs'],
+  ['assignment-sync', 'test-sync-assignment.mjs'],
   ['pglite', 'test-pglite.mjs'],
 ];
 let failed = 0;
