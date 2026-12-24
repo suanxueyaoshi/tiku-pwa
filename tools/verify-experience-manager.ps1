@@ -26,7 +26,9 @@ if (-not $node) {
 
   $checks = @(
     @{ Name = '管理器语法检查'; Args = @('--check', (Join-Path $PSScriptRoot 'experience-manager.mjs')) },
-    @{ Name = '合成测试脚本语法检查'; Args = @('--check', (Join-Path $PSScriptRoot 'experience-manager.test.mjs')) },
+    @{ Name = '主合成测试脚本语法检查'; Args = @('--check', (Join-Path $PSScriptRoot 'experience-manager.test.mjs')) },
+    @{ Name = '分支参数测试脚本语法检查'; Args = @('--check', (Join-Path $PSScriptRoot 'experience-manager-branch.test.mjs')) },
+    @{ Name = '分支参数测试'; Args = @((Join-Path $PSScriptRoot 'experience-manager-branch.test.mjs')) },
     @{ Name = '独立体验管理器合成测试'; Args = @((Join-Path $PSScriptRoot 'experience-manager.test.mjs')) }
   )
 
@@ -51,7 +53,7 @@ if (-not $node) {
 
 $results.Add('')
 if ($failed) { $results.Add('总结果：FAIL — 未通过本机合成验证。') }
-else { $results.Add('总结果：PASS — 语法检查及合成测试全部通过。') }
+else { $results.Add('总结果：PASS — 五项语法与合成测试全部通过。') }
 $results.Add('说明：本报告只记录合成测试；未启动 PWA、未访问正式数据、未修改现有项目目录。')
 
 [System.IO.File]::WriteAllText($reportPath, ($results -join [Environment]::NewLine) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
