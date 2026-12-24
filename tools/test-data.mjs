@@ -61,6 +61,15 @@ await test('标为校本后：别人可见、但改不了归属', async () => {
   const seen = await data.get('question', qid);
   assert.equal(seen.visibility, 'school');
   assert.equal(seen.ownerId, 't_0001', '别人改了也不算数');
+  await assert.rejects(
+    () => data.put('question', { id: qid, stem: '被篡改的题干', parts: [{ answer: 'A' }] }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '共享题库的可见权限不能变成编辑权限',
+  );
+  data.setActor(zhang);
+  const unchanged = await data.get('question', qid);
+  assert.equal(unchanged.stem, '测试题 1', '其他老师不能改动题目正文');
+  assert.equal(unchanged.parts[0].answer, 'B', '其他老师不能改动答案');
 });
 
 await test('软删：列表消失、回收站可见、可恢复', async () => {
