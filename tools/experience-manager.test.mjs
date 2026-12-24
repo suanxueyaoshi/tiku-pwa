@@ -50,7 +50,7 @@ try {
   assert.equal(existsSync(join(lockHome, '.experience-manager.lock')), false);
   rmdirSync(recoveryGate);
   const lockModuleUrl = new URL('./experience-manager.mjs', import.meta.url).href;
-  const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); const lock = await acquireOperationLock(process.argv[1], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => setTimeout(resolve, 700));`;
+  const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); await acquireOperationLock(process.argv[1], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => process.stdin.once('data', resolve));`;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let holderOutput = '';
   await new Promise((resolve, reject) => {
@@ -62,8 +62,11 @@ try {
     holder.once('error', (error) => { clearTimeout(timeout); reject(error); });
     holder.once('exit', (code) => { if (code !== 0) { clearTimeout(timeout); reject(new Error('lock holder exited: ' + code)); } });
   });
-  await assert.rejects(() => acquireOperationLock(lockHome, 'synthetic-contender', { waitMs: 80, pollMs: 20 }),
+  await assert.rejects(() => acquireOperationLock(lockHome, 'synthetic-contender', { waitMs: 3000, pollMs: 50 }),
     (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
+  // Explicitly release the test process only after the contender has been rejected;
+  // avoids a timing race with slow Windows PowerShell process-identity probes.
+  holder.stdin.write('exit');
   await new Promise((resolve, reject) => {
     holder.once('error', reject);
     holder.once('exit', (code) => code === 0 ? resolve() : reject(new Error('lock holder exit: ' + code)));
