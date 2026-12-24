@@ -367,6 +367,7 @@ export async function hardPut(table, row, { source = 'owner' } = {}) {
   } else if (SYSTEM_TABLES.has(table)) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能硬写系统数据');
   } else if (OWNED.has(table)) {
+    if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能使用通用硬写入入口');
     if (actor.role !== 'admin' && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '不能硬写入他人拥有的数据');
   } else if (actor.role !== 'admin') {
     throw fail('E_FORBIDDEN', '只有管理员能硬写入此类数据');
@@ -380,7 +381,7 @@ export async function hardDelete(table, id_) {
   const row = await a.get(table, id_);
   if (!row) return false;
   if (actor.role !== 'admin') {
-    if (!OWNED.has(table) || row.ownerId !== actor.id) {
+    if (actor.role === 'student' || !OWNED.has(table) || row.ownerId !== actor.id) {
       throw fail('E_FORBIDDEN', '不能彻底删除他人或系统数据');
     }
   }
