@@ -243,7 +243,7 @@ async function applyEntity(ch) {
   if (!payload?.id) return;
   if (ch.entity === 'question') return bank.save(payload, { force: true });
   // hardPut 不套当前登录人，也不改 rev —— 作业/作答要保住原作者的归属
-  return data.hardPut(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) });
+  return data.hardPut(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) }, { source: 'sync' });
 }
 
 export async function pull() {
@@ -254,7 +254,7 @@ export async function pull() {
     save: applyEntity,
     softDelete: async (ch) => {
       const table = ENTITY_TABLE[ch.entity] ?? 'question';
-      await data.hardPut(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Date.now(), rev: Number(ch.rev || 1) });
+      await data.hardPut(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Date.now(), rev: Number(ch.rev || 1) }, { source: 'sync' });
     },
     setRev: async (ch) => { await data.setSyncedRev(ENTITY_TABLE[ch.entity] ?? 'question', ch.entityId, ch.rev); },
   });
@@ -275,7 +275,7 @@ export async function resolveCloud(conflict) {
     if (entity === 'question') await bank.save(conflict.cloud, { force: true });
     else {
       const table = ENTITY_TABLE[entity];
-      if (table) await data.hardPut(table, { ...conflict.cloud, rev: Number(conflict.cloudRev || conflict.cloud.rev || 1) });
+      if (table) await data.hardPut(table, { ...conflict.cloud, rev: Number(conflict.cloudRev || conflict.cloud.rev || 1) }, { source: 'sync' });
     }
     await data.setSyncedRev(ENTITY_TABLE[entity] ?? 'question', conflict.cloud.id, Number(conflict.cloudRev || conflict.cloud.rev || 0)).catch(() => {});
   }
