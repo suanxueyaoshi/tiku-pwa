@@ -710,6 +710,10 @@ async function stopExperienceUnlocked({ home = defaultHome() } = {}) {
   if (failures.length) {
     fail('EXPERIENCE_STOP_FAILED', '以下体验进程尚未确认停止（PID：' + failures.join(', ') + '）；运行记录已保留，可在确认进程退出后安全重试');
   }
+  const stopDeadline = Date.now() + 10000;
+  while (Date.now() < stopDeadline && services.some((service) => processIsAlive(service.pid) !== false)) {
+    await sleep(100);
+  }
   for (const service of services) {
     const alive = processIsAlive(service.pid);
     if (alive !== false) {
