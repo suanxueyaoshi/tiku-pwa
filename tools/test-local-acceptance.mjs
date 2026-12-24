@@ -30,13 +30,24 @@ try {
   const outside = await mkdtemp(path.join(tmpdir(), 'tiku-outside-'));
   try {
     await writeFile(path.join(outside, 'secret.txt'), 'not a sample');
-    await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'));
-    await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
-      items: [{ id: 'SYN-SYMLINK', path: 'escape.txt', sha256: digest }],
-    }));
-    const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
-    assert.equal(linked.results[0].status, 'invalid');
-    assert.equal(linked.results[0].reason, 'symlink_outside_root');
+    let symlinkCreated = false;
+    try {
+      await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'));
+      symlinkCreated = true;
+    } catch (error) {
+      // Windows 普通账户可能没有创建符号链接的权限。仅将明确的权限/平台不支持错误记为 SKIP；
+      // 其他错误仍然失败，避免把真实回归隐藏成环境问题。
+      if (!['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP'].includes(error?.code)) throw error;
+      console.log(`  symlink containment: SKIP (当前环境不允许创建符号链接：${error.code})`);
+    }
+    if (symlinkCreated) {
+      await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+        items: [{ id: 'SYN-SYMLINK', path: 'escape.txt', sha256: digest }],
+      }));
+      const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+      assert.equal(linked.results[0].status, 'invalid');
+      assert.equal(linked.results[0].reason, 'symlink_outside_root');
+    }
   } finally {
     await rm(outside, { recursive: true, force: true });
   }
