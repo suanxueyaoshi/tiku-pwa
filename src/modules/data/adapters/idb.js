@@ -91,8 +91,17 @@ export function createIdbAdapter() {
     async byIndex(table, name, value, limit = 10000, filter = null) {
       const idx = indexOrNull(table, name);
       if (!idx) return null;                       // 老库没这个索引 → 交给 data 层等价兜底
-      const rows = await wrap(idx.getAll(IDBKeyRange.only(value)));
-      return rows.filter((row) => !filter || filter(row)).slice(0, limit);
+      return new Promise((res, rej) => {
+        const out = [];
+        const req = idx.openCursor(IDBKeyRange.only(value));
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur || out.length >= limit) { res(out); return; }
+          if (!filter || filter(cur.value)) out.push(cur.value);
+          cur.continue();
+        };
+        req.onerror = () => rej(req.error);
+      });
     },
 
     async scan(table, { index = null, desc = true, offset = 0, limit = 100, filter = null } = {}) {
