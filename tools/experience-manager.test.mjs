@@ -51,7 +51,7 @@ try {
   rmdirSync(recoveryGate);
   const lockModuleUrl = new URL('./experience-manager.mjs', import.meta.url).href;
   const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); await acquireOperationLock(process.argv[1], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => process.stdin.once('data', resolve));`;
-  const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let holderOutput = '';
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('lock holder did not acquire lock')), 10000);
