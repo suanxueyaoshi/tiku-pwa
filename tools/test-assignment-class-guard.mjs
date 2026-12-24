@@ -96,8 +96,20 @@ await test('B班学生拿 A班同学的 attemptId 做全校作业：串号被挡
   // 无论哪道拦，都不能让串号成功。
   await assert.rejects(() => assignment.answerForStudent(aidAll, myAttempt, 0, 'B'));
   await assert.rejects(() => assignment.submitForStudent(aidAll, myAttempt));
-  const { rows } = await data.list('assignmentSubmission', { limit: 100 });
-  assert.equal(rows.some((x) => x.attemptId === myAttempt), true, '原作答仍属小明，没被串走');
+  const { rows: hiddenRows } = await data.list('assignmentSubmission', { limit: 100 });
+  assert.equal(hiddenRows.some((x) => x.attemptId === myAttempt), false, '小红不能读取小明的提交行');
+
+  // 再以所有者本人和教师身份核实：记录仍在、归属未变、合法查看不受影响。
+  await asStudent(aClass.id, '小明');
+  const { rows: ownerRows } = await data.list('assignmentSubmission', { limit: 100 });
+  const original = ownerRows.find((x) => x.attemptId === myAttempt);
+  assert.ok(original, '小明仍能看到自己的原作答');
+  assert.equal(original.ownerId, studentA);
+  assert.equal(original.deleted, false);
+
+  await asTeacher();
+  const { rows: teacherRows } = await data.list('assignmentSubmission', { limit: 100 });
+  assert.ok(teacherRows.some((x) => x.attemptId === myAttempt), '教师仍能查看本班学生的作答');
 });
 
 await test('学生学情与作答历史不能列出同班其他学生的记录', async () => {
