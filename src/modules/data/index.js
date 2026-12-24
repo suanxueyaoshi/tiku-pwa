@@ -95,7 +95,9 @@ function canSee(row, table) {
   if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
   if (row.ownerId === actor.id) return true;        // 自己的
   // D65：作答记录属于"学情数据"，老师/管理员要看得见（学生的作答不该对老师隐身）
-  if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;\n  // 学生只能读取自己的作业提交；校本可见不能让学生互相查看成绩。\n  if (table === 'assignmentSubmission' && actor.role === 'student') return row.ownerId === actor.id;
+  if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;
+  // 学生只能读取自己的作业提交；校本可见不能让学生互相查看成绩。
+  if (table === 'assignmentSubmission' && actor.role === 'student') return row.ownerId === actor.id;
   if (row.visibility === 'school') return true;      // 公共题库
   return false;                                      // 私有池：默认管理员也看不到（D52）
 }
