@@ -311,9 +311,9 @@ export function verifyOwnedServiceProcess(pid, port, scriptPath) {
     const encodedScript = Buffer.from(expectedScript, 'utf8').toString('base64');
     const probe = [
       "$ErrorActionPreference='Stop'",
-      "$targetPid=${pid}",
-      "$targetPort=${port}",
-      "$expectedScript=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedScript}'))",
+      `$targetPid=${pid}`,
+      `$targetPort=${port}`,
+      `$expectedScript=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedScript}'))`,
       "$proc=Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $targetPid)",
       "if ($null -eq $proc) { exit 2 }",
       "$nodeMatch=[IO.Path]::GetFileName([string]$proc.ExecutablePath) -ieq 'node.exe'",
