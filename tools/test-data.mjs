@@ -133,6 +133,12 @@ await test('硬写入和物理删除也必须遵守所有者边界', async () =>
   assert.equal((await data.get('question', id)).stem, '硬操作保护');
   assert.equal(await data.hardDelete('question', id), true);
   assert.equal(await data.get('question', id), null);
+
+  data.setActor({ id: 'student_a', role: 'student', name: '学生甲' });
+  await data.put('assignmentSubmission', { id: 'sub_hard_guard', studentId: 'student_a', visibility: 'school' });
+  const submission = await data.get('assignmentSubmission', 'sub_hard_guard');
+  await assert.rejects(() => data.hardDelete('assignmentSubmission', 'sub_hard_guard'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('assignmentSubmission', { ...submission, score: 100 }), (e) => e.code === 'E_FORBIDDEN');
 });
 
 await test('被引用时删除会返回 references（不拦，只提示）', async () => {
