@@ -71,6 +71,14 @@ await test('B班学生手拿 A班作业 ID：交卷被挡', async () => {
   await assert.rejects(() => assignment.submitForStudent(aidA, 'fake'), (e) => e.code === 'E_FORBIDDEN');
 });
 
+await test('学生不能读取任何作业的提交名单、成绩统计，也不能关闭或删除作业', async () => {
+  await assert.rejects(() => assignment.submissions(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.stats(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.close(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.remove(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  assert.ok(await assignment.get(aidAll), '学生仍能读取布置给自己的作业内容');
+});
+
 await test('A班学生正常做自己的作业：全流程不受影响', async () => {
   await asStudent(aClass.id, '小明');
   const d = await assignment.beginForStudent(aidA);
