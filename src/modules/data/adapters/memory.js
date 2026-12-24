@@ -22,7 +22,7 @@ export function createMemoryAdapter() {
 
     // 内存适配器也建一份倒排（写时失效、读时懒建），让 Node 基准/测试与
     // 浏览器 multiEntry 索引同量级，而不是每次查询都全表扫一遍。
-    async byIndex(table, name, value, limit = 10000) {
+    async byIndex(table, name, value, limit = 10000, filter = null) {
       const key = table + '|' + name;
       if (!idxCache.has(key)) {
         const m = new Map();
@@ -37,12 +37,12 @@ export function createMemoryAdapter() {
         }
         idxCache.set(key, m);
       }
-      return (idxCache.get(key).get(value) ?? []).slice(0, limit);
+      return (idxCache.get(key).get(value) ?? []).filter((row) => !filter || filter(row)).slice(0, limit);
     },
-    async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
+    async scan(table, { index = null, desc = true, offset = 0, limit = 100, filter = null } = {}) {
       const key = index || 'updatedAt';
       return [...t(table).values()]
-        .filter((r) => !r.deleted)
+        .filter((r) => !r.deleted && (!filter || filter(r)))
         .sort((a, b) => ((a[key] ?? 0) > (b[key] ?? 0) ? 1 : -1) * (desc ? -1 : 1))
         .slice(offset, offset + limit);
     },
