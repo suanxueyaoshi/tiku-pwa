@@ -18,6 +18,158 @@ function lstatOrNull(path) {
   try { return lstatSync(path); }
   catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
 }
+
+const OPERATION_LOCK_NAME = '.experience-manager.lock';
+const LOCK_POLL_MS = 200;
+const LOCK_WAIT_MS = 120000;
+
+function processStartToken(pid) {
+  if (!Number.isInteger(pid) || pid < 1) return null;
+  if (process.platform === 'win32') {
+    const probe = "$ErrorActionPreference='Stop'; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = " + pid + "'; if ($null -ne $p) { [string]$p.CreationDate.ToFileTimeUtc() }";
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
+      encoding: 'utf8', windowsHide: true, timeout: 10000,
+    });
+    const token = String(result.stdout || '').trim();
+    return result.status === 0 && /^\\d+$/.test(token) ? token : null;
+  }
+  const statPath = '/proc/' + pid + '/stat';
+  if (existsSync(statPath)) {
+    try {
+      const stat = readFileSync(statPath, 'utf8');
+      const close = stat.lastIndexOf(')');
+      const fields = stat.slice(close + 2).trim().split(/\\s+/);
+      return fields[19] || null; // Linux /proc: field 22 (starttime).
+    } catch { return null; }
+  }
+  const result = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8' });
+  const token = String(result.stdout || '').trim();
+  return result.status === 0 && token ? token : null;
+}
+function processIsAlive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) {
+    if (error?.code === 'ESRCH') return false;
+    if (error?.code === 'EPERM') return true;
+    return null;
+  }
+}
+function readOperationLock(lockDir) {
+  const dirStat = lstatOrNull(lockDir);
+  if (!dirStat) return null;
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    fail('EXPERIENCE_LOCK_UNSAFE', '操作锁路径不是普通目录；拒绝继续');
+  }
+  const ownerPath = join(lockDir, 'owner.json');
+  const ownerStat = lstatOrNull(ownerPath);
+  if (!ownerStat) return { incomplete: true };
+  if (ownerStat.isSymbolicLink() || !ownerStat.isFile()) {
+    fail('EXPERIENCE_LOCK_UNSAFE', '操作锁所有者记录不是普通文件；拒绝继续');
+  }
+  let owner;
+  try { owner = JSON.parse(readFileSync(ownerPath, 'utf8')); }
+  catch { fail('EXPERIENCE_LOCK_INVALID', '操作锁所有者记录损坏；拒绝自动回收'); }
+  if (!owner || !Number.isInteger(owner.pid) || owner.pid < 1 ||
+      typeof owner.token !== 'string' || !/^[0-9a-f-]{36}$/i.test(owner.token) ||
+      typeof owner.processStartToken !== 'string' || !owner.processStartToken) {
+    fail('EXPERIENCE_LOCK_INVALID', '操作锁所有者记录字段无效；拒绝自动回收');
+  }
+  return { owner };
+}
+function removeQuarantinedLock(quarantine, expectedToken) {
+  const record = readOperationLock(quarantine);
+  if (!record?.owner || record.owner.token !== expectedToken) {
+    fail('EXPERIENCE_LOCK_RECOVERY_UNSAFE', '待回收锁目录内容发生变化；保留现场并停止');
+  }
+  const entries = readdirSync(quarantine);
+  if (entries.length !== 1 || entries[0] !== 'owner.json') {
+    fail('EXPERIENCE_LOCK_RECOVERY_UNSAFE', '待回收锁目录包含未知内容；保留现场并停止');
+  }
+  unlinkSync(join(quarantine, 'owner.json'));
+  rmdirSync(quarantine);
+}
+function reclaimStaleOperationLock(lockDir, owner) {
+  const quarantine = lockDir + '.stale-' + randomUUID();
+  try { renameSync(lockDir, quarantine); }
+  catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'EEXIST') return false;
+    throw error;
+  }
+  removeQuarantinedLock(quarantine, owner.token);
+  return true;
+}
+export async function acquireOperationLock(home, operation, { waitMs = LOCK_WAIT_MS, pollMs = LOCK_POLL_MS } = {}) {
+  const root = resolve(home);
+  const rootStat = lstatOrNull(root);
+  if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    fail('EXPERIENCE_LOCK_HOME_UNSAFE', '取得操作锁前，体验目录必须是已存在的普通目录');
+  }
+  const lockDir = join(root, OPERATION_LOCK_NAME);
+  const started = Date.now();
+  const token = randomUUID();
+  const owner = { pid: process.pid, processStartToken: processStartToken(process.pid), token, operation, acquiredAt: new Date().toISOString() };
+  if (!owner.processStartToken) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法可靠读取当前进程启动身份；拒绝执行并发操作');
+  while (true) {
+    try {
+      mkdirSync(lockDir);
+      try {
+        writeFileSync(join(lockDir, 'owner.json'), JSON.stringify(owner, null, 2), { flag: 'wx' });
+      } catch (error) {
+        // 新建锁目录属于当前进程；仅在目录仍为空时撤销，绝不递归删除。
+        try { rmdirSync(lockDir); } catch {}
+        throw error;
+      }
+      let released = false;
+      return {
+        token,
+        release() {
+          if (released) return;
+          const record = readOperationLock(lockDir);
+          if (!record?.owner || record.owner.token !== token ||
+              record.owner.pid !== process.pid || record.owner.processStartToken !== owner.processStartToken) {
+            fail('EXPERIENCE_LOCK_OWNERSHIP_LOST', '操作锁所有权已变化；拒绝删除锁目录');
+          }
+          const entries = readdirSync(lockDir);
+          if (entries.length !== 1 || entries[0] !== 'owner.json') {
+            fail('EXPERIENCE_LOCK_RELEASE_UNSAFE', '操作锁目录包含未知内容；拒绝释放');
+          }
+          unlinkSync(join(lockDir, 'owner.json'));
+          rmdirSync(lockDir);
+          released = true;
+        },
+      };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+    }
+    const record = readOperationLock(lockDir);
+    if (record?.owner) {
+      const alive = processIsAlive(record.owner.pid);
+      if (alive === null) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法确认锁所有者进程状态；拒绝自动回收');
+      let stale = alive === false;
+      if (alive) {
+        const currentStartToken = processStartToken(record.owner.pid);
+        if (!currentStartToken) fail('EXPERIENCE_LOCK_IDENTITY_UNAVAILABLE', '无法核对锁所有者的进程启动身份；拒绝自动回收');
+        stale = currentStartToken !== record.owner.processStartToken;
+      }
+      if (stale) {
+        reclaimStaleOperationLock(lockDir, record.owner);
+        continue;
+      }
+    }
+    if (Date.now() - started >= waitMs) {
+      fail('EXPERIENCE_LOCK_BUSY', record?.incomplete
+        ? '发现未写完所有者记录的遗留操作锁。为避免误删仍在初始化的锁，已停止；需人工核查后处理。'
+        : '另一个体验环境操作仍在进行；等待超时，未执行本次操作。');
+    }
+    await sleep(pollMs);
+  }
+}
+async function withOperationLock(home, operation, action) {
+  const lock = await acquireOperationLock(home, operation);
+  try { return await action(); }
+  finally { lock.release(); }
+}
+
 function canonical(p) {
   const s = resolve(p).replaceAll('\\', '/');
   return process.platform === 'win32' ? s.toLowerCase() : s;
@@ -235,7 +387,7 @@ async function assertPortFree(port, label) {
 function paths(home) {
   return { releases: join(home, 'releases'), data: join(home, 'data'), logs: join(home, 'logs'), active: join(home, 'active.json'), previous: join(home, 'previous.json'), runtime: join(home, 'runtime.json') };
 }
-export async function prepareExperience({ home = defaultHome(), appRoot = APP_ROOT, branch = RELEASE_BRANCH } = {}) {
+async function prepareExperienceUnlocked({ home = defaultHome(), appRoot = APP_ROOT, branch = RELEASE_BRANCH } = {}) {
   home = validateExperienceHome(home, appRoot);
   initializeExperienceHome(home);
   const p = paths(home);
@@ -381,7 +533,7 @@ function killOwned(owned) {
     else owned.child.kill('SIGTERM');
   } catch {}
 }
-export async function rollbackExperience({ home = defaultHome() } = {}) {
+async function rollbackExperienceUnlocked({ home = defaultHome() } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
   assertOwnedExperienceHome(home);
   const p = paths(home);
@@ -404,7 +556,7 @@ export async function rollbackExperience({ home = defaultHome() } = {}) {
   writeJsonAtomic(p.active, { ...previous, activatedAt: new Date().toISOString(), rollback: true });
   return { sha: previous.sha, releaseDir: target, dataDir: p.data };
 }
-export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
+async function startExperienceUnlocked({ home = defaultHome(), apiPort = DEFAULT_API_PORT, webPort = DEFAULT_WEB_PORT, openBrowser = false } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
   assertOwnedExperienceHome(home);
   const p = paths(home);
@@ -445,7 +597,7 @@ export async function startExperience({ home = defaultHome(), apiPort = DEFAULT_
   }
   return { url, sha: active.sha, dataDir: data.dataDir, instanceId };
 }
-export async function stopExperience({ home = defaultHome() } = {}) {
+async function stopExperienceUnlocked({ home = defaultHome() } = {}) {
   home = validateExperienceHome(home, APP_ROOT);
   assertOwnedExperienceHome(home);
   const p = paths(home);
@@ -490,6 +642,28 @@ export async function stopExperience({ home = defaultHome() } = {}) {
   rmSync(p.runtime, { force: true });
   return { stopped: true };
 }
+
+export async function prepareExperience(options = {}) {
+  const home = validateExperienceHome(options.home || defaultHome(), options.appRoot || APP_ROOT);
+  initializeExperienceHome(home);
+  return withOperationLock(home, 'prepare/update', () => prepareExperienceUnlocked({ ...options, home }));
+}
+export async function rollbackExperience(options = {}) {
+  const home = validateExperienceHome(options.home || defaultHome(), APP_ROOT);
+  assertOwnedExperienceHome(home);
+  return withOperationLock(home, 'rollback', () => rollbackExperienceUnlocked({ ...options, home }));
+}
+export async function startExperience(options = {}) {
+  const home = validateExperienceHome(options.home || defaultHome(), APP_ROOT);
+  assertOwnedExperienceHome(home);
+  return withOperationLock(home, 'start', () => startExperienceUnlocked({ ...options, home }));
+}
+export async function stopExperience(options = {}) {
+  const home = validateExperienceHome(options.home || defaultHome(), APP_ROOT);
+  assertOwnedExperienceHome(home);
+  return withOperationLock(home, 'stop', () => stopExperienceUnlocked({ ...options, home }));
+}
+
 export function parsePrepareBranch(args) {
   const values = args.filter((x) => x.startsWith('--branch='));
   if (values.length > 1) fail('EXPERIENCE_BRANCH_INVALID', '--branch 只能指定一次');
