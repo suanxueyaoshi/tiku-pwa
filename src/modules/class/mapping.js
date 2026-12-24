@@ -1,11 +1,19 @@
 // 本地班级 ID ↔ 云端班级 ID 的持久映射。
 // 两个 ID 空间不同，禁止用名称猜测或直接比较；没有可靠映射时调用方必须显式拒绝/待绑定。
 import * as data from '../data/index.js';
+import { verifyCloudClassOwnership } from '../cloud-client/index.js';
 
 let writeChain = Promise.resolve();
-// 映射模块私有能力：classIdMap 专用读写接口只接受这个不可伪造对象。
-const INTERNAL_MAPPING = Object.freeze(Object.create(null));
-data.bindInternalCapability('mapping', INTERNAL_MAPPING);
+// 映射模块私有内部端口：由 data 模块求值期单向交付；普通模块不能领取或抢先绑定。
+var INTERNAL_MAPPING;
+export function bindMappingTrust(port) {
+  if (INTERNAL_MAPPING) throw fail('E_FORBIDDEN', '映射内部授权已绑定，拒绝重复绑定');
+  if (!port || typeof port !== 'object' || !Object.isFrozen(port) || Object.getPrototypeOf(port) !== null) {
+    throw fail('E_FORBIDDEN', '映射内部授权对象无效');
+  }
+  INTERNAL_MAPPING = port;
+  return true;
+}
 
 function fail(code, message) {
   const e = new Error(message);
@@ -65,27 +73,32 @@ async function persist(map) {
 
 /**
  * 建立/更新一条绑定。只有管理员或本地班级的管理教师能绑定。
- * 必须由调用方提供云端权威校验（校验云班级真实存在且属于当前教师可管理范围）；
- * 无法校验时拒绝绑定，绝不把任意字符串当成 verified。同一个云端班只能绑一个
- * 本地班（已绑定他人/他班时拒绝抢占，需先显式解绑）；同一个本地班重绑会替换旧云端班。
+ * 云端权威校验固定走受控 cloud-client 内部流程（核对当前云端登录身份、实时查询云端班级列表），
+ * 不再接受调用方提供的验证回调；无法确认时拒绝绑定，绝不把任意字符串当作已绑定。
+ * 同一个云端班只能绑一个本地班（被占用时拒绝抢占，需先显式解绑）；同一个本地班重绑替换旧云端班。
  */
-export function bindClass(localClassId, cloudClassId, { verifyCloudClass } = {}) {
+export function bindClass(localClassId, cloudClassId, options = {}) {
   const run = async () => {
+    if (options && (typeof options === 'function' || 'verifyCloudClass' in options)) {
+      throw fail('E_FORBIDDEN', '不接受外部云端验证回调，绑定必须走受控云端验证流程');
+    }
     const local = clean(localClassId);
     const cloud = clean(cloudClassId);
     if (!local || !cloud) throw fail('E_VALIDATION', '绑定需要本地班级 ID 和云端班级 ID');
     const actor = data.getActor();
     if (!actor?.id) throw fail('E_AUTH', '请先登录再绑定班级');
+    if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能绑定班级');
     if (actor.role !== 'admin') {
       const cls = await data.get('class', local).catch(() => null);
       if (!cls || !(cls.teacherIds ?? []).includes(actor.id)) throw fail('E_FORBIDDEN', '只能绑定自己管理的班级');
     }
-    if (typeof verifyCloudClass !== 'function') {
-      throw fail('E_CLOUD_UNVERIFIED', '无法确认云端班级归属：缺少受控云端验证，拒绝绑定');
+    let verified;
+    try {
+      verified = await verifyCloudClassOwnership(cloud, actor);
+    } catch (e) {
+      if (e?.code === 'E_CLOUD_UNVERIFIED' || e?.code === 'E_FORBIDDEN') throw e;
+      throw fail('E_CLOUD_UNVERIFIED', '无法确认云端班级归属：' + (e?.message || '云端校验失败'));
     }
-    let verified = false;
-    try { verified = await verifyCloudClass(cloud); }
-    catch (e) { throw fail('E_CLOUD_UNVERIFIED', '无法确认云端班级归属：' + (e?.message || '云端校验失败')); }
     if (verified !== true) throw fail('E_FORBIDDEN', '云端班级不存在或不属于当前教师，拒绝绑定');
     const map = await readMap();
     const already = map.cloudToLocal[cloud];
@@ -109,6 +122,7 @@ export function unbindLocalClass(localClassId) {
     if (!local) throw fail('E_VALIDATION', '缺少本地班级 ID');
     const actor = data.getActor();
     if (!actor?.id) throw fail('E_AUTH', '请先登录');
+    if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能解绑班级');
     if (actor.role !== 'admin') {
       const cls = await data.get('class', local).catch(() => null);
       if (!cls || !(cls.teacherIds ?? []).includes(actor.id)) throw fail('E_FORBIDDEN', '只能解绑自己管理的班级');

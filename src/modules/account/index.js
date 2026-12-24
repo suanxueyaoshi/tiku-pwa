@@ -8,6 +8,16 @@ import * as auth from '../auth/index.js';
 export const id = 'account';
 export const label = '账号后台';
 export const batch = 1;
+// 账号后台私有内部端口：由 data 模块求值期单向交付；普通模块不能伪造管理员视图状态。
+var INTERNAL_ACCOUNT;
+export function bindAccountTrust(port) {
+  if (INTERNAL_ACCOUNT) throw fail('E_FORBIDDEN', '账号内部授权已绑定，拒绝重复绑定');
+  if (!port || typeof port !== 'object' || !Object.isFrozen(port) || Object.getPrototypeOf(port) !== null) {
+    throw fail('E_FORBIDDEN', '账号内部授权对象无效');
+  }
+  INTERNAL_ACCOUNT = port;
+  return true;
+}
 
 /** 会被"移交"的表（只改归属，不碰内容） */
 const TRANSFERABLE = ['question', 'material', 'paper', 'template', 'lecture', 'board', 'practice'];
@@ -224,7 +234,7 @@ export async function setFullBankView(on, reason = '') {
   const s = await mustAdmin();
   await data.put('settings', { id: 'adminView', on: Boolean(on), at: Date.now(), by: s.user.id });
   await audit(on ? 'open_full_bank_view' : 'close_full_bank_view', s.user.id, null, { reason });
-  data.setAdminOverride(Boolean(on));
+  data.setAdminOverride(INTERNAL_ACCOUNT, Boolean(on));
   return { on: Boolean(on) };
 }
 
@@ -237,9 +247,9 @@ export async function fullBankViewState() {
 export async function restoreFullBankView() {
   await data.open();
   const s = await auth.session();
-  if (!s || s.role !== 'admin') { data.setAdminOverride(false); return { on: false }; }
+  if (!s || s.role !== 'admin') { data.setAdminOverride(INTERNAL_ACCOUNT, false); return { on: false }; }
   const st = await fullBankViewState();
-  data.setAdminOverride(st.on);
+  data.setAdminOverride(INTERNAL_ACCOUNT, st.on);
   return st;
 }
 
@@ -253,8 +263,8 @@ const EXPORT_TABLES = ['question', 'material', 'paper', 'template', 'lecture', '
  */
 export async function exportAll({ format = 'json' } = {}) {
   const s = await mustAdmin();
-  const prev = data.getAdminOverride();
-  data.setAdminOverride(true);              // 导出 = 临时看全库
+  const prev = data.getAdminOverride(INTERNAL_ACCOUNT);
+  data.setAdminOverride(INTERNAL_ACCOUNT, true);              // 导出 = 临时看全库
   try {
     const dump = {};
     for (const t of EXPORT_TABLES) {
@@ -286,7 +296,7 @@ export async function exportAll({ format = 'json' } = {}) {
     await audit('export_all', s.user.id, null, { format, counts });
     return { content, format, counts };
   } finally {
-    data.setAdminOverride(prev);
+    data.setAdminOverride(INTERNAL_ACCOUNT, prev);
   }
 }
 

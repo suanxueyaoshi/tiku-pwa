@@ -25,7 +25,7 @@ await test('默认：管理员看不到老师的私有题', async () => {
   await auth.logout();
 
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
-  data.setAdminOverride(false);
+  data.clearAdminOverride();
   assert.equal((await data.list('question', {})).total, 0);
 });
 
@@ -56,7 +56,7 @@ await test('重启后恢复上次状态（管理员）', async () => {
   await auth.logout();
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   await account.setFullBankView(true, '再开一次');
-  data.setAdminOverride(false);         // 模拟刷新页面
+  data.clearAdminOverride();         // 模拟刷新页面
   const st = await account.restoreFullBankView();
   assert.equal(st.on, true);
   assert.equal((await data.list('question', {})).total, 1);

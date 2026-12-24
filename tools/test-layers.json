@@ -1891,6 +1891,18 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "首位管理员 bootstrap 内部能力与数据层原子串行初始化纯逻辑测试"
+    },
+    {
+      "id": "test-trust-boundaries.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "内部能力交付/云班级受控验证/actor 身份防伪造与合法业务保留测试"
+    },
+    {
+      "id": "test-cross-instance-bootstrap.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "内存与 IndexedDB 跨实例/跨连接首位管理员原子初始化测试"
     }
   ]
 }

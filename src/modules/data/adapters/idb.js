@@ -137,6 +137,28 @@ export function createIdbAdapter() {
       return row.id;
     },
 
+    // 原子首位账号：单个 readwrite 事务覆盖「检查无有效账号 + 写入」。
+    // IndexedDB 对同一 object store 的读写事务跨连接/跨标签页串行化，后到的连接必然看到已写入账号。
+    async createFirstActiveUser(row) {
+      return new Promise((res, rej) => {
+        let outcome;
+        const tx = db.transaction(['user'], 'readwrite');
+        const os = tx.objectStore('user');
+        const req = os.getAll();
+        req.onerror = () => rej(req.error);
+        req.onsuccess = () => {
+          const rows = req.result || [];
+          if (rows.some((r) => !r.deleted)) { outcome = null; return; }
+          outcome = row.id;
+          const putReq = os.put(row);
+          putReq.onerror = () => rej(putReq.error);
+        };
+        tx.oncomplete = () => res(outcome === undefined ? null : outcome);
+        tx.onerror = () => rej(tx.error || new Error('事务失败'));
+        tx.onabort = () => rej(tx.error || new Error('事务已中止'));
+      });
+    },
+
     async estimate() {
       if (navigator.storage?.estimate) {
         const { usage = 0, quota = 0 } = await navigator.storage.estimate();

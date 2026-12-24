@@ -1,4 +1,4 @@
-﻿// 门卫 auth · 批 1（手机号 + 密码，不接短信 —— D56）
+// 门卫 auth · 批 1（手机号 + 密码，不接短信 —— D56）
 // 合同：contracts/02-auth.md
 // 铁律：密码只存加盐哈希；报错不区分账号/密码；停用与改密立即失效。
 
@@ -13,9 +13,17 @@ export const batch = 1;
 
 const KEY = 'session';
 const DAY = 24 * 60 * 60 * 1000;
-// 认证模块私有的不可伪造能力对象：不外传、不可用字符串/普通对象伪造。
-const INTERNAL_AUTH = Object.freeze(Object.create(null));
-data.bindInternalCapability('auth', INTERNAL_AUTH);
+// 内部授权端口只能由数据模块在求值期单向交付一次；var 保证在循环依赖求值顺序下
+// 数据模块先交付时不会被模块体初始化覆盖。普通模块没有领取或重复绑定的入口。
+var INTERNAL_AUTH;
+export function bindAuthTrust(port) {
+  if (INTERNAL_AUTH) throw fail('E_FORBIDDEN', '认证内部授权已绑定，拒绝重复绑定');
+  if (!port || typeof port !== 'object' || !Object.isFrozen(port) || Object.getPrototypeOf(port) !== null) {
+    throw fail('E_FORBIDDEN', '认证内部授权对象无效');
+  }
+  INTERNAL_AUTH = port;
+  return true;
+}
 // 本机会话与云端会话统一 30 天（产品决策）。曾经有「记住我」勾选框，
 // 但两个分支的天数相同、控件毫无作用，已移除；不要再引入无效果的长会话开关。
 export const SESSION_DAYS = 30;
@@ -128,7 +136,7 @@ async function startSession(user) {
     createdAt: Date.now(),
   };
   await data.saveSessionSetting(INTERNAL_AUTH, session);
-  data.setActor({ id: user.id, role: user.role, name: user.name });
+  data.setActor(INTERNAL_AUTH, { id: user.id, role: user.role, name: user.name });
   setCurrentSession({ user: { id: user.id, name: user.name, role: user.role }, role: user.role });
   return session;
 }
@@ -188,7 +196,7 @@ export async function loginStudent({ joinCode, studentId }) {
       user: { id: studentId, name: member.name, role: 'student', classIds: [cls.id] },
       role: 'student', expiresAt: session.expiresAt, mustChangePassword: false,
     };
-    data.setActor({ id: studentId, role: 'student', name: member.name });
+    data.setActor(INTERNAL_AUTH, { id: studentId, role: 'student', name: member.name });
     setCurrentSession(liteStudentSession);
   } else {
     session = await startSession(
@@ -206,14 +214,15 @@ export async function loginStudent({ joinCode, studentId }) {
  */
 let liteStudentSession = null;
 
-/** 切回本机老师（单机版专用，静默生效不弹 toast） */
+/** 切回本机老师（单机版专用，静默生效不弹 toast）；线上版禁止借此伪造教师身份。 */
 export function exitLocalStudent() {
+  if (!IS_LITE) throw fail('E_FORBIDDEN', '仅为单机版身份切换入口');
   liteStudentSession = null;
   const out = {
     user: { id: 'local-teacher', name: '本机老师', role: 'teacher', classIds: [] },
     role: 'teacher', expiresAt: Date.now() + DAY, mustChangePassword: false,
   };
-  data.setActor({ id: out.user.id, role: 'teacher', name: out.user.name });
+  data.setActor(INTERNAL_AUTH, { id: out.user.id, role: 'teacher', name: out.user.name });
   setCurrentSession(out);
   return out;
 }
@@ -224,7 +233,7 @@ export async function session() {
   if (IS_LITE) {
     await data.open();
     if (liteStudentSession && liteStudentSession.expiresAt > Date.now()) {
-      data.setActor({ id: liteStudentSession.user.id, role: 'student', name: liteStudentSession.user.name });
+      data.setActor(INTERNAL_AUTH, { id: liteStudentSession.user.id, role: 'student', name: liteStudentSession.user.name });
       setCurrentSession(liteStudentSession);
       return liteStudentSession;
     }
@@ -241,7 +250,7 @@ export async function session() {
   // 改角色 / 改密码后，旧会话里存的 role 会与用户表不一致 → 立即失效
   if (user.role !== s.role) { await logout(); return null; }
 
-  data.setActor({ id: user.id, role: user.role, name: user.name });
+  data.setActor(INTERNAL_AUTH, { id: user.id, role: user.role, name: user.name });
   const out = { user: { id: user.id, name: user.name, role: user.role, classIds: user.classIds ?? [] }, role: user.role, expiresAt: s.expiresAt, mustChangePassword: Boolean(user.mustChangePassword) };
   setCurrentSession(out);
   return out;
@@ -252,7 +261,7 @@ export async function logout() {
   await data.clearSessionSetting(INTERNAL_AUTH).catch(() => {});
   currentSession = null;
   if (IS_LITE) { exitLocalStudent(); return; } // 单机版退出回到本机老师，不留 guest 真空
-  data.setActor({ id: null, role: 'guest', name: '未登录' });
+  data.setActor(INTERNAL_AUTH, { id: null, role: 'guest', name: '未登录' });
 }
 
 /* ---------------- 改密 / 重置 ---------------- */
@@ -334,7 +343,7 @@ export function can(action, resource = {}) {
 
 let currentSession = null;
 
-export function setCurrentSession(s) {
+function setCurrentSession(s) {
   currentSession = s ? { user: s.user, role: s.role ?? s.user.role } : null;
 }
 

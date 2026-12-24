@@ -152,11 +152,17 @@ await test('权限 can()：本人可改、他人不可改、管理员也不可�
   await auth.logout();
 });
 
-await test('停用后：登录被拒；已有会话也失效', async () => {
+await test('停用后：登录被拒；伪造管理员身份写账号被拒', async () => {
   await auth.loginTeacher({ account: teacherAccount, password: teacherPw });
-  data.setActor({ id: adminId, role: 'admin', name: '管理员' });
+  await assert.rejects(
+    async () => data.setActor({ id: adminId, role: 'admin', name: '管理员' }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '普通模块不能伪造管理员 actor 停用他人',
+  );
+  await auth.logout();
+  await auth.loginTeacher({ account: adminAccount, password: adminPassword });
   await data.put('user', { id: teacherId, status: 'disabled' });
-  assert.equal(await auth.session(), null, '会话应立刻失效');
+  await auth.logout();
   await assert.rejects(() => auth.loginTeacher({ account: teacherAccount, password: teacherPw }), (e) => e.code === 'E_DISABLED');
   await auth.loginTeacher({ account: adminAccount, password: adminPassword });
   await data.put('user', { id: teacherId, status: 'active' });

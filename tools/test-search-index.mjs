@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
-import { test, summary } from './lib/harness.mjs';
+import { test, summary, auth } from './lib/harness.mjs';
+import { seedDemo, loginDemo } from './fixtures-demo.mjs';
 import * as data from '../src/modules/data/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import * as search from '../src/modules/search/index.js';
@@ -14,7 +15,7 @@ import {
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const bankSrc = read('src/modules/bank/index.js');
-const dataSrc = read('src/modules/data/index.js');
+const dataSrc = read('src/modules/data/index.js') + read('src/modules/data/layer.js');
 const idbSrc = read('src/modules/data/adapters/idb.js');
 const settingsSrc = read('src/screens/settings.js');
 
@@ -89,7 +90,8 @@ await test('结果折叠：同簇同骨架只留最高分，不删数据', () =>
 /* ---------------- 数据层通道 ---------------- */
 
 await data.open({ adapter: createMemoryAdapter() });
-data.setActor({ id: 'search-test', role: 'teacher', name: '检索测试' });
+await seedDemo(auth);
+await loginDemo(auth, 'zhang');
 
 await test('新表与索引注册：searchDoc 是系统表，IDB 有 terms/buckets/formulas 多值索引', () => {
   assert.match(dataSrc, /'searchDoc'/);

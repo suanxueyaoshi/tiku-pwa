@@ -1,7 +1,13 @@
 // 内存适配器：给 Node 测试用，也是浏览器不支持 IndexedDB 时的兜底
-export function createMemoryAdapter() {
-  const db = new Map(); // table -> Map(id -> row)
-  const idxCache = new Map(); // `${table}|${field}` -> Map(value -> rows[])
+export function createMemoryBacking() {
+  return { db: new Map(), idxCache: new Map() };
+}
+
+// 可传入共享 backing，让两个独立适配器/数据层指向同一份存储，用于验证跨实例原子性。
+export function createMemoryAdapter(shared = null) {
+  const backing = shared && shared.db instanceof Map && shared.idxCache instanceof Map ? shared : createMemoryBacking();
+  const db = backing.db; // table -> Map(id -> row)
+  const idxCache = backing.idxCache; // table|field -> Map(value -> rows[])
 
   const t = (name) => {
     if (!db.has(name)) db.set(name, new Map());
@@ -16,6 +22,14 @@ export function createMemoryAdapter() {
     async init(stores) { for (const s of stores) t(s); },
     async get(table, id) { return t(table).get(id) ?? null; },
     async put(table, row) { t(table).set(row.id, row); invalidate(table); return row.id; },
+    // 原子首位账号：检查与写入在同一同步临界区完成，多个实例共享同一 backing 时最多一个成功。
+    async createFirstActiveUser(row) {
+      const users = t('user');
+      if ([...users.values()].some((r) => !r.deleted)) return null;
+      users.set(row.id, row);
+      invalidate('user');
+      return row.id;
+    },
     async all(table) { return [...t(table).values()]; },
     async hardDelete(table, id) { t(table).delete(id); invalidate(table); },
     async count(table) { return t(table).size; },

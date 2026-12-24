@@ -178,26 +178,42 @@ export async function createClass(name) {
   return r;
 }
 
-/** 向云端核实目标班级确实存在且属于当前可管理范围（教师只看自己的班）。 */
-async function verifyCloudClassOwnership(cloudClassId) {
+/**
+ * 受控云端班级权威校验（仅由 mapping.bindClass 调用）：
+ * 必须与当前本地登录身份一致、持有云端令牌，并实时向云端查询班级确实属于当前可管理范围。
+ * 无法连接/无令牌返回 E_CLOUD_UNVERIFIED；账号不一致/学生/角色不一致拒绝；伪造或他人的班返回 false。
+ */
+export async function verifyCloudClassOwnership(cloudClassId, actor) {
   const c = cfg();
-  if (!c.token || !c.user?.id) throw new Error('云端登录状态不可用，无法验证班级归属');
+  const unverified = (message) => { const e = new Error(message); e.code = 'E_CLOUD_UNVERIFIED'; return e; };
+  const forbidden = (message) => { const e = new Error(message); e.code = 'E_FORBIDDEN'; return e; };
+  if (!c.token || !c.user?.id) throw unverified('云端登录状态不可用，无法验证班级归属');
+  if (!actor?.id) throw forbidden('本地身份不可用，无法验证班级归属');
+  if (c.user.role === 'student' || actor.role === 'student') throw forbidden('学生账号不能绑定班级');
+  if (String(c.user.id) !== String(actor.id)) throw forbidden('云端登录账号与当前登录老师不一致，拒绝绑定');
+  if ((c.user.role === 'admin') !== (actor.role === 'admin')) throw forbidden('云端与本地角色不一致，拒绝绑定');
   const isAdmin = c.user.role === 'admin';
-  const r = isAdmin ? await api('/api/admin/classes') : await api('/api/classes');
+  let r;
+  try {
+    r = isAdmin ? await api('/api/admin/classes') : await api('/api/classes');
+  } catch (e) {
+    throw unverified('无法确认云端班级归属：' + (e?.message || '云端校验失败'));
+  }
   const list = Array.isArray(r?.classes) ? r.classes : [];
   const hit = list.find((x) => String(x.id) === String(cloudClassId));
   if (!hit) return false;
-  if (!isAdmin && hit.teacherId != null && String(hit.teacherId) !== String(c.user.id)) return false;
+  if (!isAdmin && hit.teacherId != null && String(hit.teacherId) !== String(actor.id)) return false;
   return true;
 }
 
 /** 把本地班级绑定到云端班级。必须通过云端权威校验；没有显式绑定就不猜测、不用名称匹配。 */
-export async function bindLocalClass(localClassId, cloudClassId = cfg().class?.id) {
+export async function bindLocalClass(localClassId, cloudClassId = cfg().class?.id, options) {
+  if (options && (typeof options === 'function' || 'verifyCloudClass' in options)) {
+    throw Object.assign(new Error('不接受外部云端验证回调，绑定必须走受控云端验证流程'), { code: 'E_FORBIDDEN' });
+  }
   const cloud = String(cloudClassId ?? '').trim();
   if (!cloud) throw new Error('缺少云端班级 ID，请先选择云端班级');
-  return classMapping.bindClass(localClassId, cloud, {
-    verifyCloudClass: (id) => verifyCloudClassOwnership(id),
-  });
+  return classMapping.bindClass(localClassId, cloud);
 }
 /** 本地表 ↔ 云端 entity：作业/作答/提交跟题目走同一条 push/pull 通道。 */
 const ENTITY_TABLE = {

@@ -73,8 +73,16 @@ await test('准备：两个本地班，A 班有学生；教师经云端权威校
   assert.equal(classMapping.toLocal(map, 'cloud-B'), clsB.id);
 });
 
-await test('未提供云端验证器时拒绝绑定，不把任意字符串标成已绑定', async () => {
-  await assert.rejects(() => classMapping.bindClass(clsA.id, 'cloud-forged'), (e) => e.code === 'E_CLOUD_UNVERIFIED');
+await test('直接调用 bindClass 也必须经过受控云端验证；伪造验证回调一律拒绝', async () => {
+  await assert.rejects(() => classMapping.bindClass(clsA.id, 'cloud-forged'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(
+    () => classMapping.bindClass(clsA.id, 'cloud-A', { verifyCloudClass: async () => true }),
+    (e) => e.code === 'E_FORBIDDEN',
+  );
+  await assert.rejects(
+    () => cloud.bindLocalClass(clsA.id, 'cloud-A', { verifyCloudClass: async () => true }),
+    (e) => e.code === 'E_FORBIDDEN',
+  );
   const map = await classMapping.readMap();
   assert.equal(classMapping.toCloud(map, clsA.id), 'cloud-A');
 });

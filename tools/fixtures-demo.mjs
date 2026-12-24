@@ -21,3 +21,17 @@ export async function seedDemo(auth) {
   await auth.logout();
   return { seeded: true };
 }
+
+/** 测试里切到演示账号：必须走真实 auth 登录，不能再直接伪造 data.setActor。 */
+export const DEMO_LOGIN = {
+  admin: { account: '13800000000', password: 'admin12345' },
+  zhang: { account: '13800000001', password: 'zhang12345' },
+  li: { account: '13800000002', password: 'li12345678' },
+};
+
+export async function loginDemo(auth, who) {
+  await auth.logout().catch(() => {});
+  const cred = DEMO_LOGIN[who];
+  if (!cred) throw new Error('未知演示账号: ' + who);
+  return auth.loginTeacher(cred);
+}
