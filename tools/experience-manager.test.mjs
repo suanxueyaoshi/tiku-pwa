@@ -83,6 +83,15 @@ try {
     (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
   rmdirSync(incompleteLock);
 
+  // 锁目录若被替换为 junction/symlink，必须拒绝进入，也不能触碰目标目录。
+  const lockTarget = join(lockHome, 'lock-target');
+  mkdirSync(lockTarget);
+  symlinkSync(lockTarget, incompleteLock, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(() => acquireOperationLock(lockHome, 'linked-lock', { waitMs: 50, pollMs: 10 }),
+    (error) => error.code === 'EXPERIENCE_LOCK_UNSAFE');
+  assert.equal(existsSync(lockTarget), true);
+  assert.equal(existsSync(join(lockTarget, 'owner.json')), false);
+
   const app = join(root, 'app'), home = join(root, 'experience');
   mkdirSync(app);
   assert.equal(validateExperienceHome(home, app), home);
@@ -184,6 +193,7 @@ try {
   assert.equal(rolled.dataDir, join(rollbackHome, 'data'));
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'active.json'), 'utf8')).sha, 'old');
   assert.equal(JSON.parse(readFileSync(join(rollbackHome, 'previous.json'), 'utf8')).sha, 'new');
+  assert.equal(existsSync(join(rollbackHome, '.experience-manager.lock')), false, 'lock must release after rollback');
   // 端口占用必须拒绝启动，不尝试连接或终止占用端口的未知服务。
   const portHome = join(root, 'port-home');
   initializeExperienceHome(portHome);
@@ -200,6 +210,7 @@ try {
   try {
     await assert.rejects(() => startExperience({ home: portHome, apiPort: occupiedPort, webPort: occupiedPort === 15177 ? 15178 : 15177 }), /已被占用/);
   } finally { await new Promise((resolve) => occupied.close(resolve)); }
+  assert.equal(existsSync(join(portHome, '.experience-manager.lock')), false, 'lock must release after failed start');
 
   // 服务身份不匹配时 stop 必须拒绝，不能误杀未知进程。
   const stopHome = join(root, 'stop-home');
