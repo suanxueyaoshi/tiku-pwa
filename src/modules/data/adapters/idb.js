@@ -88,25 +88,28 @@ export function createIdbAdapter() {
     hardDelete(table, id) { return wrap(store(table, 'readwrite').delete(id)); },
     count(table) { return wrap(store(table).count()); },
 
-    async byIndex(table, name, value, limit = 10000) {
+    async byIndex(table, name, value, limit = 10000, filter = null) {
       const idx = indexOrNull(table, name);
       if (!idx) return null;                       // 老库没这个索引 → 交给 data 层等价兜底
-      return wrap(idx.getAll(IDBKeyRange.only(value), limit));
+      const rows = await wrap(idx.getAll(IDBKeyRange.only(value)));
+      return rows.filter((row) => !filter || filter(row)).slice(0, limit);
     },
 
-    async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
+    async scan(table, { index = null, desc = true, offset = 0, limit = 100, filter = null } = {}) {
       const os = store(table);
       const src = index && os.indexNames.contains(index) ? os.index(index) : os;
       return new Promise((res, rej) => {
         const out = [];
-        let first = true;
+        let eligible = 0;
         const req = src.openCursor(null, desc ? 'prev' : 'next');
         req.onsuccess = () => {
           const cur = req.result;
           if (!cur || out.length >= limit) { res(out); return; }
-          if (first && offset > 0) { first = false; cur.advance(offset); return; }
-          first = false;
-          if (!cur.value?.deleted) out.push(cur.value);
+          const row = cur.value;
+          if (!row?.deleted && (!filter || filter(row))) {
+            if (eligible >= offset) out.push(row);
+            eligible += 1;
+          }
           cur.continue();
         };
         req.onerror = () => rej(req.error);
