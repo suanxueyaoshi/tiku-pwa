@@ -217,7 +217,7 @@ export function pushChanges(user, list) {
       if (!owner || !members.isMember(rowClassId, owner)) {
         rejected.push({ entity, entityId: id, reason: 'student_not_in_class' }); continue;
       }
-      if (entity === 'assignmentSubmission' && c.payload?.assignmentId) {
+      if ((entity === 'attempt' || entity === 'assignmentSubmission') && c.payload?.assignmentId) {
         const assignment = state.assignments.find((x) => x.id === c.payload.assignmentId && !x.deleted);
         if (!assignment || assignment.classId !== rowClassId) {
           rejected.push({ entity, entityId: id, reason: 'assignment_class_mismatch' }); continue;
