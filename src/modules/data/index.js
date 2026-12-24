@@ -200,6 +200,16 @@ export async function put(table, obj) {
     deletedAt: obj.deletedAt ?? base?.deletedAt ?? null,
   };
 
+  if (table === 'class') {
+    if (!actor.id) throw fail('E_AUTH', '请先登录再管理班级');
+    if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能管理班级');
+    if (base && actor.role !== 'admin' && !(base.teacherIds ?? []).includes(actor.id)) {
+      throw fail('E_FORBIDDEN', '只能修改自己管理的班级');
+    }
+    if (!base && actor.role !== 'admin') row.teacherIds = [actor.id];
+    else if (base && actor.role !== 'admin') row.teacherIds = [...(base.teacherIds ?? [])];
+  }
+
   if (OWNED.has(table)) {
     if (!actor.id) throw fail('E_AUTH', '请先登录再写数据');
     // 共享可见只代表可读取，不代表可修改。已有记录只能由原所有者更新；
@@ -221,6 +231,9 @@ export async function put(table, obj) {
 /** 软删；被引用时返回 references（不拦，只提示） */
 export async function remove(table, id_) {
   const row = await get(table, id_);
+  if (table === 'class' && actor.role !== 'admin' && !(row.teacherIds ?? []).includes(actor.id)) {
+    throw fail('E_FORBIDDEN', '只能删除自己管理的班级');
+  }
   if (OWNED.has(table) && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '只能删除自己拥有的数据');
   const refs = [];
   for (const rule of REFERENCES[table] ?? []) {
@@ -240,6 +253,9 @@ export async function remove(table, id_) {
 export async function restore(table, id_) {
   const raw = await need().get(table, id_);
   if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+  if (table === 'class' && actor.role !== 'admin' && !(raw.teacherIds ?? []).includes(actor.id)) {
+    throw fail('E_FORBIDDEN', '只能恢复自己管理的班级');
+  }
   if (OWNED.has(table) && raw.ownerId !== actor.id) throw fail('E_FORBIDDEN', '只能恢复自己拥有的数据');
   const next = { ...raw, deleted: false, deletedAt: null, updatedAt: Date.now(), rev: (raw.rev ?? 0) + 1 };
   await need().put(table, next);
