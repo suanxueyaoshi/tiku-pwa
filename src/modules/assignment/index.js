@@ -32,7 +32,7 @@ async function teacherAssignment(aid) {
   if (s.role === 'student') throw fail('E_FORBIDDEN', '学生不能查看或管理作业成绩');
   const a = await data.get('assignment', aid);
   if (!a) throw fail('E_NOT_FOUND', '找不到这份作业');
-  if (s.role !== 'admin' && a.createdBy !== s.user.id) {
+  if (s.role !== 'admin' && (a.createdBy ?? a.ownerId) !== s.user.id) {
     throw fail('E_FORBIDDEN', '只能管理自己布置的作业');
   }
   return { s, a };
