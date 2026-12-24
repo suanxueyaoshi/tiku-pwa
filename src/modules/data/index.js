@@ -350,16 +350,36 @@ export async function setSyncedRev(table, id_, rev) {
 
 /* ---------------- 给 migrate 用的"硬操作"（绕过软删与可见性） ---------------- */
 
-/** 直接写入一行，不改 rev、不套 ownerId —— 只给「从备份恢复」用 */
-export async function hardPut(table, row) {
+/** 受控原样写入：备份恢复仅管理员；云同步由服务端完成权限判定后回放。 */
+export async function hardPut(table, row, { source = 'owner' } = {}) {
+  if (!row?.id) throw fail('E_VALIDATION', '硬写入缺少记录 ID');
   if (table && SYSTEM_TABLES.has(table) === false && !row?.ownerId) {
-    // 内容表必须有归属，否则恢复回来的数据会"谁都看不见"
     throw fail('E_VALIDATION', `恢复 ${table} 时缺少 ownerId`);
+  }
+  if (source === 'backup') {
+    if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
+  } else if (source === 'sync') {
+    if (!actor.id) throw fail('E_AUTH', '云同步回放前必须登录');
+  } else if (SYSTEM_TABLES.has(table)) {
+    if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能硬写系统数据');
+  } else if (OWNED.has(table)) {
+    if (actor.role !== 'admin' && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '不能硬写入他人拥有的数据');
+  } else if (actor.role !== 'admin') {
+    throw fail('E_FORBIDDEN', '只有管理员能硬写入此类数据');
   }
   return need().put(table, row);
 }
 
-/** 物理删除（连回收站里的一起）—— 只给「恢复前清空」用 */
+/** 物理删除：管理员可管理全库；普通用户仅能彻底删除自己拥有的记录。 */
 export async function hardDelete(table, id_) {
-  return need().hardDelete(table, id_);
+  const a = need();
+  const row = await a.get(table, id_);
+  if (!row) return false;
+  if (actor.role !== 'admin') {
+    if (!OWNED.has(table) || row.ownerId !== actor.id) {
+      throw fail('E_FORBIDDEN', '不能彻底删除他人或系统数据');
+    }
+  }
+  await a.hardDelete(table, id_);
+  return true;
 }
