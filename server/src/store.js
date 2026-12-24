@@ -201,21 +201,43 @@ export function pushChanges(user, list) {
     const old = table.find((x) => x.id === id);
     const reason = canWrite(entity, user, old, c.payload ?? {});
     if (reason) { rejected.push({ entity, entityId: id, reason }); continue; }
-    // 班级成员校验：同班才看得到；老师布置/学生提交都必须带自己所在的班
-    if (c.classId && !members.isMember(c.classId, user.id)) { rejected.push({ entity, entityId: id, reason: 'not_member' }); continue; }
+    // 班级成员校验：操作者必须属于提交目标班级。
+    const rowClassId = c.classId ?? old?.classId ?? null;
+    if (rowClassId && !members.isMember(rowClassId, user.id)) { rejected.push({ entity, entityId: id, reason: 'not_member' }); continue; }
+    if ((entity === 'question' || entity === 'assignment') && c.payload?.ownerId && c.payload.ownerId !== (old?.ownerId ?? user.id)) {
+      rejected.push({ entity, entityId: id, reason: 'owner_mismatch' }); continue;
+    }
+    if (STUDENT_WRITABLE.has(entity)) {
+      const owner = old?.ownerId ?? c.payload?.ownerId ?? c.payload?.studentId;
+      if (!rowClassId) { rejected.push({ entity, entityId: id, reason: 'missing_class' }); continue; }
+      if (c.payload?.ownerId && c.payload?.studentId && c.payload.ownerId !== c.payload.studentId) {
+        rejected.push({ entity, entityId: id, reason: 'owner_mismatch' }); continue;
+      }
+      // 教师代写也只能写入确实属于目标班级的学生，不能凭客户端传入的 studentId 跨班代写。
+      if (!owner || !members.isMember(rowClassId, owner)) {
+        rejected.push({ entity, entityId: id, reason: 'student_not_in_class' }); continue;
+      }
+      if (entity === 'assignmentSubmission' && c.payload?.assignmentId) {
+        const assignment = state.assignments.find((x) => x.id === c.payload.assignmentId && !x.deleted);
+        if (!assignment || assignment.classId !== rowClassId) {
+          rejected.push({ entity, entityId: id, reason: 'assignment_class_mismatch' }); continue;
+        }
+      }
+    }
     if (old && Number(c.baseRev ?? 0) !== Number(old.rev)) {
       conflicts.push({ entity, entityId: id, local: c.payload, cloud: old.payload, cloudRev: old.rev, localAt: c.payload?.updatedAt ?? null, cloudAt: old.updatedAt });
       continue;
     }
     const rev = old ? old.rev + 1 : 1;
     const owner = old?.ownerId ?? (entity === 'question' || entity === 'assignment' ? user.id : (c.payload?.ownerId ?? c.payload?.studentId ?? user.id));
-    const rowClassId = c.classId ?? old?.classId ?? null;
     // payload 必须自带 ownerId/classId：对端 applyPullChanges 走 hardPut，
     // 它要求每条内容行有归属（否则"谁都看不见"），不能只放在 row 外层。
     const payloadBase = c.op === 'delete'
       ? { ...(old?.payload ?? {}), deleted: true, rev }
       : { ...(c.payload ?? {}), rev };
-    if (!payloadBase.ownerId) payloadBase.ownerId = owner;
+    // ownerId 在 payload 与服务端记录中保持一致，客户端不能在更新时改写归属。
+    payloadBase.ownerId = owner;
+    if (entity === 'assignmentSubmission' && payloadBase.studentId) payloadBase.studentId = owner;
     if (!payloadBase.classId && rowClassId) payloadBase.classId = rowClassId;
     const row = {
       id, ownerId: owner, classId: rowClassId,
@@ -233,7 +255,17 @@ export function pushChanges(user, list) {
 }
 
 export function pullChanges(user, cursor = 0) {
-  const rows = state.changes.filter((c) => c.seq > Number(cursor || 0) && (c.userId === user.id || (c.classId && members.isMember(c.classId, user.id))));
+  const rows = state.changes.filter((c) => {
+    if (c.seq <= Number(cursor || 0)) return false;
+    if (user.role === 'admin') return true;
+    if (c.userId === user.id) return true;
+    if (!c.classId || !members.isMember(c.classId, user.id)) return false;
+    // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
+    if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
+      return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
+    }
+    return true;
+  });
   return { changes: rows, cursor: state.seq };
 }
 
