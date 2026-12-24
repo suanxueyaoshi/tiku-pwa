@@ -515,8 +515,7 @@ export async function unshare(id_) {
 
 /** 公共题库显示共享人：只读 user 表里的名字，不暴露账号。 */
 export async function ownerNames() {
-  const { rows } = await data.list('user', { limit: 500 });
-  return new Map(rows.map((u) => [u.id, u.name || '老师']));
+  return data.userNames();
 }
 
 /** 反馈公共题：重复/答案错/有更好版本。 */
@@ -544,11 +543,11 @@ export async function listFeedback() {
   const me = await auth.session();
   if (!me || me.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能看反馈箱');
   const { rows } = await data.list('questionFeedback', { limit: 500, order: 'createdAt', desc: true });
+  const names = await data.userNames();
   const out = [];
   for (const f of rows.filter((x) => (x.status ?? 'pending') === 'pending')) {
     const q = await get(f.questionId).catch(() => null);
-    const u = await data.get('user', f.fromUserId).catch(() => null);
-    out.push({ ...f, questionStem: q?.stem ?? '（题目已删除）', questionOwnerId: q?.ownerId ?? '', fromName: u?.name ?? '老师' });
+    out.push({ ...f, questionStem: q?.stem ?? '（题目已删除）', questionOwnerId: q?.ownerId ?? '', fromName: names.get(f.fromUserId) ?? '老师' });
   }
   return out;
 }
@@ -558,12 +557,12 @@ export async function listMyFeedback() {
   const me = await auth.session();
   if (!me) throw fail('E_AUTH', '请先登录');
   const { rows } = await data.list('questionFeedback', { limit: 500, order: 'createdAt', desc: true });
+  const names = await data.userNames();
   const out = [];
   for (const f of rows) {
     const q = await get(f.questionId).catch(() => null);
     if (!q || q.ownerId !== me.user.id) continue;
-    const u = await data.get('user', f.fromUserId).catch(() => null);
-    out.push({ ...f, questionStem: q.stem ?? '', question: q, fromName: u?.name ?? '老师' });
+    out.push({ ...f, questionStem: q.stem ?? '', question: q, fromName: names.get(f.fromUserId) ?? '老师' });
   }
   return out.filter((x) => (x.status ?? 'pending') !== 'ignored');
 }

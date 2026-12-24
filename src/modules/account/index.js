@@ -152,7 +152,8 @@ export async function classesOfStudent(studentId) {
 
 export async function enable(userId) {
   await mustAdmin();
-  await data.put('user', { id: userId, status: 'active', failedCount: 0, lockedUntil: 0 });
+  await data.put('user', { id: userId, status: 'active' });
+  await data.resetUserLoginState(userId);
   await audit('enable', userId, 'disabled', 'active');
   return { ok: true };
 }

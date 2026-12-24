@@ -24,9 +24,10 @@ try {
   });
 
   const teacherBefore = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
-  assert.deepEqual(teacherBefore.map((x) => x.entityId), ['class-question', 'private-question']);
+  // 同班教师可以同步本班学情（含学生作答），但不能同步别的班的；退出班级后这些记录必须一起消失。
+  assert.deepEqual(teacherBefore.map((x) => x.entityId), ['class-question', 'private-question', 'student-attempt']);
   const studentBefore = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
-  assert.deepEqual(studentBefore.map((x) => x.entityId), ['student-attempt']);
+  assert.deepEqual(studentBefore.map((x) => x.entityId), ['class-question', 'student-attempt']);
 
   // 模拟教师和学生均已被移出班级；历史变更的 userId 仍指向他们。
   store.snapshot().members = [];

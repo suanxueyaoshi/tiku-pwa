@@ -35,14 +35,18 @@ function checksum(str) {
 
 /* ---------------- 导出 ---------------- */
 
-export async function exportBackup({ label: note = '' } = {}) {
+export async function exportBackup({ label: note = '', tables = null } = {}) {
   await data.open();
   const s = await auth.session();
 
+  // 老师文件同步包不带账号/流水/审计；管理员整库备份才带认证字段（原始行）。
+  const allowed = tables ?? (s?.role === 'admin' ? TABLES : TABLES.filter((t) => !['user', 'ledger', 'audit'].includes(t)));
   const dump = {};
   const counts = {};
-  for (const t of TABLES) {
-    dump[t] = (await data.list(t, { limit: 100000, includeDeleted: true })).rows;
+  for (const t of allowed) {
+    dump[t] = t === 'user'
+      ? await data.exportRowsRaw(t, { includeDeleted: true })
+      : (await data.list(t, { limit: 100000, includeDeleted: true })).rows;
     counts[t] = dump[t].length;
   }
 
@@ -193,13 +197,15 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
   const restored = {};
 
   for (const t of TABLES) {
+    // 只处理备份包里真实存在的表：老师同步包不含账号/流水，管理员恢复时不能把它清空。
+    if (!db.tables || !Object.prototype.hasOwnProperty.call(db.tables, t)) continue;
     const rows = db.tables[t] ?? [];
     if (mode === 'replace') {
       // 清空该表（含已删）
       const existing = await data.list(t, { limit: 100000, includeDeleted: true });
       for (const row of existing.rows) await data.hardDelete(t, row.id);
     }
-    for (const row of rows) await data.hardPut(t, row, { source: 'backup' });
+    for (const row of rows) await data.restorePut(t, row);
     restored[t] = rows.length;
   }
 

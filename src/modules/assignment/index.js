@@ -44,12 +44,10 @@ async function teacherAssignment(aid, { adminRead = true } = {}) {
  * （跨设备时新设备可能没有名单副本，但登录时云端已下发了班级）。
  */
 async function studentClassIds(s) {
-  const ids = new Set((s.user?.classIds ?? []).map(String));
+  // 学生可见的班级列表本身就是"当前在班"的权威来源（数据层按名单过滤，且已脱敏）。
   const classes = await klass.list().catch(() => []);
-  for (const c of classes) {
-    if ((c.members ?? []).some((m) => m.studentId === s.user.id)) ids.add(String(c.id));
-  }
-  return ids;
+  if (classes.length) return new Set(classes.map((c) => String(c.id)));
+  return new Set((s.user?.classIds ?? []).map(String));
 }
 
 /**
@@ -58,6 +56,8 @@ async function studentClassIds(s) {
  */
 async function assertVisibleToStudent(s, a) {
   if (s.role !== 'student') return;
+  // 云端拉取但班级 ID 尚未映射到本地时，明确不可见，绝不把空 classIds 当成"全校作业"。
+  if (a.classMappingPending && !(a.classIds ?? []).length) throw fail('E_FORBIDDEN', '这份作业尚未完成班级绑定');
   const target = (a.classIds ?? []).map(String);
   if (!target.length) return; // 全校作业
   const mine = await studentClassIds(s);
@@ -167,14 +167,13 @@ export async function listForStudent() {
   const s = await me();
   if (s.role !== 'student') return [];
   const classes = await klass.list().catch(() => []);
-  const myClassIds = classes
-    .filter((c) => (c.members ?? []).some((m) => m.studentId === s.user.id))
-    .map((c) => c.id);
-  const ids = myClassIds.length ? myClassIds : (s.classIds ?? []);
+  const myClassIds = classes.map((c) => c.id);
+  const ids = myClassIds.length ? myClassIds : (s.user?.classIds ?? []);
 
   const { rows } = await data.list('assignment', { limit: 500 });
   return rows
     .filter((r) => !r.closed)
+    .filter((r) => !(r.classMappingPending && !(r.classIds ?? []).length))
     .filter((r) => (r.classIds ?? []).length === 0 || (r.classIds ?? []).some((x) => ids.includes(x)))
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }

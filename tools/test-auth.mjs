@@ -48,7 +48,7 @@ await test('建号：管理员登录后可创建账号，密码不落明文', as
     role: 'teacher', name: '张老师', account: teacherAccount, password: teacherPassword,
   });
   teacherId = t.id;
-  const row = await data.get('user', teacherId);
+  const row = await data.getUserAuth(teacherId);
   assert.ok(row.passwordHash && row.salt, '应有哈希与盐');
   assert.equal(row.password, undefined, '不能有明文密码');
   assert.ok(!JSON.stringify(row).includes(teacherPassword), '整行里不该出现密码原文');
@@ -96,7 +96,7 @@ await test('连续错 5 次：锁定，且正确密码也进不去', async () =>
     () => auth.loginTeacher({ account: teacherAccount, password: teacherPassword }),
     (e) => e.code === 'E_LOCKED',
   );
-  await data.put('user', { id: teacherId, lockedUntil: 0, failedCount: 0 });
+  await data.resetUserLoginState(teacherId);
 });
 
 await test('会话：session() 能读回，logout() 之后为 null', async () => {
@@ -151,10 +151,10 @@ await test('权限 can()：本人可改、他人不可改、管理员也不可�
 
 await test('停用后：登录被拒；已有会话也失效', async () => {
   await auth.loginTeacher({ account: teacherAccount, password: teacherPw });
-  await data.put('user', { id: teacherId, status: 'disabled' });
+  await data.updateUserCredentials(teacherId, { status: 'disabled' });
   assert.equal(await auth.session(), null, '会话应立刻失效');
   await assert.rejects(() => auth.loginTeacher({ account: teacherAccount, password: teacherPw }), (e) => e.code === 'E_DISABLED');
-  await data.put('user', { id: teacherId, status: 'active' });
+  await data.updateUserCredentials(teacherId, { status: 'active' });
 });
 
 console.log(`\\n通过 ${passed} 项\\n`);

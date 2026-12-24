@@ -58,11 +58,11 @@ function fail(code, message) {
 
 export async function countUsers() {
   await data.open();
-  return (await data.list('user', { limit: 1000 })).total;
+  return data.countUsers();
 }
 
 /** 仅内部使用：写入一条账号记录；权限由公开入口或首次初始化入口负责。 */
-async function createUserRecord({ role, name, account, password, mustChangePassword = true }) {
+async function createUserRecord({ role, name, account, password, mustChangePassword = true }, { mode = 'admin' } = {}) {
   await data.open();
   if (!['admin', 'teacher', 'student'].includes(role)) throw fail('E_VALIDATION', '角色不对');
   if (role !== 'student') {
@@ -70,8 +70,10 @@ async function createUserRecord({ role, name, account, password, mustChangePassw
     if (!password) password = randomPassword();
     if (weak(password)) throw fail('E_WEAK_PASSWORD', '密码至少 8 位，且不能全是数字');
   }
-  const exists = await data.list('user', { where: { account }, limit: 1 });
-  if (exists.total) throw fail('E_CONFLICT', '这个手机号已经建过账号了');
+  if (account) {
+    const exists = await data.findUserAuthByAccount(account);
+    if (exists) throw fail('E_CONFLICT', '这个手机号已经建过账号了');
+  }
 
   const salt = randomSalt();
   const row = {
@@ -86,7 +88,7 @@ async function createUserRecord({ role, name, account, password, mustChangePassw
     lockedUntil: 0,
     status: 'active',
   };
-  const { id: uid } = await data.put('user', row);
+  const uid = await data.createUserRow(row, { mode });
   return { id: uid, account, initialPassword: password ?? null };
 }
 
@@ -106,8 +108,7 @@ function randomPassword() {
 /* ---------------- 登录 ---------------- */
 
 async function findByAccount(account) {
-  const { rows } = await data.list('user', { where: { account }, limit: 1 });
-  return rows[0] ?? null;
+  return data.findUserAuthByAccount(account);
 }
 
 async function verify(user, password) {
@@ -146,11 +147,11 @@ export async function loginTeacher({ account, password }) {
   if (!ok) {
     const failedCount = (user.failedCount ?? 0) + 1;
     const lockedUntil = failedCount >= MAX_FAILED ? Date.now() + LOCK_MS : 0;
-    await data.put('user', { id: user.id, failedCount, lockedUntil });
+    await data.updateUserCredentials(user.id, { failedCount, lockedUntil });
     throw fail(lockedUntil ? 'E_LOCKED' : 'E_AUTH', lockedUntil ? '错误次数过多，请 10 分钟后再试' : '账号或密码不对');
   }
 
-  await data.put('user', { id: user.id, failedCount: 0, lockedUntil: 0 });
+  await data.updateUserCredentials(user.id, { failedCount: 0, lockedUntil: 0 });
   return { user: { id: user.id, name: user.name, role: user.role }, session: await startSession(user) };
 }
 
@@ -160,20 +161,18 @@ export async function loginStudent({ joinCode, studentId }) {
   await data.open();
   const code = normalizeCode(joinCode);
   if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
-  // joinCode 有 IndexedDB 索引；只取匹配班级，不扫描全校班级及名单。
-  const matches = await data.byIndex('class', 'joinCode', code, 2);
-  const cls = matches.find((r) => normalizeCode(r.joinCode) === code && !r.archivedAt);
+  // 登录前按班级码走专用解析：普通 class 读取不向未登录者暴露邀请码和花名册。
+  const cls = await data.resolveClassByJoinCode(code);
   if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
 
   const member = (cls.members ?? []).find((m) => m.studentId === studentId);
   if (!member) throw fail('E_AUTH', '名单里没有这个人');
 
-  let user = null;
-  try { user = await data.get('user', studentId); } catch { user = null; }
+  const user = await data.getUserAuth(studentId);
   if (user && user.status !== 'active') throw fail('E_DISABLED', '账号已停用');
 
   if (!user) {
-    await data.put('user', {
+    await data.createUserRow({
       id: studentId,
       role: 'student',
       name: member.name,
@@ -182,9 +181,9 @@ export async function loginStudent({ joinCode, studentId }) {
       classIds: [cls.id],
       status: 'active',
       mustChangePassword: false,
-    });
+    }, { mode: 'student-join', classId: cls.id, studentId });
   } else if (!(user.classIds ?? []).includes(cls.id)) {
-    await data.put('user', { id: studentId, classIds: [...(user.classIds ?? []), cls.id] });
+    await data.updateStudentClass(studentId, cls.id);
   }
 
   let session;
@@ -248,7 +247,7 @@ export async function session() {
   if (!s || !s.userId) return null;
   if (s.expiresAt < Date.now()) { await logout(); return null; }
 
-  const user = await data.get('user', s.userId).catch(() => null);
+  const user = await data.getUserAuth(s.userId);
   if (!user || user.status !== 'active') { await logout(); return null; }
   // 改角色 / 改密码后，旧会话里存的 role 会与用户表不一致 → 立即失效
   if (user.role !== s.role) { await logout(); return null; }
@@ -274,12 +273,12 @@ export async function changePassword(oldPassword, newPassword) {
   if (!s) throw fail('E_AUTH', '请先登录');
   if (weak(newPassword)) throw fail('E_WEAK_PASSWORD', '密码至少 8 位，且不能全是数字');
 
-  const user = await data.get('user', s.user.id);
+  const user = await data.getUserAuth(s.user.id);
+  if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
   if (user.passwordHash && !(await verify(user, oldPassword ?? ''))) throw fail('E_AUTH', '原密码不对');
 
   const salt = randomSalt();
-  await data.put('user', {
-    id: user.id,
+  await data.updateUserCredentials(user.id, {
     salt: b64(salt),
     passwordHash: await hashPassword(newPassword, salt),
     mustChangePassword: false,
@@ -291,13 +290,12 @@ export async function changePassword(oldPassword, newPassword) {
 export async function adminResetPassword(userId) {
   const s = await session();
   if (!s || s.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能重置密码');
-  const target = await data.get('user', userId);
+  const target = await data.getUserAuth(userId);
   if (!target) throw fail('E_NOT_FOUND', '没有这个账号');
 
   const initialPassword = randomPassword();
   const salt = randomSalt();
-  await data.put('user', {
-    id: userId,
+  await data.updateUserCredentials(userId, {
     salt: b64(salt),
     passwordHash: await hashPassword(initialPassword, salt),
     mustChangePassword: true,
@@ -344,10 +342,21 @@ export function setCurrentSession(s) {
 }
 
 /** 首次启动：系统里没有任何账号时，由使用者自己创建管理员。 */
-export async function bootstrapAdmin({ name, account, password }) {
-  await data.open();
-  if ((await countUsers()) > 0) throw fail('E_CONFLICT', '已经初始化过了');
-  return createUserRecord({ role: 'admin', name, account, password, mustChangePassword: false });
+let bootstrapChain = Promise.resolve();
+
+/**
+ * 首次启动：系统里没有任何账号时，由使用者自己创建管理员。
+ * 串行化 bootstrap，避免并发/重复点击时 count-then-create 的竞态；
+ * data.createUserRow({mode:'bootstrap'}) 在写入前再查一次账号数。
+ */
+export function bootstrapAdmin(input) {
+  const run = async () => {
+    await data.open();
+    if ((await data.countUsers()) > 0) throw fail('E_CONFLICT', '已经初始化过了');
+    return createUserRecord({ ...input, role: 'admin', mustChangePassword: false }, { mode: 'bootstrap' });
+  };
+  bootstrapChain = bootstrapChain.then(run, run);
+  return bootstrapChain;
 }
 
 export function describe() {

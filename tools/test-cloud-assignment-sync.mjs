@@ -32,6 +32,11 @@ define('fetch', async (url, opts) => {
 await data.open({ adapter: createMemoryAdapter() });
 data.setActor({ id: 'u_teacher', role: 'teacher', name: '老师' });
 const cloud = await import('../src/modules/cloud-client/index.js?cas=' + Date.now());
+const classMapping = await import('../src/modules/class/mapping.js?cas=' + Date.now());
+
+// 建立本地班级并显式绑定到云端班级 c1；没有绑定就不允许把本地 ID 当云端 ID。
+await data.put('class', { id: 'local-class', name: '本地班', members: [] });
+await classMapping.bindClass('local-class', 'c1');
 
 let passed = 0;
 async function test(name, fn) {
@@ -88,6 +93,45 @@ await test('pull 的删除变更走软删，不物理删', async () => {
   assert.equal(await data.get('assignment', 'a_cloud'), null);
   const trashed = await data.trash('assignment');
   assert.ok(trashed.some((x) => x.id === 'a_cloud' && x.deleted), '软删行应在回收站里');
+});
+
+async function setTeacherCloudUser() {
+  store.set(KEY, JSON.stringify({ ...JSON.parse(store.get(KEY)), user: { id: 'u_teacher', role: 'teacher' } }));
+}
+
+await test('没有映射的本地班级：明确跳过并报告 unmapped，不冒充云端班', async () => {
+  data.setActor({ id: 'u_teacher', role: 'teacher', name: '老师' });
+  setTeacherCloudUser();
+  await data.put('assignment', { id: 'a_unmapped', title: '未绑定班作业', classIds: ['local-nomap'], visibility: 'school' });
+  pushed = [];
+  const r = await cloud.pushMine();
+  assert.equal(pushed.some((x) => x.entity === 'assignment' && x.entityId === 'a_unmapped'), false, '未建立映射的作业不应被推送');
+  assert.ok((r.unmapped ?? []).some((x) => x.entityId === 'a_unmapped'), '应报告 unmapped');
+});
+
+await test('部分映射的本地班级：整条跳过并报告，不能只推已映射的班', async () => {
+  data.setActor({ id: 'u_teacher', role: 'teacher', name: '老师' });
+  setTeacherCloudUser();
+  await data.put('assignment', { id: 'a_partial', title: '部分映射作业', classIds: ['local-class', 'local-nomap'], visibility: 'school' });
+  pushed = [];
+  const r = await cloud.pushMine();
+  assert.equal(pushed.some((x) => x.entity === 'assignment' && x.entityId === 'a_partial'), false, '部分映射的作业不应被推送');
+  assert.ok((r.unmapped ?? []).some((x) => x.entityId === 'a_partial' && x.missing.includes('local-nomap')), '应报告缺映射的班级');
+  await data.hardDelete('assignment', 'a_partial');
+});
+
+await test('多班作业：每个本地班映射到各自云端班，外层带 classIds', async () => {
+  data.setActor({ id: 'u_teacher', role: 'teacher', name: '老师' });
+  setTeacherCloudUser();
+  await data.put('class', { id: 'local-class-2', name: '本地二班', members: [] });
+  await classMapping.bindClass('local-class-2', 'c2');
+  await data.put('assignment', { id: 'a_multi', title: '多班作业', classIds: ['local-class', 'local-class-2'], visibility: 'school' });
+  pushed = [];
+  await cloud.pushMine();
+  const m = pushed.find((x) => x.entity === 'assignment' && x.entityId === 'a_multi');
+  assert.ok(m, '多班作业应被推送');
+  assert.deepEqual(m.classIds, ['c1', 'c2'], '本地班应映射成两个云端班');
+  assert.equal(m.classId, 'c1');
 });
 
 console.log(`\n通过 ${passed} 项\n`);

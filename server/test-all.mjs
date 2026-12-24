@@ -11,6 +11,7 @@ const steps = [
   ['pull-membership', 'test-pull-membership.mjs'],
   ['sync', 'test-sync.mjs'],
   ['assignment-sync', 'test-sync-assignment.mjs'],
+  ['multiclass-sync', 'test-sync-multiclass.mjs'],
   ['pglite', 'test-pglite.mjs'],
 ];
 let failed = 0;

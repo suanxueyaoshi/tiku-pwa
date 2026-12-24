@@ -25,7 +25,8 @@ async function me() {
 
 export async function exportPackage() {
   await me();
-  const r = await migrate.exportBackup({ label: '多设备同步' });
+  // 文件同步包不带账号/流水/审计；班级与作业三表由 data 层按归属过滤。
+  const r = await migrate.exportBackup({ label: '多设备同步', tables: TABLES });
   return { ...r, fileName: r.fileName.replace('数据备份', '同步包').replace('备份', '同步包') };
 }
 
@@ -45,7 +46,8 @@ export async function mergePackage(bytes) {
       if (!row?.id) continue;
       const old = local.get(row.id);
       if (old && (old.updatedAt ?? 0) >= (row.updatedAt ?? 0)) { skipped[table] = (skipped[table] ?? 0) + 1; continue; }
-      await data.hardPut(table, row);
+      // class 走教师本人班级专用合并；作业三表走云同步同款归属校验；其余按所有者硬写。
+      await data.applySyncRow(table, row);
       n += 1;
     }
     merged[table] = n;

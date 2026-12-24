@@ -1849,6 +1849,36 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
+    },
+    {
+      "id": "test-user-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "user 表敏感字段/建号/首管理员/学生建档边界的纯逻辑测试"
+    },
+    {
+      "id": "test-class-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "班级表读取投影与写入归属边界的纯逻辑测试"
+    },
+    {
+      "id": "test-hard-ops.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "硬操作/云回放/备份恢复/班级同步授权边界的纯逻辑测试"
+    },
+    {
+      "id": "test-class-mapping.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "本地与云端班级 ID 映射、多班/多设备/历史隔离的纯逻辑测试"
+    },
+    {
+      "id": "test-file-sync-class.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "文件版同步包班级归属合并的纯逻辑测试"
     }
   ]
 }

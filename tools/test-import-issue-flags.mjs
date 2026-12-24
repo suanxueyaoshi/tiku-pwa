@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
+import { seedDemo } from './fixtures-demo.mjs';
 import { createDrafts } from '../src/modules/importer/index.js';
 
 let pass = 0;
@@ -13,7 +14,7 @@ const test = async (name, fn) => {
 };
 
 await data.open({ adapter: createMemoryAdapter() });
-await auth.createUser({ role: 'teacher', name: '张老师', account: '13800000001', password: 'zhang12345' });
+await seedDemo(auth);
 await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 
 await test('同题两路图：只报一条提示，走现有 warnings 通道', async () => {

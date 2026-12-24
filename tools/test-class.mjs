@@ -67,10 +67,11 @@ await test('换班级码：老班级码立刻失效', async () => {
   assert.ok((await klass.resolveByCode(joinCode)).members.length === 3);
 });
 
-await test('别人的班管不了（E_FORBIDDEN）', async () => {
+await test('别人的班管不了（越权被拒）', async () => {
   await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
-  await assert.rejects(() => klass.get(cid), (e) => e.code === 'E_FORBIDDEN');
-  await assert.rejects(() => klass.addMembersText(cid, '王五'), (e) => e.code === 'E_FORBIDDEN');
+  const denied = (e) => e.code === 'E_FORBIDDEN' || e.code === 'E_NOT_FOUND';
+  await assert.rejects(() => klass.get(cid), denied);
+  await assert.rejects(() => klass.addMembersText(cid, '王五'), denied);
 });
 
 await test('移出成员', async () => {

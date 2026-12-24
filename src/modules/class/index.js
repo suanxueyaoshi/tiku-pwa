@@ -42,29 +42,12 @@ async function mustOwn(classId) {
 /* ---------------- 读 ---------------- */
 
 export async function list() {
-  const s = await me();
+  await me();
+  // 数据层已按角色过滤：管理员看全部，教师看自己管理的班，学生只看本人班级且已脱敏。
   const { rows } = await data.list('class', { limit: 200 });
-  const visible = s.role === 'admin'
-    ? rows
-    : s.role === 'student'
-      // 学生只能看到"我在里面的班"
-      ? rows.filter((c) => (c.members ?? []).some((m) => m.studentId === s.user.id))
-      : rows.filter((c) => (c.teacherIds ?? []).includes(s.user.id));
-  const active = visible
+  return rows
     .filter((c) => !c.archivedAt)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-
-  // 学生端只需要班级身份信息；邀请码和完整花名册仅限班级管理/入班流程。
-  // 不把 joinCode、members 或教师内部字段随普通班级列表暴露给学生。
-  if (s.role === 'student') {
-    return active.map((c) => ({
-      id: c.id,
-      name: c.name,
-      grade: c.grade ?? '',
-      archivedAt: c.archivedAt ?? null,
-    }));
-  }
-  return active;
 }
 
 export async function get(classId) {
@@ -76,9 +59,8 @@ export async function resolveByCode(code) {
   const c = normalizeCode(code);
   if (!isCodeValid(c)) throw fail('E_AUTH', MSG.codeInvalid);
   await data.open();
-  // joinCode 有 IndexedDB 索引；只取匹配班级，不把全校班级及名单装入内存。
-  const matches = await data.byIndex('class', 'joinCode', c, 2);
-  const cls = matches.find((r) => normalizeCode(r.joinCode) === c && !r.archivedAt);
+  // 登录前专用解析：返回本班名单，但只限进班流程内部使用，不含成绩。
+  const cls = await data.resolveClassByJoinCode(c);
   if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
   return {
     id: cls.id,
@@ -158,6 +140,7 @@ export async function transferStudent(studentId, fromClassId, toClassId) {
   await data.put('class', { id: fromClassId, members: (from.members ?? []).filter((m) => m.studentId !== studentId) });
   const to = await data.get('class', toClassId);
   await data.put('class', { id: toClassId, members: (to.members ?? []).concat([moved]) });
+  await data.moveStudentClass(studentId, fromClassId, toClassId);
   return { ok: true };
 }
 

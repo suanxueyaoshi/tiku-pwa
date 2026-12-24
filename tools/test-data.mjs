@@ -128,7 +128,7 @@ await test('班级表不能绕过班级模块的教师归属保护', async () =>
   assert.deepEqual((await data.get('class', id)).teacherIds, ['t_0001'], '普通教师创建班级时归属必须由数据层写死');
   data.setActor(li);
   await assert.rejects(() => data.put('class', { id, name: '被改写的班级' }), (e) => e.code === 'E_FORBIDDEN');
-  await assert.rejects(() => data.remove('class', id), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.remove('class', id), (e) => e.code === 'E_FORBIDDEN' || e.code === 'E_NOT_FOUND');
   data.setActor(zhang);
   assert.equal((await data.get('class', id)).name, '张老师的班');
 });
