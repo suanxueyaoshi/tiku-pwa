@@ -76,8 +76,9 @@ export async function resolveByCode(code) {
   const c = normalizeCode(code);
   if (!isCodeValid(c)) throw fail('E_AUTH', MSG.codeInvalid);
   await data.open();
-  const { rows } = await data.list('class', { limit: 200 });
-  const cls = rows.find((r) => normalizeCode(r.joinCode) === c && !r.archivedAt);
+  // joinCode 有 IndexedDB 索引；只取匹配班级，不把全校班级及名单装入内存。
+  const matches = await data.byIndex('class', 'joinCode', c, 2);
+  const cls = matches.find((r) => normalizeCode(r.joinCode) === c && !r.archivedAt);
   if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
   return {
     id: cls.id,
