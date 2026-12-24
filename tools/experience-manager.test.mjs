@@ -220,6 +220,13 @@ try {
   mkdirSync(join(portHome, 'logs'), { recursive: true });
   writeFileSync(join(portRelease, 'server', 'src', 'app.js'), '// synthetic');
   writeFileSync(join(portHome, 'active.json'), JSON.stringify({ sha: 'test', releaseDir: portRelease }));
+  // A second start with alternate ports must not overwrite the first instance's runtime record.
+  const existingRuntime = { instanceId: '12345678-1234-1234-1234-123456789012', sha: 'a'.repeat(40), apiPid: 12345, webPid: 12346, apiPort: 18765, webPort: 15177 };
+  const runtimeFile = join(portHome, 'runtime.json');
+  writeFileSync(runtimeFile, JSON.stringify(existingRuntime));
+  await assert.rejects(() => startExperience({ home: portHome, apiPort: 18766, webPort: 15178 }), /已有体验运行记录/);
+  assert.deepEqual(JSON.parse(readFileSync(runtimeFile, 'utf8')), existingRuntime, 'existing runtime record must remain unchanged');
+  rmSync(runtimeFile);
   const occupied = net.createServer();
   await new Promise((resolve, reject) => { occupied.once('error', reject); occupied.listen(0, '127.0.0.1', resolve); });
   const occupiedPort = occupied.address().port;
