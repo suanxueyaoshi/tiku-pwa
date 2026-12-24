@@ -26,7 +26,7 @@ const LOCK_WAIT_MS = 120000;
 function processStartToken(pid) {
   if (!Number.isInteger(pid) || pid < 1) return null;
   if (process.platform === 'win32') {
-    const probe = "$ErrorActionPreference='Stop'; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = " + pid + "'; if ($null -ne $p) { [string]$p.CreationDate.ToFileTimeUtc() }";
+    const probe = "$ErrorActionPreference='Stop'; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = " + pid + "'; if ($null -ne $p) { ([DateTime]$p.CreationDate).ToFileTimeUtc().ToString() }";
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
       encoding: 'utf8', windowsHide: true, timeout: 10000,
     });
