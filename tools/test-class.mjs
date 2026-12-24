@@ -44,21 +44,6 @@ await test('resolveByCode：只回名单，不含成绩字段', async () => {
   assert.equal(JSON.stringify(out).includes('score'), false);
 });
 
-await test('班级码查询：目标班级不在前 200 条时仍可直接命中', async () => {
-  // 旧实现只取最新 200 个班级再遍历；大量班级时，较早创建的班会无法被找到。
-  for (let i = 0; i < 205; i++) {
-    await data.put('class', {
-      id: `lookup_stress_${i}`,
-      name: `索引压力班级 ${i}`,
-      grade: '测试',
-      joinCode: (0xA0000000 + i).toString(16).toUpperCase(),
-      members: [],
-    });
-  }
-  const found = await klass.resolveByCode((await klass.get(cid)).joinCode);
-  assert.equal(found.id, cid, '索引查询必须找到早于最新 200 个班级创建的目标班');
-});
-
 await test('班级码归一化：带横杠、小写、空格都能用', async () => {
   const c = await klass.get(cid);
   const raw = `${c.joinCode.slice(0, 4).toLowerCase()}-${c.joinCode.slice(4).toLowerCase()}`;
@@ -138,5 +123,21 @@ await test('学生能看到自己的班（list 对学生按名单过滤）', asy
   await auth.logout();
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
+
+await test('班级码查询：目标班级不在前 200 条时仍可直接命中', async () => {
+  // 旧实现只取最新 200 个班级再遍历；大量班级时，较早创建的班会无法被找到。
+  for (let i = 0; i < 205; i++) {
+    await data.put('class', {
+      id: `lookup_stress_${i}`,
+      name: `索引压力班级 ${i}`,
+      grade: '测试',
+      joinCode: (0xA0000000 + i).toString(16).toUpperCase(),
+      members: [],
+    });
+  }
+  const found = await klass.resolveByCode((await klass.get(cid)).joinCode);
+  assert.equal(found.id, cid, '索引查询必须找到早于最新 200 个班级创建的目标班');
+});
+
 
 console.log(`\n通过 ${passed} 项\n`);
