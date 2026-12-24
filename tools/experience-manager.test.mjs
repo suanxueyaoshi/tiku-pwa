@@ -62,11 +62,13 @@ try {
     holder.once('error', (error) => { clearTimeout(timeout); reject(error); });
     holder.once('exit', (code) => { if (code !== 0) { clearTimeout(timeout); reject(new Error('lock holder exited: ' + code)); } });
   });
-  await assert.rejects(() => acquireOperationLock(lockHome, 'synthetic-contender', { waitMs: 3000, pollMs: 50 }),
-    (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
-  // Explicitly release the test process only after the contender has been rejected;
-  // avoids a timing race with slow Windows PowerShell process-identity probes.
-  holder.stdin.write('exit');
+  try {
+    await assert.rejects(() => acquireOperationLock(lockHome, 'synthetic-contender', { waitMs: 3000, pollMs: 50 }),
+      (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
+  } finally {
+    // Always release the test child, even if the assertion fails.
+    holder.stdin.write('exit');
+  }
   await new Promise((resolve, reject) => {
     holder.once('error', reject);
     holder.once('exit', (code) => code === 0 ? resolve() : reject(new Error('lock holder exit: ' + code)));
