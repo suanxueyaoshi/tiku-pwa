@@ -278,7 +278,7 @@ export async function submissions(aid) {
 
 /** 作业概况：应交人数、已交、平均分 */
 export async function stats(aid) {
-  const { s, a: assignment } = await teacherAssignment(aid);
+  const { a: assignment } = await teacherAssignment(aid);
   const subs = await submissions(aid);
 
   const classes = await klass.list().catch(() => []);
