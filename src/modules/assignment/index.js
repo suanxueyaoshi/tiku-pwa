@@ -27,11 +27,12 @@ async function me() {
   return s;
 }
 
-async function teacherAssignment(aid) {
+async function teacherAssignment(aid, { adminRead = true } = {}) {
   const s = await me();
   if (s.role === 'student') throw fail('E_FORBIDDEN', '学生不能查看或管理作业成绩');
   const a = await data.get('assignment', aid);
   if (!a) throw fail('E_NOT_FOUND', '找不到这份作业');
+  if (s.role === 'admin' && !adminRead) throw fail('E_FORBIDDEN', '管理员查看权限不等于修改教师作业的权限');
   if (s.role !== 'admin' && (a.createdBy ?? a.ownerId) !== s.user.id) {
     throw fail('E_FORBIDDEN', '只能管理自己布置的作业');
   }
@@ -136,13 +137,13 @@ export async function create({ title = '', paperId, classIds = [], dueAt = null,
 }
 
 export async function close(aid) {
-  await teacherAssignment(aid);
+  await teacherAssignment(aid, { adminRead: false });
   await data.put('assignment', { id: aid, closed: true });
   return { ok: true };
 }
 
 export async function remove(aid) {
-  await teacherAssignment(aid);
+  await teacherAssignment(aid, { adminRead: false });
   await data.remove('assignment', aid);
   return { ok: true };
 }
