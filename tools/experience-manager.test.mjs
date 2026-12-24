@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, toGnuTarPath, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome, verifyOwnedServiceProcess } from './experience-manager.mjs';
+import { assertOwnedExperienceHome, cleanupOwnedTemporaryPath, initializeExperienceHome, isInside, rollbackExperience, archiveExtractionEnv, toGnuTarPath, safeChildEnv, seedExperienceData, startExperience, stopExperience, validateExperienceHome, acquireOperationLock, verifyOwnedServiceProcess } from './experience-manager.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'tiku-experience-manager-'));
 try {
@@ -37,6 +37,51 @@ try {
       spawnSync('taskkill', ['/PID', String(probeChild.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
     }
   }
+
+
+  // 跨进程互斥：持锁子进程运行期间，第二个进程必须超时拒绝；持锁进程退出后可安全回收。
+  const lockHome = join(root, 'lock-home');
+  mkdirSync(lockHome);
+  const lockModuleUrl = new URL('./experience-manager.mjs', import.meta.url).href;
+  const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); const lock = await acquireOperationLock(process.argv[2], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => setTimeout(resolve, 700)); lock.release();`;
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let holderOutput = '';
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('lock holder did not acquire lock')), 10000);
+    holder.stdout.on('data', (chunk) => {
+      holderOutput += chunk.toString();
+      if (holderOutput.includes('LOCKED')) { clearTimeout(timeout); resolve(); }
+    });
+    holder.once('error', (error) => { clearTimeout(timeout); reject(error); });
+    holder.once('exit', (code) => { if (code !== 0) { clearTimeout(timeout); reject(new Error('lock holder exited: ' + code)); } });
+  });
+  await assert.rejects(() => acquireOperationLock(lockHome, 'synthetic-contender', { waitMs: 80, pollMs: 20 }),
+    (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
+  await new Promise((resolve, reject) => {
+    holder.once('error', reject);
+    holder.once('exit', (code) => code === 0 ? resolve() : reject(new Error('lock holder exit: ' + code)));
+  });
+  const recoveredLock = await acquireOperationLock(lockHome, 'after-holder-exit', { waitMs: 1000, pollMs: 10 });
+  recoveredLock.release();
+  assert.equal(existsSync(join(lockHome, '.experience-manager.lock')), false);
+
+  // 同 PID 但启动身份不同代表 PID 已被重用；只回收经进程启动时间证明为陈旧的锁。
+  const reusedPidLock = join(lockHome, '.experience-manager.lock');
+  mkdirSync(reusedPidLock);
+  writeFileSync(join(reusedPidLock, 'owner.json'), JSON.stringify({
+    pid: process.pid, processStartToken: 'definitely-not-this-process-start', token: '12345678-1234-1234-1234-123456789012',
+    operation: 'synthetic-stale-pid-reuse',
+  }));
+  const afterPidReuse = await acquireOperationLock(lockHome, 'after-pid-reuse', { waitMs: 1000, pollMs: 10 });
+  afterPidReuse.release();
+  assert.equal(existsSync(reusedPidLock), false);
+
+  // 不自动回收缺少 owner.json 的半初始化锁，避免删除刚创建但尚未写完的锁。
+  const incompleteLock = join(lockHome, '.experience-manager.lock');
+  mkdirSync(incompleteLock);
+  await assert.rejects(() => acquireOperationLock(lockHome, 'incomplete-lock', { waitMs: 50, pollMs: 10 }),
+    (error) => error.code === 'EXPERIENCE_LOCK_BUSY');
+  rmdirSync(incompleteLock);
 
   const app = join(root, 'app'), home = join(root, 'experience');
   mkdirSync(app);
