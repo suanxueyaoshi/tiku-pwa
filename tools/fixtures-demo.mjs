@@ -7,8 +7,17 @@ export const DEMO_ACCOUNTS = [
 
 export async function seedDemo(auth) {
   if ((await auth.countUsers()) > 0) return { seeded: false };
-  for (const a of DEMO_ACCOUNTS) {
-    await auth.createUser({ role: a.role, name: a.name, account: a.account, password: a.password, mustChangePassword: false });
+  const [admin, ...teachers] = DEMO_ACCOUNTS;
+  await auth.bootstrapAdmin({
+    name: admin.name, account: admin.account, password: admin.password,
+  });
+  await auth.loginTeacher({ account: admin.account, password: admin.password });
+  for (const a of teachers) {
+    await auth.createUser({
+      role: a.role, name: a.name, account: a.account,
+      password: a.password, mustChangePassword: false,
+    });
   }
+  await auth.logout();
   return { seeded: true };
 }
