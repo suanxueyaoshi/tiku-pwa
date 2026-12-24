@@ -42,8 +42,10 @@ console.log('\n云同步作业分派测试\n');
 
 await test('布置的作业被 push（entity=assignment，带云端班 id）', async () => {
   await data.put('assignment', { id: 'a1', title: '作业一', classIds: ['local-class'], visibility: 'school' });
-  await data.put('attempt', { id: 't1', assignmentId: 'a1', ownerId: 's_x', studentName: '小明' });
-  await data.put('assignmentSubmission', { id: 's1', assignmentId: 'a1', ownerId: 's_x', studentId: 's_x', visibility: 'school' });
+  data.setActor({ id: 's_x', role: 'student', name: '小明' });
+  await data.put('attempt', { id: 't1', assignmentId: 'a1', studentName: '小明' });
+  await data.put('assignmentSubmission', { id: 's1', assignmentId: 'a1', studentId: 's_x', visibility: 'school' });
+  data.setActor({ id: 'u_teacher', role: 'teacher', name: '老师' });
   pushed = [];
   await cloud.pushMine();
   const a = pushed.find((x) => x.entity === 'assignment' && x.entityId === 'a1');
