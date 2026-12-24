@@ -116,3 +116,9 @@ GitHub CLI 版本兼容性：归档下载通过 `gh api` 的标准输出捕获�
 - 非 Windows 平台通过进程命令行和 lsof 监听 PID 双重核验；缺少可用证据时 fail closed。
 - API 与 Web 两个进程均完成核验后才开始终止；避免只验证一个进程就先停止另一个。
 - 合成测试在 Windows 上启动独立临时 Node HTTP 服务，验证正确 PID/端口/脚本匹配，并验证错误端口或错误脚本被拒绝。
+
+
+### Windows stop PID 探针插值修复（2026-12-24）
+- 最新 Windows 本机复验发现，正确 PID/端口/脚本组合被拒绝：PowerShell 探针中的 PID、端口和 Base64 脚本值曾使用普通 JavaScript 双引号字符串，导致 `\u0024{...}` 未插值并被原样传给 PowerShell。
+- 已改为 JavaScript 模板字符串，将三个受控数值/编码值在构造探针时明确插入；PowerShell 仍只接收 Base64 编码的预期脚本路径，且必须同时验证 node.exe、命令行脚本路径及 127.0.0.1 监听 PID。
+- 修复提交：`790bcdafe3f80ccecb4da2eba8517c22ffc9aa99`。新增代码尚未获得 Windows 本机复验；必须重新运行完整合成测试，确认正确组合通过、错误端口和错误脚本拒绝后，才可继续 prepare/API 回退实测。
