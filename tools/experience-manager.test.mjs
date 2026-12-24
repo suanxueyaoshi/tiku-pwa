@@ -43,7 +43,7 @@ try {
   const lockHome = join(root, 'lock-home');
   mkdirSync(lockHome);
   const lockModuleUrl = new URL('./experience-manager.mjs', import.meta.url).href;
-  const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); const lock = await acquireOperationLock(process.argv[2], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => setTimeout(resolve, 700)); lock.release();`;
+  const holderCode = `const { acquireOperationLock } = await import(${JSON.stringify(lockModuleUrl)}); const lock = await acquireOperationLock(process.argv[1], 'synthetic-holder'); console.log('LOCKED'); await new Promise((resolve) => setTimeout(resolve, 700)); lock.release();`;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', holderCode, lockHome], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let holderOutput = '';
   await new Promise((resolve, reject) => {
