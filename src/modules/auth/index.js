@@ -61,8 +61,8 @@ export async function countUsers() {
   return (await data.list('user', { limit: 1000 })).total;
 }
 
-/** 建号：只有管理员（或系统初始化）能调 */
-export async function createUser({ role, name, account, password, mustChangePassword = true }) {
+/** 仅内部使用：写入一条账号记录；权限由公开入口或首次初始化入口负责。 */
+async function createUserRecord({ role, name, account, password, mustChangePassword = true }) {
   await data.open();
   if (!['admin', 'teacher', 'student'].includes(role)) throw fail('E_VALIDATION', '角色不对');
   if (role !== 'student') {
@@ -88,6 +88,13 @@ export async function createUser({ role, name, account, password, mustChangePass
   };
   const { id: uid } = await data.put('user', row);
   return { id: uid, account, initialPassword: password ?? null };
+}
+
+/** 普通建号入口必须恢复并验证真实管理员会话。 */
+export async function createUser(input) {
+  const s = await session();
+  if (!s || s.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能创建账号');
+  return createUserRecord(input);
 }
 
 function randomPassword() {
@@ -339,7 +346,7 @@ export function setCurrentSession(s) {
 export async function bootstrapAdmin({ name, account, password }) {
   await data.open();
   if ((await countUsers()) > 0) throw fail('E_CONFLICT', '已经初始化过了');
-  return createUser({ role: 'admin', name, account, password, mustChangePassword: false });
+  return createUserRecord({ role: 'admin', name, account, password, mustChangePassword: false });
 }
 
 export function describe() {
