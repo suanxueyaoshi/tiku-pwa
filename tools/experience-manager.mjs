@@ -31,14 +31,14 @@ function processStartToken(pid) {
       encoding: 'utf8', windowsHide: true, timeout: 10000,
     });
     const token = String(result.stdout || '').trim();
-    return result.status === 0 && /^\\d+$/.test(token) ? token : null;
+    return result.status === 0 && /^\d+$/.test(token) ? token : null;
   }
   const statPath = '/proc/' + pid + '/stat';
   if (existsSync(statPath)) {
     try {
       const stat = readFileSync(statPath, 'utf8');
       const close = stat.lastIndexOf(')');
-      const fields = stat.slice(close + 2).trim().split(/\\s+/);
+      const fields = stat.slice(close + 2).trim().split(/\s+/);
       return fields[19] || null; // Linux /proc: field 22 (starttime).
     } catch { return null; }
   }
