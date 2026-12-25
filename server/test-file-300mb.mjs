@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tiku-300-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') },
+  env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,7 +50,7 @@ try {
     if (sent % (64 * 1024 * 1024) < 8 * 1024 * 1024) console.log(`uploaded ${(sent / 1024 / 1024).toFixed(0)}MB`);
   }
   const done = await call(`/api/files/${init.id}/complete`, { method: 'POST', token: t.token, body: {} });
-  const local = statSync(join(root, 'server', 'data', 'files', init.id)).size;
+  const local = statSync(join(dir, 'data', 'files', init.id)).size;
   assert(done.file.size === size, 'server file size mismatch');
   assert(local === size, 'disk file size mismatch');
   console.log(JSON.stringify({ ok: true, sizeMB: size / 1024 / 1024, received: sent, disk: local, id: init.id }, null, 2));
@@ -58,5 +58,5 @@ try {
   child.kill();
   await new Promise((r) => setTimeout(r, 300));
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  try { if (fileId) rmSync(join(root, 'server', 'data', 'files', fileId), { force: true }); } catch {}
+  try { if (fileId) rmSync(join(dir, 'data', 'files', fileId), { force: true }); } catch {}
 }

@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tiku-file-security-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') },
+  env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
