@@ -459,6 +459,28 @@ function fail(code, message) {
     return { id: row.id, rev: row.rev };
   }
   
+  /**
+   * 写入题目的派生检索索引。管理员可为其获准查看的教师私有题重建索引，
+   * 但索引归属始终从真实题目记录读取，不能由调用方伪造。
+   */
+  async function indexSearchDoc(doc) {
+    if (!doc?.id) throw fail('E_VALIDATION', '检索索引缺少题目 ID');
+    if (actor.role !== 'admin') return put('searchDoc', doc);
+    if (!actor.id) throw fail('E_AUTH', '请先登录');
+    const question = await need().get('question', doc.id);
+    if (!question || question.deleted || !question.ownerId) {
+      throw fail('E_NOT_FOUND', '检索索引对应的有效题目不存在');
+    }
+    const row = {
+      ...doc,
+      ownerId: question.ownerId,
+      visibility: question.visibility ?? 'private',
+      license: question.license ?? 'private',
+    };
+    await need().put('searchDoc', row);
+    return { id: row.id };
+  }
+
   /** 软删；被引用时返回 references（不拦，只提示） */
   async function remove(table, id_) {
     assertSettingsWrite(table, id_);
@@ -1117,6 +1139,7 @@ function fail(code, message) {
     byIndex,
     scan,
     put,
+    indexSearchDoc,
     remove,
     restore,
     trash,

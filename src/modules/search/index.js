@@ -42,7 +42,7 @@ export async function indexQuestion(q) {
   if (!q?.id) return null;
   const doc = buildIndexDoc(q, { conceptNames: await conceptNamesOf(q.conceptIds ?? []) });
   doc.subjectDisplay = displaySubject(q.subject ?? '');
-  await data.put('searchDoc', doc);
+  await data.indexSearchDoc(doc);
   return doc;
 }
 

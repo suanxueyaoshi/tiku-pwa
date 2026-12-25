@@ -40,6 +40,7 @@ export const getMany = (table, ids = []) => layer.getMany(table, ids);
 export const byIndex = (table, name, value, limit = 10000) => layer.byIndex(table, name, value, limit);
 export const scan = (table, opts = {}) => layer.scan(table, opts);
 export const put = (table, obj) => layer.put(table, obj);
+export const indexSearchDoc = (doc) => layer.indexSearchDoc(doc);
 export const remove = (table, id_) => layer.remove(table, id_);
 export const restore = (table, id_) => layer.restore(table, id_);
 export const trash = (table) => layer.trash(table);
