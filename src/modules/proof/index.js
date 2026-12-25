@@ -598,6 +598,10 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     } : {}),
     sourceDocId: merged.sourceDocId ?? '',
     source_file: merged.sourceFileName || merged.source_file || merged.sourceDocId || '',
+    // 人工确认的原件页定位随题入库；DOCX 跨页题可保存多个原页页码。
+    ...(Number(merged.sourcePage) > 0 ? { sourcePage: Number(merged.sourcePage) } : {}),
+    ...(Array.isArray(merged.sourcePages) ? { sourcePages: merged.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0) } : {}),
+    ...(merged.sourceMappingStatus ? { sourceMappingStatus: merged.sourceMappingStatus } : {}),
     page: merged.page ?? null,
     pageEnd: merged.pageEnd ?? merged.page ?? null,
     difficulty: merged.difficulty ?? 'medium',
