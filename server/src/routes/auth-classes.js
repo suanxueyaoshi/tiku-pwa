@@ -51,8 +51,10 @@ export async function handleAuthClasses(req, res, url) {
   if (req.method === 'POST' && pathname === '/api/admin/bootstrap') {
     if (limited(LOGIN_HITS, 'adminboot:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     if (!ADMIN_BOOTSTRAP_CODE) return json(res, 403, { ok: false, error: 'admin_bootstrap_closed' });
-    if (adminCount() > 0) return json(res, 409, { ok: false, error: 'admin_exists' });
     const b = await readBody(req);
+    // 必须在请求体读取完成后再检查：并发请求可能同时进入 await 之前的旧检查，
+    // 随后各自创建管理员。await 之后到 users.add 之间保持同步执行，单进程内不会交错。
+    if (adminCount() > 0) return json(res, 409, { ok: false, error: 'admin_exists' });
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
     if (!sameSecret(b.code, ADMIN_BOOTSTRAP_CODE)) return json(res, 403, { ok: false, error: 'invalid_bootstrap_code' });
     if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });

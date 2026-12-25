@@ -8,6 +8,7 @@ const steps = [
   ['ai-proxy', 'test-ai-proxy.mjs'],
   ['pg-export', 'scripts/export-pg.mjs'],
   ['security', 'test-security.mjs'],
+  ['admin-bootstrap-race', 'test-admin-bootstrap-race.mjs'],
   ['backup-restore', 'test-backup-restore.mjs'],
   ['roster-removal', 'test-roster-removal.mjs'],
   ['pull-membership', 'test-pull-membership.mjs'],
