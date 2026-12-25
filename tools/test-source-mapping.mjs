@@ -36,7 +36,7 @@ const sameSourceB = {
   sourceMappingStatus: 'teacher-confirmed',
 };
 assert.deepEqual(mergeSourceMapping(sameSourceA, sameSourceB), {
-  sourceDocId: 'same-doc', source_file: '', sourcePage: 2, sourcePages: [2, 3],
+  sourceDocId: 'same-doc', source_file: '', sourceFileName: '', sourcePage: 2, sourcePages: [2, 3],
   sourceMappingStatus: 'teacher-confirmed', sourceCrop: '', sourceCropPage: null, bbox: null,
 });
 assert.equal(mergeSourceMapping(
@@ -87,3 +87,11 @@ assert.deepEqual(sourceMappingForApproval({
   sourceFileName: '试卷.pdf', sourceDocId: 'pdf-doc',
   source_file: '试卷.pdf', sourceMappingStatus: 'teacher-confirmed',
 });
+
+const retainedKnown = mergeSourceMapping(
+  { sourcePage: 1, sourceMappingStatus: 'pending' },
+  { sourceDocId: 'known-doc', sourcePage: 4, sourceFileName: 'known.pdf', sourceMappingStatus: 'teacher-confirmed' },
+);
+assert.equal(retainedKnown.sourceDocId, 'known-doc');
+assert.equal(retainedKnown.sourceFileName, 'known.pdf');
+assert.equal(retainedKnown.sourceMappingStatus, 'pending');
