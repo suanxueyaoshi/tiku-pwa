@@ -86,11 +86,11 @@ export function sourceMappingForApproval(d = {}) {
       sourceCropPage: d.sourceCropPage ?? d.page ?? null,
       sourceFileName: d.sourceFileName ?? '',
       ...(bbox.length === 4 && bbox.every(Number.isFinite) ? { bbox } : {}),
-      ...(Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
+      ...(Number.isInteger(Number(d.sourceCropVersion)) && Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
     } : {}),
     sourceDocId: d.sourceDocId ?? '',
     source_file: d.sourceFileName || d.source_file || d.sourceDocId || '',
-    ...(Number(d.sourcePage) > 0 ? { sourcePage: Number(d.sourcePage) } : {}),
+    ...(Number.isInteger(Number(d.sourcePage)) && Number(d.sourcePage) > 0 ? { sourcePage: Number(d.sourcePage) } : {}),
     ...(Array.isArray(d.sourcePages)
       ? { sourcePages: d.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0) }
       : {}),
