@@ -249,26 +249,6 @@ export async function handleSync(req, res, url) {
     restored.sessions = [];
     restored.presence = [];
     if (!validSnapshot(restored)) return json(res, 400, { ok: false, error: 'bad_backup_structure' });
-    // 附件字节与 JSON 备份同目录保存。恢复时逐个核对 ID、实际字节数，再把路径
-    // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
-    const attachmentDir = join(dir, b.id + '.files');
-    const filesRoot = join(DATA_DIR, 'files');
-    try {
-      mkdirSync(filesRoot, { recursive: true });
-      for (const row of restored.files) {
-        if (!row || typeof row.id !== 'string' || !row.id || basename(row.id) !== row.id || row.status !== 'ready') {
-          return json(res, 400, { ok: false, error: 'bad_backup_file_record' });
-        }
-        const source = join(attachmentDir, row.id);
-        const actual = statSync(source).size;
-        if (actual !== Number(row.size)) return json(res, 400, { ok: false, error: 'bad_backup_attachment_size' });
-        const destination = join(filesRoot, row.id);
-        copyFileSync(source, destination);
-        row.storageKey = destination;
-      }
-    } catch {
-      return json(res, 400, { ok: false, error: 'backup_attachment_missing' });
-    }
     const currentUsers = snapshot().users || [];
     const currentAdmins = currentUsers.filter((x) => x?.role === 'admin');
     const currentAdmin = currentAdmins.find((x) => x.id === u.id && x.status !== 'disabled');
@@ -290,6 +270,30 @@ export async function handleSync(req, res, url) {
       ...restored.users.filter((x) => !knownAdminIds.has(x.id)),
       ...currentAdmins,
     ];
+    // 旧备份索引只保存相对来源机器的文件路径；恢复到当前 DATA_DIR 时重新定位。
+    restored.backups = (restored.backups ?? []).map((item) => ({
+      ...item, file: join(dir, basename(String(item.file || ''))),
+    }));
+    // 附件字节与 JSON 备份同目录保存。恢复时逐个核对 ID、实际字节数，再把路径
+    // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
+    const attachmentDir = join(dir, b.id + '.files');
+    const filesRoot = join(DATA_DIR, 'files');
+    try {
+      mkdirSync(filesRoot, { recursive: true });
+      for (const row of restored.files) {
+        if (!row || typeof row.id !== 'string' || !row.id || basename(row.id) !== row.id || row.status !== 'ready') {
+          return json(res, 400, { ok: false, error: 'bad_backup_file_record' });
+        }
+        const source = join(attachmentDir, row.id);
+        const actual = statSync(source).size;
+        if (actual !== Number(row.size)) return json(res, 400, { ok: false, error: 'bad_backup_attachment_size' });
+        const destination = join(filesRoot, row.id);
+        copyFileSync(source, destination);
+        row.storageKey = destination;
+      }
+    } catch {
+      return json(res, 400, { ok: false, error: 'backup_attachment_missing' });
+    }
     restoreState(restored);
     // restoreState 会整体替换快照状态；保留本次实际使用的备份索引，
     // 否则下一次校验同一份备份时会错误返回 backup_not_found。
