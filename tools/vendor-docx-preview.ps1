@@ -5,6 +5,8 @@ $docxDir = Join-Path $temp 'docx'
 $zipDir = Join-Path $temp 'jszip'
 $vendor = Join-Path $repo 'src/vendor'
 New-Item -ItemType Directory -Force -Path $docxDir, $zipDir, $vendor | Out-Null
+$targets = @('docx-preview.js', 'docx-preview.css', 'jszip.min.js', 'docx-preview-LICENSE', 'jszip-LICENSE') | ForEach-Object { Join-Path $vendor $_ }
+if ($targets | Where-Object { Test-Path $_ }) { throw 'src/vendor 中已有同名文件；为避免覆盖，脚本已停止。请先核对现有文件。' }
 
 try {
   Write-Host '下载固定版本的 Word 页面预览组件…'
