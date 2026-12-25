@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { sourceMappingOf } from '../src/modules/proof/source-mapping.js';
+import { sourceMappingOf, mergeSourceMapping, splitSourceMapping } from '../src/modules/proof/source-mapping.js';
 
 assert.deepEqual(sourceMappingOf({}), { state: 'missing', label: '缺少原始文件' });
 assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1' }), { state: 'pending', label: '原件已存 · 待定位' });
