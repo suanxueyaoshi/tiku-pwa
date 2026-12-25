@@ -13,6 +13,11 @@ process.env.AI_SETUP_KEK = randomBytes(32).toString('base64');
 
 try {
   const { safeImageUrl, fetchAllowedImage, imageMime } = await import('./src/routes/misc.js');
+  const { aiAuth } = await import('./src/routes/shared.js');
+  assert.equal(aiAuth({ headers: { host: 'localhost:5177' }, socket: { remoteAddress: '203.0.113.9' } }), null,
+    '远程请求不能伪造 Host: localhost 获得免登录权限');
+  assert.equal(aiAuth({ headers: { host: 'localhost:5177' }, socket: { remoteAddress: '127.0.0.1' } })?.id, 'local-trial',
+    '真实本机回环请求仍可使用本机试用');
   assert.equal(safeImageUrl('https://cdn.bcebos.com/a.png'), 'https://cdn.bcebos.com/a.png');
   assert.equal(safeImageUrl('https://evil.example/a.png'), '');
   assert.equal(safeImageUrl('file:///etc/passwd'), '');
