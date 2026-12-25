@@ -48,6 +48,6 @@ ok(/openCropImage\(pageSrc/.test(sourcePageSrc) && /initialBox:\s*box/.test(sour
 ok(/cleanCrop\(r\.dataUrl\)/.test(sourcePageSrc), '重裁结果用讲评页同一套画质处理');
 ok(/export async function cleanCrop/.test(regionsSrc) && /cleanCrop/.test(paperSrc), 'cleanCrop 提取为公共函数，讲评页与校对页共用');
 
-ok(/只改这张呈现用的切图，题干文字不会被改动/.test(sourcePageSrc) && /只改呈现用的切图，不动题干文字/.test(proofSrc), '重裁明写只改图、不动文字轨');
+ok(/只改呈现用的切图，题干文字不会被改动/.test(sourcePageSrc) && /只改呈现用的切图，不动题干文字/.test(proofSrc), '重裁明写只改图、不动文字轨');
 
 console.log(`\n${pass} 项通过`);
