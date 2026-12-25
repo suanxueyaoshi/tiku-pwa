@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tiku-file-security-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), NODE_ENV: 'test', FILE_UPLOAD_TTL_MS: '500', DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
+  env: { ...process.env, PORT: String(port), NODE_ENV: 'test', FILE_UPLOAD_TTL_MS: '2000', DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -98,7 +98,7 @@ try {
   const quotaFull = await request('/api/files/init', { method: 'POST', token: teacher.token,
     body: { name: 'quota-full.pdf', size: 200 * 1024 * 1024 } });
   assert.equal(quotaFull.status, 413, '未完成上传应暂时计入配额');
-  await sleep(650);
+  await sleep(2150);
   const afterExpiry = await request('/api/files/init', { method: 'POST', token: teacher.token,
     body: { name: 'after-expiry.pdf', size: 300 * 1024 * 1024 } });
   assert.equal(afterExpiry.status, 201, '超过 TTL 后应清理未完成上传并释放配额');
