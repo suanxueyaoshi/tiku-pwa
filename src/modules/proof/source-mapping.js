@@ -76,14 +76,13 @@ export function splitSourceMapping() {
 
 /** 构造正式题目入库时应保留的原件来源字段，避免确认入库后丢失定位。 */
 export function sourceMappingForApproval(d = {}) {
+  const bbox = Array.isArray(d.bbox) ? d.bbox.map(Number) : [];
   return {
     ...(d.sourceCrop ? {
       sourceCrop: d.sourceCrop,
       sourceCropPage: d.sourceCropPage ?? d.page ?? null,
       sourceFileName: d.sourceFileName ?? '',
-      ...(Array.isArray(d.bbox) && d.bbox.length === 4
-        ? { bbox: d.bbox.map(Number).filter(Number.isFinite) }
-        : {}),
+      ...(bbox.length === 4 && bbox.every(Number.isFinite) ? { bbox } : {}),
       ...(Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
     } : {}),
     sourceDocId: d.sourceDocId ?? '',
