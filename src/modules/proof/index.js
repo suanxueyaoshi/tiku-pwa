@@ -295,6 +295,15 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
+  const sameSource = !a.sourceDocId || !b.sourceDocId || a.sourceDocId === b.sourceDocId;
+  const sourcePages = [...new Set([
+    ...(Array.isArray(a.sourcePages) ? a.sourcePages : (a.sourcePage ? [a.sourcePage] : [])),
+    ...(Array.isArray(b.sourcePages) ? b.sourcePages : (b.sourcePage ? [b.sourcePage] : [])),
+  ].map(Number).filter((page) => Number.isInteger(page) && page > 0))].sort((x, y) => x - y);
+  const aMapped = a.sourceMappingStatus === 'teacher-confirmed';
+  const bMapped = b.sourceMappingStatus === 'teacher-confirmed';
+  const sourceMappingStatus = sameSource && aMapped && bMapped ? 'teacher-confirmed'
+    : (a.sourceCrop || b.sourceCrop) ? 'automatic' : 'pending';
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
@@ -302,6 +311,13 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     answer: a.answer || b.answer || '',
     solution: join(a.solution, b.solution),
     sourceText: join(a.sourceText, b.sourceText),
+    sourceDocId: sameSource ? (a.sourceDocId || b.sourceDocId || '') : (a.sourceDocId || ''),
+    source_file: sameSource ? (a.source_file || b.source_file || '') : (a.source_file || ''),
+    sourcePage: sameSource ? (sourcePages[0] ?? a.sourcePage ?? b.sourcePage ?? null) : null,
+    sourcePages: sameSource ? sourcePages : [],
+    sourceMappingStatus,
+    ...(a.sourceCrop || b.sourceCrop ? { sourceCrop: a.sourceCrop || b.sourceCrop } : {}),
+    ...(a.sourceCropPage || b.sourceCropPage ? { sourceCropPage: a.sourceCropPage || b.sourceCropPage } : {}),
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
