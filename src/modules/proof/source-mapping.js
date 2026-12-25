@@ -70,3 +70,22 @@ export function splitSourceMapping() {
     bbox: null,
   };
 }
+
+
+/** 构造正式题目入库时应保留的原件来源字段，避免确认入库后丢失定位。 */
+export function sourceMappingForApproval(d = {}) {
+  return {
+    ...(d.sourceCrop ? {
+      sourceCrop: d.sourceCrop,
+      sourceCropPage: d.sourceCropPage ?? d.page ?? null,
+      sourceFileName: d.sourceFileName ?? '',
+    } : {}),
+    sourceDocId: d.sourceDocId ?? '',
+    source_file: d.sourceFileName || d.source_file || d.sourceDocId || '',
+    ...(Number(d.sourcePage) > 0 ? { sourcePage: Number(d.sourcePage) } : {}),
+    ...(Array.isArray(d.sourcePages)
+      ? { sourcePages: d.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0) }
+      : {}),
+    ...(d.sourceMappingStatus ? { sourceMappingStatus: d.sourceMappingStatus } : {}),
+  };
+}
