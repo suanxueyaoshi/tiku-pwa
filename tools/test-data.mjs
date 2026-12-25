@@ -177,6 +177,12 @@ await test('云端题目回放保留原作者：管理员可拉教师私有题�
   assert.equal(teacherCopy.ownerId, zhangId, '共享题同步不能把所有权转给接收教师');
   assert.equal(teacherCopy.visibility, 'school');
   assert.equal(teacherCopy.stem, '李老师同步到的共享题');
+  await data.indexSearchDoc({ id, questionId: id, ownerId: liId, visibility: 'school', text: '共享题索引' });
+  const sharedIndex = await data.get('searchDoc', id);
+  assert.equal(sharedIndex.ownerId, zhangId, '共享题索引必须沿用题目真实所有者');
+  await data.syncApplyQuestionDelete({ ...teacherCopy, rev: (teacherCopy.rev || 0) + 1, deletedAt: Date.now() });
+  await assert.rejects(() => data.get('question', id), (e) => e.code === 'E_NOT_FOUND',
+    '接收教师应能回放已共享题目的删除墓碑');
   await assert.rejects(
     () => data.syncApplyQuestion({ ...sharedRow, visibility: 'private', rev: (sharedRow.rev || 0) + 2 }),
     (e) => e.code === 'E_FORBIDDEN',
