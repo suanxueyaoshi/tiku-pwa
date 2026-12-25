@@ -295,22 +295,11 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
-  const sourceA = String(a.sourceDocId || a.source_file || '');
-  const sourceB = String(b.sourceDocId || b.source_file || '');
-  const sameSource = !sourceA || !sourceB || sourceA === sourceB;
+  const sourceMapping = mergeSourceMapping(a, b);
+  const sameSource = Boolean(sourceMapping.sourceDocId || sourceMapping.source_file)
+    && String(a.sourceDocId || a.source_file || '') === String(b.sourceDocId || b.source_file || '');
   const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [a.page, a.pageEnd])
     .map(Number).filter((n) => Number.isInteger(n) && n > 0);
-  const sourcePages = [...new Set([
-    ...(Array.isArray(a.sourcePages) ? a.sourcePages : (a.sourcePage ? [a.sourcePage] : [])),
-    ...(Array.isArray(b.sourcePages) ? b.sourcePages : (b.sourcePage ? [b.sourcePage] : [])),
-  ].map(Number).filter((page) => Number.isInteger(page) && page > 0))].sort((x, y) => x - y);
-  const aMapped = a.sourceMappingStatus === 'teacher-confirmed' || (a.sourceMappingStatus !== 'pending' && Boolean(a.sourceCrop));
-  const bMapped = b.sourceMappingStatus === 'teacher-confirmed' || (b.sourceMappingStatus !== 'pending' && Boolean(b.sourceCrop));
-  const sourceMappingStatus = sameSource && a.sourceMappingStatus === 'teacher-confirmed'
-    && b.sourceMappingStatus === 'teacher-confirmed' ? 'teacher-confirmed'
-    : sameSource && aMapped && bMapped ? 'automatic' : 'pending';
-  const mergedCrop = a.sourceCrop || (sameSource ? b.sourceCrop : '');
-  const mergedCropPage = a.sourceCrop ? a.sourceCropPage : (sameSource ? b.sourceCropPage : null);
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
@@ -318,13 +307,7 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     answer: a.answer || b.answer || '',
     solution: join(a.solution, b.solution),
     sourceText: join(a.sourceText, b.sourceText),
-    sourceDocId: sameSource ? (a.sourceDocId || b.sourceDocId || '') : (a.sourceDocId || ''),
-    source_file: sameSource ? (a.source_file || b.source_file || '') : (a.source_file || ''),
-    sourcePage: sameSource ? (sourcePages[0] ?? a.sourcePage ?? b.sourcePage ?? null) : null,
-    sourcePages: sameSource ? sourcePages : [],
-    sourceMappingStatus,
-    ...(mergedCrop ? { sourceCrop: mergedCrop } : {}),
-    ...(mergedCropPage ? { sourceCropPage: mergedCropPage } : {}),
+    ...sourceMapping,
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
@@ -387,7 +370,7 @@ export async function splitDraft(id, atLine) {
   const first = lines.slice(0, at).join('\n').trim();
   const second = lines.slice(at).join('\n').trim();
   if (!first || !second) throw fail('E_VALIDATION', '拆出来的两段不能有空题');
-  await data.put('draft', { id, stem: first, confidence: 70 });
+  await data.put('draft', { id, stem: first, confidence: 70, ...splitSourceMapping() });
   const created = await data.put('draft', {
     no: d.no ? `${d.no}-2` : null,
     group: d.group ?? '',
@@ -409,11 +392,7 @@ export async function splitDraft(id, atLine) {
     source: d.source ?? '',
     sourceDocId: d.sourceDocId ?? '',
     source_file: d.source_file ?? '',
-    sourcePage: d.sourcePage ?? null,
-    sourcePages: Array.isArray(d.sourcePages) ? d.sourcePages : [],
-    sourceMappingStatus: d.sourceMappingStatus ?? 'pending',
-    sourceCrop: d.sourceCrop ?? '',
-    sourceCropPage: d.sourceCropPage ?? null,
+    ...splitSourceMapping(),
     sourceFileName: d.sourceFileName ?? '',
     chapterId: d.chapterId ?? '',
     chapterPath: d.chapterPath ?? '',
