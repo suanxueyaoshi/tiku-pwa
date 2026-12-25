@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 
 const dir = mkdtempSync(join(tmpdir(), 'tiku-ai-image-'));
 process.env.DATA_DIR = dir;
 process.env.NODE_ENV = 'test';
+process.env.STATE_FILE = join(dir, 'state.json');
+process.env.DB_FILE = join(dir, 'state.db');
+process.env.AI_SETUP_KEK = randomBytes(32).toString('base64');
 
 try {
   const { safeImageUrl, fetchAllowedImage, imageMime } = await import('./src/routes/misc.js');

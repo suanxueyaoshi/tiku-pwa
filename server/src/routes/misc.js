@@ -37,7 +37,7 @@ function isPublicAddress(address) {
     const v = address.toLowerCase();
     if (v.startsWith('::ffff:')) return isPublicAddress(v.slice(7));
     // 仅允许全球单播 2000::/3，排除文档保留段。
-    return /^2[0-9a-f]{3}:/i.test(v) && !/^2001:db8:/i.test(v);
+    return /^[23][0-9a-f]{3}:/i.test(v) && !/^2001:db8:/i.test(v);
   }
   return false;
 }
