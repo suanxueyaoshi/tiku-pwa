@@ -12,10 +12,12 @@ try {
   store.restoreState({
     users: [
       { id: 'teacher-1', role: 'teacher', status: 'active' },
+      { id: 'teacher-2', role: 'teacher', status: 'active' },
       { id: 'student-1', role: 'student', status: 'active' },
       { id: 'admin-1', role: 'admin', status: 'active' },
     ], classes: [], members: [
       { classId: 'class-1', userId: 'teacher-1', role: 'teacher' },
+      { classId: 'class-1', userId: 'teacher-2', role: 'teacher' },
       { classId: 'class-1', userId: 'student-1', role: 'student' },
     ],
     questions: [
@@ -35,22 +37,24 @@ try {
   const teacherBefore = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
   // 同班教师可以同步本班学情（含学生作答），但不能同步别的班的；退出班级后这些记录必须一起消失。
   assert.deepEqual(teacherBefore.map((x) => x.entityId), ['class-question', 'private-question', 'student-attempt']);
+  const peerTeacher = store.pullChanges({ id: 'teacher-2', role: 'teacher' }).changes;
+  assert.deepEqual(peerTeacher.map((x) => x.entityId), ['class-question'], '同班其他教师只能拉到校本共享题，不能拉教师私有题');
   const studentBefore = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
-  assert.deepEqual(studentBefore.map((x) => x.entityId), ['class-question', 'student-attempt']);
+  assert.deepEqual(studentBefore.map((x) => x.entityId), ['class-question', 'student-attempt'], '学生只接收班级共享题和自己的作答');
 
   // 模拟教师和学生均已被移出班级；历史变更的 userId 仍指向他们。
   store.snapshot().members = [];
   const teacherAfter = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
   assert.deepEqual(teacherAfter.map((x) => x.entityId), ['private-question']);
   const studentAfter = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
-  assert.deepEqual(studentAfter, []);
+  assert.deepEqual(studentAfter.map((x) => x.entityId), ['student-attempt'], '学生退班后仍可同步自己的历史作答，但不能拉取旧班题目');
 
   // 管理员仅同步教师题目（包括私有题），不因管理员身份获得学生作答或学生私有题。
   const adminAfter = store.pullChanges({ id: 'admin-1', role: 'admin' }).changes;
   assert.deepEqual(adminAfter.map((x) => x.entityId), ['class-question', 'private-question']);
 
   console.log(JSON.stringify({
-    ok: true, teacherBefore: teacherBefore.length, studentBefore: studentBefore.length,
+    ok: true, teacherBefore: teacherBefore.length, peerTeacher: peerTeacher.length, studentBefore: studentBefore.length,
     teacherAfter: teacherAfter.length, studentAfter: studentAfter.length, adminAfter: adminAfter.length,
   }, null, 2));
 } finally {
