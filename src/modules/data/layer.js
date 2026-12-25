@@ -240,7 +240,7 @@ function fail(code, message) {
     return false;                                      // 私有池：普通教师/学生默认看不到他人私有题
   }
   
-  // attempt 是学生个人作答记录：教师只能看自己管理班级或自己布置作业中的记录。
+  // attempt 是学生个人作答记录：教师只能看自己当前管理班级中的历史作答。
   // 这里异步核对本地班级归属，不能仅凭 teacher 身份放行整张作答表。
   async function canSeeAttempt(row) {
     if (!row || !actor.id) return false;
