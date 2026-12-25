@@ -1830,6 +1830,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-source-mapping.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "纯函数原件定位状态合并与拆题逻辑，使用合成夹具"
+    },
+    {
       "id": "test-sw-offline.mjs",
       "kind": "test",
       "layer": "cloud",
