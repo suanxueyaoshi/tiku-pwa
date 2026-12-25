@@ -83,10 +83,10 @@ function makeDocx() {
   const document = [
     p('一、原件双栏校对自动验收'),
     p('91. LOCAL_DOCX_ACCEPTANCE_TOKEN 已知 x=2，求 x 的值。'),
-    p('A. 1'), p('B. 2'), p('C. 3'), p('D. 4'),
     formula, table, image,
     pageBreak,
     p('LOCAL_DOCX_CROSS_PAGE_TOKEN 本题第二页的补充条件。'),
+    p('A. 1'), p('B. 2'), p('C. 3'), p('D. 4'),
     p('答案：B'), p('解析：代入可得 x=2。'),
   ].join('');
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGMQSbnzHx9mGBkKAFFclMFUzEiKAAAAAElFTkSuQmCC', 'base64');
