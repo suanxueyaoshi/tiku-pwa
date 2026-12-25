@@ -33,9 +33,11 @@ try {
   assert(me2.status === 401, '退出后 token 必须失效');
   const write = await call('/api/sync/push', { method: 'POST', body: { changes: [] } });
   assert(write.status === 401, '未登录写接口必须 401');
-  const disabled = await call('/api/admin/users/' + t.data.user.id + '/status', { method: 'POST', token: admin.data.token, body: { status: 'disabled' } });
+  const t2 = await call('/api/teacher/register', { method: 'POST', body: { name: '待停用老师', username: 'sec_disabled_' + suffix, password: 'pass12345' } });
+  assert(t2.status === 201 && t2.data.token, '第二个测试教师注册应成功');
+  const disabled = await call('/api/admin/users/' + t2.data.user.id + '/status', { method: 'POST', token: admin.data.token, body: { status: 'disabled' } });
   assert(disabled.status === 200, '管理员停用教师应成功');
-  const disabledMe = await call('/api/me', { token: t.data.token });
+  const disabledMe = await call('/api/me', { token: t2.data.token });
   assert(disabledMe.status === 401, '停用账号后旧会话必须失效');
   console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status, disabled: disabled.status, disabledOldSession: disabledMe.status }, null, 2));
 } finally {
