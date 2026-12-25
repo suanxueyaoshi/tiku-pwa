@@ -694,7 +694,7 @@ function fail(code, message) {
   async function restoreTablesAtomic(tables) {
     if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
     if (!tables || typeof tables !== 'object' || Array.isArray(tables)) throw fail('E_VALIDATION', '恢复数据格式无效');
-    const allowed = new Set(['question', 'material', 'paper', 'lecture', 'board', 'class', 'user', 'attempt', 'assignment', 'assignmentSubmission', 'ledger', 'audit', 'concept', 'conceptEdge', 'chapter']);
+    const allowed = new Set(['question', 'material', 'paper', 'template', 'lecture', 'board', 'practice', 'class', 'user', 'attempt', 'assignment', 'assignmentSubmission', 'ledger', 'audit', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'paperVersion', 'boardNote', 'paperArchive', 'questionFeedback', 'settings']);
     for (const [table, rows] of Object.entries(tables)) {
       if (!allowed.has(table) || !Array.isArray(rows)) throw fail('E_VALIDATION', `不允许恢复数据表：${table}`);
       const ids = new Set();

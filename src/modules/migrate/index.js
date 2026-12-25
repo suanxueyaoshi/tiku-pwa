@@ -14,7 +14,15 @@ export const batch = 2;
 
 const SCHEMA_VERSION = 2;
 // 作业链路三张表也必须进备份：换设备导包时不能只带走题目，把老师布置的作业和成绩落下。
-const TABLES = ['question', 'material', 'paper', 'lecture', 'board', 'class', 'user', 'attempt', 'assignment', 'assignmentSubmission', 'ledger', 'audit', 'concept', 'conceptEdge', 'chapter'];
+// 用户实际创建的资料表全部纳入备份；searchDoc 是可重建索引，session/classIdMap 等内部设置不导出，
+ // shareToken、boardSession、backup 属于凭据或临时状态，不放进普通备份包。
+const TABLES = [
+  'question', 'material', 'paper', 'template', 'lecture', 'board', 'practice',
+  'class', 'user', 'attempt', 'assignment', 'assignmentSubmission',
+  'ledger', 'audit', 'concept', 'conceptEdge', 'chapter',
+  'draft', 'sourceDoc', 'textbook', 'paperVersion', 'boardNote',
+  'paperArchive', 'questionFeedback', 'settings',
+];
 
 const enc = new TextEncoder();
 
