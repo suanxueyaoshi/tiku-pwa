@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { sourceMappingOf, mergeSourceMapping, splitSourceMapping, sourceMappingForApproval } from '../src/modules/proof/source-mapping.js';
 
 assert.deepEqual(sourceMappingOf({}), { state: 'missing', label: '缺少原始文件' });
+assert.deepEqual(sourceMappingOf({ sourceCrop: 'data:image/png;base64,AA==' }), { state: 'missing', label: '缺少原始文件' });
 assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1' }), { state: 'pending', label: '原件已存 · 待定位' });
 assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1', sourceCrop: 'data:image/png;base64,AA==' }), {
   state: 'automatic', label: '自动定位 · 请核对',
