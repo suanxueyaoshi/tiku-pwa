@@ -525,13 +525,6 @@ function fail(code, message) {
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
     if (table === 'user') throw fail('E_FORBIDDEN', '账号删除必须走管理员受控流程');
-    if (table === 'user') {
-      if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
-      if (row.role === 'admin' && row.status !== 'disabled') {
-        const admins = (await need().all('user')).filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
-        if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能删除');
-      }
-    }
     if (table === 'class' && actor.role !== 'admin' && !(row.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能删除自己管理的班级');
     }
