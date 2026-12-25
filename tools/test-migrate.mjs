@@ -119,7 +119,9 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
   assert.throws(() => readZip(badLocalSize), /本地文件头与中央目录不一致/);
 
   const descriptor = original.slice();
-  new DataView(descriptor.buffer).setUint16(6, 0x0008, true);
+  const descriptorView = new DataView(descriptor.buffer);
+  descriptorView.setUint16(6, 0x0008, true);
+  descriptorView.setUint16(centralOffset + 8, 0x0008, true);
   assert.throws(() => readZip(descriptor), /标志位/);
 
   const overlap = original.slice();
