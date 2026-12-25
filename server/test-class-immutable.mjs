@@ -118,7 +118,7 @@ try {
   assert.deepEqual(store.snapshot().attempts[0].classIds, ['A']);
   assert.deepEqual(store.snapshot().submissions[0].classIds, ['A']);
 
-  console.log(JSON.stringify({ ok: true, passed: 15, movedTo: row.classIds }, null, 2));
+  console.log(JSON.stringify({ ok: true, passed: 16, movedTo: row.classIds }, null, 2));
 } finally {
   store.closeStorage?.();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
