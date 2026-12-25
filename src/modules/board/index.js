@@ -73,11 +73,13 @@ export function normalizeStroke(stroke) {
   const points = (stroke?.points ?? [])
     .filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))
     .map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }));
+  const rawWidth = Number(stroke?.width ?? 3);
+  const width = Number.isFinite(rawWidth) ? Math.min(40, Math.max(1, rawWidth)) : 3;
   return {
     tool,
     // 颜色来自备份/同步数据时也必须限制为产品内置色，不能把任意字符串塞进 SVG 属性。
     color: COLORS.includes(String(stroke?.color ?? '')) ? String(stroke.color) : COLORS[0],
-    width: Math.min(40, Math.max(1, Number(stroke?.width ?? 3))),
+    width,
     points,
   };
 }
@@ -267,11 +269,19 @@ const DROP_TAGS = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK
 const SAFE_ATTRS = new Set(['class', 'style', 'title', 'alt', 'width', 'height', 'colspan', 'rowspan', 'align', 'valign', 'src']);
 
 function cleanStyle(value) {
-  return String(value || '')
-    .replace(/javascript\s*:/gi, '')
-    .replace(/expression\s*\(/gi, '')
-    .replace(/behavior\s*:/gi, '')
-    .replace(/-moz-binding/gi, '');
+  const raw = String(value || '');
+  // 底图只需要普通排版样式；整段出现 URL、导入规则或危险 CSS 时直接丢弃，
+  // 避免备份/分享内容在打开底图时偷偷请求外部资源。
+  if (/url\s*\(|@import|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|\\\\/i.test(raw)) return '';
+  return raw.split(';').map((decl) => {
+    const at = decl.indexOf(':');
+    if (at < 1) return '';
+    const name = decl.slice(0, at).trim().toLowerCase();
+    const val = decl.slice(at + 1).trim();
+    if (!/^(color|background-color|font-size|font-weight|font-style|text-align|vertical-align|white-space|margin|margin-top|margin-right|margin-bottom|margin-left|padding|padding-top|padding-right|padding-bottom|padding-left|border|border-color|border-width|border-style|width|max-width|min-width|height|max-height|min-height|display|list-style-type)$/.test(name)) return '';
+    if (!val || /[<>\u0000-\u001f]/.test(val)) return '';
+    return `${name}:${val}`;
+  }).filter(Boolean).join(';');
 }
 function cleanNode(node, doc) {
   for (const child of [...node.childNodes]) {
@@ -298,7 +308,8 @@ function cleanNode(node, doc) {
     }
     if (tag === 'IMG') {
       const src = String(child.getAttribute('src') || '').trim();
-      if (!/^(https:|data:image\/|blob:)/i.test(src)) child.remove();
+      const safeSrc = /^(https?:\/\/[^\s]+|blob:[^\s]+|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$/i.test(src);
+      if (!safeSrc) child.remove();
       else { child.setAttribute('src', src); child.setAttribute('loading', 'lazy'); }
     }
     cleanNode(child, doc);
