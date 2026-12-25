@@ -45,6 +45,14 @@ await test('准备：用真实登录取得教师/管理员身份，并建班加�
   assert.ok(studentAId && studentBId);
 });
 
+await test('班级码花名册解析只能由认证内部入口调用', async () => {
+  await assert.rejects(
+    () => data.resolveClassByJoinCode(joinCode),
+    (e) => e.code === 'E_FORBIDDEN',
+    '普通业务模块不能仅凭班级码读取学生名单和学号',
+  );
+});
+
 async function asZ() { await loginDemo(auth, 'zhang'); }
 async function asLi() { await loginDemo(auth, 'li'); }
 async function asAdmin() { await loginDemo(auth, 'admin'); }

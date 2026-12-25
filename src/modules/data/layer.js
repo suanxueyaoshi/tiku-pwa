@@ -700,7 +700,8 @@ function fail(code, message) {
   }
   
   /** 登录前按班级码解析班级：只给 auth/class 的登录流程使用，返回完整行但不外泄给通用读取。 */
-  async function resolveClassByJoinCode(code) {
+  async function resolveClassByJoinCode(code, capability) {
+    requireInternal('auth', capability);
     const target = String(code ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
     if (!target) return null;
     const a = need();

@@ -174,7 +174,7 @@ export async function loginStudent({ joinCode, studentId }) {
   const code = normalizeCode(joinCode);
   if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
   // 登录前按班级码走专用解析：普通 class 读取不向未登录者暴露邀请码和花名册。
-  const cls = await data.resolveClassByJoinCode(code);
+  const cls = await data.resolveClassByJoinCode(code, INTERNAL_AUTH);
   if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
 
   const member = (cls.members ?? []).find((m) => m.studentId === studentId);
