@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { sourceMappingOf, mergeSourceMapping, splitSourceMapping } from '../src/modules/proof/source-mapping.js';
+import { sourceMappingOf, mergeSourceMapping, splitSourceMapping, sourceMappingForApproval } from '../src/modules/proof/source-mapping.js';
 
 assert.deepEqual(sourceMappingOf({}), { state: 'missing', label: '缺少原始文件' });
 assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1' }), { state: 'pending', label: '原件已存 · 待定位' });
@@ -68,3 +68,22 @@ assert.equal(mergeSourceMapping(
   { sourceDocId: 'doc-a', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'teacher-confirmed' },
   { sourceDocId: 'doc-b', sourceCrop: 'data:image/png;base64,BB==', sourceMappingStatus: 'teacher-confirmed' },
 ).sourceMappingStatus, 'pending');
+
+assert.deepEqual(sourceMappingForApproval({
+  sourceDocId: 'word-doc', sourceFileName: '试卷.docx',
+  sourcePage: 4, sourcePages: [4, 5, 0, 'bad'],
+  sourceMappingStatus: 'teacher-confirmed',
+}), {
+  sourceDocId: 'word-doc', source_file: '试卷.docx',
+  sourcePage: 4, sourcePages: [4, 5],
+  sourceMappingStatus: 'teacher-confirmed',
+});
+assert.deepEqual(sourceMappingForApproval({
+  sourceDocId: 'pdf-doc', sourceCrop: 'data:image/png;base64,AA==',
+  sourceCropPage: 2, sourceFileName: '试卷.pdf',
+  sourceMappingStatus: 'teacher-confirmed',
+}), {
+  sourceCrop: 'data:image/png;base64,AA==', sourceCropPage: 2,
+  sourceFileName: '试卷.pdf', sourceDocId: 'pdf-doc',
+  source_file: '试卷.pdf', sourceMappingStatus: 'teacher-confirmed',
+});
