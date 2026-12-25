@@ -107,17 +107,17 @@ await test('pull 按实体落库：作业/作答/提交各回各表，ownerId �
   await asTeacher();
   pullPayload = [
     { seq: 2, entity: 'assignment', entityId: 'a_cloud', rev: 1, op: 'upsert', payload: { id: 'a_cloud', title: '云作业', classIds: ['c1'], visibility: 'school', ownerId: teacherId } },
-    { seq: 3, entity: 'attempt', entityId: 't_cloud', rev: 1, op: 'upsert', payload: { id: 't_cloud', assignmentId: 'a_cloud', ownerId: 's_cloud', studentName: '云端学生', classIds: ['c1'] } },
-    { seq: 4, entity: 'assignmentSubmission', entityId: 's_cloud', rev: 1, op: 'upsert', payload: { id: 's_cloud', assignmentId: 'a_cloud', ownerId: 's_cloud', studentId: 's_cloud', studentName: '云端学生', score: 8, total: 10, visibility: 'school', classIds: ['c1'] } },
+    { seq: 3, entity: 'attempt', entityId: 't_cloud', rev: 1, op: 'upsert', payload: { id: 't_cloud', assignmentId: 'a_cloud', ownerId: sx, studentId: sx, studentName: '云端学生', classIds: ['c1'] } },
+    { seq: 4, entity: 'assignmentSubmission', entityId: 's_cloud', rev: 1, op: 'upsert', payload: { id: 's_cloud', assignmentId: 'a_cloud', ownerId: sx, studentId: sx, studentName: '云端学生', score: 8, total: 10, visibility: 'school', classIds: ['c1'] } },
   ];
   await cloud.pull();
   const a = await data.get('assignment', 'a_cloud');
   const t = await data.get('attempt', 't_cloud');
   const s = await data.get('assignmentSubmission', 's_cloud');
   assert.equal(a?.title, '云作业');
-  assert.equal(t?.ownerId, 's_cloud', '作答 ownerId 必须是学生，不是当前老师');
+  assert.equal(t?.ownerId, sx, '作答 ownerId 必须是学生，不是当前老师');
   assert.equal(s?.score, 8);
-  assert.equal(s?.ownerId, 's_cloud', '提交 ownerId 必须是学生');
+  assert.equal(s?.ownerId, sx, '提交 ownerId 必须是学生');
 });
 
 await test('pull 的删除变更走软删，不物理删', async () => {

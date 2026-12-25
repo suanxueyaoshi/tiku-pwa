@@ -16,7 +16,7 @@ await data.open({ adapter: createMemoryAdapter() });
 await seedDemo(auth);
 console.log('\n硬操作授权测试\n');
 
-let t1, t2, admin, s1;
+let t1, t2, admin, s1, classId;
 await test('准备：真实账号登录取得教师/管理员/学生身份', async () => {
   await loginDemo(auth, 'zhang');
   t1 = (await auth.session()).user.id;
@@ -27,6 +27,7 @@ await test('准备：真实账号登录取得教师/管理员/学生身份', asy
 
   await loginDemo(auth, 'zhang');
   const cls = await klass.create({ name: '硬操作测试班' });
+  classId = cls.id;
   await klass.addMembersText(cls.id, '学生1 101');
   const full = await klass.get(cls.id);
   s1 = full.members[0].studentId;
@@ -76,7 +77,7 @@ await test('云同步回放：学生只能回放自己的作答，不能回放�
 
 await test('云同步回放：教师只能回放自己布置的作业/本作业的学情', async () => {
   await asT1();
-  const { id: aid } = await data.put('assignment', { title: 'T1作业', visibility: 'school' });
+  const { id: aid } = await data.put('assignment', { title: 'T1作业', visibility: 'school', classIds: [classId] });
   await asT2();
   await assert.rejects(
     () => data.syncApplyEntity('assignment', { id: aid, title: 'T2改', ownerId: t2 }),
@@ -87,8 +88,8 @@ await test('云同步回放：教师只能回放自己布置的作业/本作业�
     (e) => e.code === 'E_FORBIDDEN',
   );
   await asT1();
-  await data.syncApplyEntity('assignmentSubmission', { id: 'sub_ok', assignmentId: aid, ownerId: 's9', visibility: 'school' });
-  assert.equal((await data.get('assignmentSubmission', 'sub_ok')).ownerId, 's9');
+  await data.syncApplyEntity('assignmentSubmission', { id: 'sub_ok', assignmentId: aid, ownerId: s1, studentId: s1, classIds: [classId], visibility: 'school' });
+  assert.equal((await data.get('assignmentSubmission', 'sub_ok')).ownerId, s1);
 });
 
 await test('云同步回放拒绝非同步实体与未登录', async () => {
