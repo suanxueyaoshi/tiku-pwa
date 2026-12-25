@@ -199,7 +199,7 @@ export async function handleSync(req, res, url) {
       mkdirSync(attachmentDir, { recursive: true, mode: 0o700 });
       for (const row of (snapshot().files ?? [])) {
         if (row.status !== 'ready') continue;
-        if (!row.id || basename(String(row.id)) !== String(row.id)) throw new Error('backup_attachment_bad_id');
+        if (typeof row.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.id)) throw new Error('backup_attachment_bad_id');
         const source = resolve(String(row.storageKey || ''));
         if (!source.startsWith(filesRoot + sep)) throw new Error('backup_attachment_bad_path');
         const actual = statSync(source).size;
@@ -269,9 +269,12 @@ export async function handleSync(req, res, url) {
       ...currentAdmins,
     ];
     // 旧备份索引只保存相对来源机器的文件路径；恢复到当前 DATA_DIR 时重新定位。
-    restored.backups = (restored.backups ?? []).map((item) => ({
-      ...item, file: join(dir, basename(String(item.file || ''))),
-    }));
+    restored.backups = (restored.backups ?? []).map((item) => {
+      if (!item || typeof item.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.id)) {
+        throw new Error('bad_backup_index');
+      }
+      return { ...item, file: join(dir, item.id + '.json') };
+    });
     // 附件字节与 JSON 备份同目录保存。恢复时逐个核对 ID、实际字节数，再把路径
     // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
     const attachmentDir = join(dir, b.id + '.files');
@@ -281,7 +284,7 @@ export async function handleSync(req, res, url) {
     try {
       mkdirSync(filesRoot, { recursive: true });
       for (const row of restored.files) {
-        if (!row || typeof row.id !== 'string' || !row.id || basename(row.id) !== row.id || row.status !== 'ready') {
+        if (!row || typeof row.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.id) || row.status !== 'ready') {
           return json(res, 400, { ok: false, error: 'bad_backup_file_record' });
         }
         const source = join(attachmentDir, row.id);
