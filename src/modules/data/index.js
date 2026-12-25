@@ -41,6 +41,7 @@ export const byIndex = (table, name, value, limit = 10000) => layer.byIndex(tabl
 export const scan = (table, opts = {}) => layer.scan(table, opts);
 export const put = (table, obj) => layer.put(table, obj);
 export const indexSearchDoc = (doc) => layer.indexSearchDoc(doc);
+export const removeSearchIndex = (questionId) => layer.removeSearchIndex(questionId);
 export const remove = (table, id_) => layer.remove(table, id_);
 export const restore = (table, id_) => layer.restore(table, id_);
 export const trash = (table) => layer.trash(table);

@@ -485,6 +485,18 @@ function fail(code, message) {
    * 写入题目的派生检索索引。管理员可为其获准查看的教师私有题重建索引，
    * 但索引归属始终从真实题目记录读取，不能由调用方伪造。
    */
+  async function removeSearchIndex(questionId) {
+    if (!actor.id) throw fail('E_AUTH', '请先登录');
+    const a = need();
+    const question = await a.get('question', String(questionId));
+    const doc = await a.get('searchDoc', String(questionId));
+    if (!question || !doc) return false;
+    if (!question.ownerId || doc.ownerId !== question.ownerId) throw fail('E_FORBIDDEN', '检索索引与题目真实归属不一致');
+    if (actor.role !== 'admin' && question.ownerId !== actor.id) throw fail('E_FORBIDDEN', '只能删除自己题目的检索索引');
+    await a.put('searchDoc', { ...doc, deleted: true, deletedAt: Date.now(), updatedAt: Date.now(), rev: (doc.rev ?? 0) + 1 });
+    return true;
+  }
+
   async function indexSearchDoc(doc) {
     if (!doc?.id) throw fail('E_VALIDATION', '检索索引缺少题目 ID');
     if (!actor.id) throw fail('E_AUTH', '请先登录');
@@ -1206,6 +1218,7 @@ function fail(code, message) {
     scan,
     put,
     indexSearchDoc,
+    removeSearchIndex,
     remove,
     restore,
     trash,
