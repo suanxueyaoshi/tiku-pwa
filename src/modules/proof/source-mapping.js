@@ -34,8 +34,11 @@ export function mergeSourceMapping(a = {}, b = {}) {
     : [];
   const hasAnchor = (d) => pagesOf(d).length > 0
     || (typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:'));
-  const mapped = (d) => hasAnchor(d)
-    && d.sourceMappingStatus !== 'pending';
+  const mapped = (d) => hasAnchor(d) && (
+    d.sourceMappingStatus === 'teacher-confirmed'
+    || (d.sourceMappingStatus !== 'pending'
+      && typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:'))
+  );
   const sourceMappingStatus = sameSource
     && a.sourceMappingStatus === 'teacher-confirmed'
     && b.sourceMappingStatus === 'teacher-confirmed'
