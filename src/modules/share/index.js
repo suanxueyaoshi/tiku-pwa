@@ -35,28 +35,68 @@ export async function exportPaper(paperId) {
 
 export async function importPaper(bytes) {
   const s = await me();
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength > 50 * 1024 * 1024) {
+    throw fail('E_BAD_SHARE', '分享文件格式不正确或超过 50MB');
+  }
   let pkg;
-  try { pkg = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw fail('E_BAD_JSON', '不是有效的分享文件'); }
-  if (pkg.app !== 'tiku-pwa-share' || !pkg.paper || !Array.isArray(pkg.questions)) throw fail('E_BAD_SHARE', '这个文件不是提库分享包');
+  try { pkg = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch { throw fail('E_BAD_JSON', '不是有效的分享文件'); }
+  if (pkg.app !== 'tiku-pwa-share' || pkg.version !== 1
+      || !pkg.paper || typeof pkg.paper !== 'object' || Array.isArray(pkg.paper)
+      || !Array.isArray(pkg.paper.items) || !Array.isArray(pkg.questions)) {
+    throw fail('E_BAD_SHARE', '这个文件不是有效的提库分享包');
+  }
   if (!pkg.questions.length) throw fail('E_EMPTY', '分享包里没有题目');
+  if (pkg.questions.length > 5000 || pkg.paper.items.length > 10000) {
+    throw fail('E_BAD_SHARE', '分享包题目数量超过安全上限');
+  }
+
+  // 先完整核对引用关系，再开始写入；不能让缺失的题目引用沿用原作者 ID。
+  const sourceIds = new Set();
+  for (const q of pkg.questions) {
+    if (!q || typeof q !== 'object' || Array.isArray(q) || typeof q.id !== 'string' || !q.id.trim()) {
+      throw fail('E_BAD_SHARE', '分享包中存在无效题目');
+    }
+    if (sourceIds.has(q.id)) throw fail('E_BAD_SHARE', `分享包中存在重复题目 ID：${q.id}`);
+    sourceIds.add(q.id);
+  }
+  for (const item of pkg.paper.items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)
+        || typeof item.questionId !== 'string' || !sourceIds.has(item.questionId)) {
+      throw fail('E_BAD_SHARE', '试卷引用了分享包中不存在的题目，已停止导入');
+    }
+  }
 
   const idMap = new Map();
-  for (const q of pkg.questions) {
-    const row = { ...q, source: `${q.source ?? ''}（分享）`.trim(), visibility: 'private' };
-    delete row.id;
-    const { id } = await data.put('question', row);
-    idMap.set(q.id, id);
+  const createdQuestions = [];
+  let paperId = null;
+  try {
+    for (const q of pkg.questions) {
+      const row = { ...q, source: `${q.source ?? ''}（分享）`.trim(), visibility: 'private', license: 'private' };
+      delete row.id;
+      delete row.ownerId; // 所有权由本机数据层按当前登录人重新写入
+      const result = await data.put('question', row);
+      idMap.set(q.id, result.id);
+      createdQuestions.push(result.id);
+    }
+    const items = pkg.paper.items.map((it) => ({ ...it, questionId: idMap.get(it.questionId) }));
+    const paper = { ...pkg.paper, title: `${String(pkg.paper.title || '分享试卷').slice(0, 120)}（导入）`, items };
+    delete paper.id;
+    delete paper.ownerId;
+    const created = await data.put('paper', paper);
+    paperId = created.id;
+    await data.put('audit', {
+      at: Date.now(), actorId: s.user.id, actorName: s.user.name,
+      action: 'share_import', targetType: 'paper', targetId: paperId,
+      after: { title: paper.title, questions: idMap.size },
+    });
+    return { paperId, title: paper.title, questions: idMap.size };
+  } catch (error) {
+    // 任一步失败都尽力撤销本次创建，避免留下半张卷或一批孤儿题目。
+    if (paperId) await data.hardDelete('paper', paperId).catch(() => {});
+    for (const id of createdQuestions.reverse()) await data.hardDelete('question', id).catch(() => {});
+    throw error;
   }
-  const items = (pkg.paper.items ?? []).map((it) => ({ ...it, questionId: idMap.get(it.questionId) ?? it.questionId }));
-  const paper = { ...pkg.paper, title: `${pkg.paper.title || '分享试卷'}（导入）`, items };
-  delete paper.id;
-  const { id: paperId } = await data.put('paper', paper);
-  await data.put('audit', {
-    at: Date.now(), actorId: s.user.id, actorName: s.user.name,
-    action: 'share_import', targetType: 'paper', targetId: paperId,
-    after: { title: paper.title, questions: idMap.size },
-  });
-  return { paperId, title: paper.title, questions: idMap.size };
 }
 
 export function describe() {
