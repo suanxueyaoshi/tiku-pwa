@@ -235,12 +235,28 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     mark.type = 'button';
     mark.className = 'btn btn-xs pu-docx-page-mark';
     mark.title = '人工确认：这道题出现在当前 Word 页面；跨页题可以标记多个页面';
-    mark.addEventListener('click', () => {
+    mark.addEventListener('click', async () => {
+      const previous = [...selectedPages];
       selectedPages = selectedPages.includes(pageNo)
         ? selectedPages.filter((item) => item !== pageNo)
         : [...selectedPages, pageNo].sort((a, b) => a - b);
       paintPageMarks();
-      onPageSelect?.(pageNo, selectedPages);
+      pages.forEach((item) => {
+        const button = item.querySelector('.pu-docx-page-mark');
+        if (button) button.disabled = true;
+      });
+      try {
+        const saved = await onPageSelect?.(pageNo, [...selectedPages]);
+        if (saved === false) selectedPages = previous;
+      } catch {
+        selectedPages = previous;
+      } finally {
+        paintPageMarks();
+        pages.forEach((item) => {
+          const button = item.querySelector('.pu-docx-page-mark');
+          if (button) button.disabled = false;
+        });
+      }
     });
     page.prepend(mark);
   });
