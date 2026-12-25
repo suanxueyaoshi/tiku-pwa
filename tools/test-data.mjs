@@ -53,6 +53,29 @@ async function asStuB() { await auth.logout(); await auth.loginStudent({ joinCod
 
 let qid;
 
+await test('审计记录只允许本人或管理员读取，且不能伪造/覆盖他人记录', async () => {
+  await asZ();
+  await assert.rejects(
+    () => data.put('audit', { actorId: liId, action: 'forged', targetType: 'user' }),
+    (e) => e.code === 'E_FORBIDDEN',
+  );
+  await data.put('audit', { action: 'teacher_action', targetType: 'paper', targetId: 'paper_1' });
+  const own = await data.list('audit', { limit: 100 });
+  assert.ok(own.rows.some((r) => r.action === 'teacher_action' && r.actorId === zhangId));
+  await asLi();
+  const other = await data.list('audit', { limit: 100 });
+  assert.equal(other.rows.some((r) => r.action === 'teacher_action'), false, '其他老师不能读取张老师的审计记录');
+  await asAdmin();
+  const allAudit = await data.list('audit', { limit: 100 });
+  assert.ok(allAudit.rows.some((r) => r.action === 'teacher_action'), '管理员仍可审计全局记录');
+  await asZ();
+  const row = own.rows.find((r) => r.action === 'teacher_action');
+  await assert.rejects(
+    () => data.put('audit', { id: row.id, action: 'overwritten' }),
+    (e) => e.code === 'E_FORBIDDEN',
+  );
+});
+
 await test('新建题目：归属被写死为当前身份（伪造 ownerId 无效）', async () => {
   await asZ();
   const { id } = await data.put('question', {

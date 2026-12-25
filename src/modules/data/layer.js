@@ -217,6 +217,8 @@ function fail(code, message) {
       if ((row.teacherIds ?? []).includes(actor.id)) return true;
       return actor.role === 'student' && (row.members ?? []).some((m) => m.studentId === actor.id);
     }
+    // 审计记录不是公开系统资料：管理员可查全量，普通账号只能查自己产生的记录。
+    if (table === 'audit') return actor.role === 'admin' || Boolean(actor.id && row.actorId === actor.id);
     if (table && SYSTEM_TABLES.has(table)) return true;
     if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
     if (row.ownerId === actor.id) return true;        // 自己的
@@ -335,6 +337,12 @@ function fail(code, message) {
       }
     }
   
+    if (table === 'audit') {
+      if (!actor.id) throw fail('E_AUTH', '请先登录再写审计记录');
+      if (obj.actorId && obj.actorId !== actor.id) throw fail('E_FORBIDDEN', '不能冒用其他账号写审计记录');
+      if (base) throw fail('E_FORBIDDEN', '审计记录只能追加，不能覆盖');
+    }
+
     const row = {
       ...base,
       ...obj,
@@ -346,6 +354,7 @@ function fail(code, message) {
       deleted: obj.deleted ?? base?.deleted ?? false,
       deletedAt: obj.deletedAt ?? base?.deletedAt ?? null,
     };
+    if (table === 'audit') row.actorId = actor.id;
   
     // 作业三表的本地班级一旦由调用方显式改动，从云端拉取留下的旧 cloudClassIds
     // 与 pending 标记立即失效：push 必须按当前本地 classIds 重新映射，不能把新数据
