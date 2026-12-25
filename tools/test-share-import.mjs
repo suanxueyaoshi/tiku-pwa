@@ -7,6 +7,21 @@ import * as bank from '../src/modules/bank/index.js';
 import * as compose from '../src/modules/compose/index.js';
 import * as share from '../src/modules/share/index.js';
 
+await test('导出分享包：重复引用只导出一份题目', async () => {
+  const q = await data.put('question', { stem: '重复引用题目', parts: [{ answer: '1' }] });
+  const p = await data.put('paper', { title: '重复引用试卷', items: [{ questionId: q.id }, { questionId: q.id }] });
+  const result = await share.exportPaper(p.id);
+  const pkg = result.pkg;
+  assert.equal(pkg.questions.length, 1);
+  assert.equal(pkg.paper.items.length, 2);
+  assert.equal(pkg.paper.items[0].questionId, pkg.paper.items[1].questionId);
+});
+
+await test('导出分享包：缺失题目引用时明确拒绝', async () => {
+  const p = await data.put('paper', { title: '缺题试卷', items: [{ questionId: 'missing-question-id' }] });
+  await assert.rejects(() => share.exportPaper(p.id), (e) => e.code === 'E_MISSING_QUESTION');
+});
+
 await data.open({ adapter: createMemoryAdapter() });
 await seedDemo(auth);
 await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });

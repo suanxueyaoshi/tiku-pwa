@@ -24,11 +24,18 @@ export async function exportPaper(paperId) {
   await me();
   const paper = await compose.get(paperId);
   if (!paper) throw fail('E_NOT_FOUND', '找不到这张卷子');
-  const questions = [];
+  // 同一道题可能在试卷中出现多次，分享包只保存一份题目，再由多个试卷项共同引用。
+  // 若某道题已删除、不可见或引用损坏，必须明确报错，不能静默导出一张缺题试卷。
+  const byId = new Map();
   for (const item of paper.items ?? []) {
-    const q = await data.get('question', item.questionId).catch(() => null);
-    if (q) questions.push(q);
+    const questionId = String(item?.questionId ?? '').trim();
+    if (!questionId) throw fail('E_BAD_PAPER', '试卷中存在没有题目编号的项目，无法导出');
+    if (byId.has(questionId)) continue;
+    const q = await data.get('question', questionId).catch(() => null);
+    if (!q) throw fail('E_MISSING_QUESTION', `试卷引用的题目「${questionId}」不存在或当前无权读取，已停止导出`);
+    byId.set(questionId, q);
   }
+  const questions = [...byId.values()];
   const pkg = { app: 'tiku-pwa-share', version: 1, exportedAt: Date.now(), paper, questions };
   return { pkg, bytes: new TextEncoder().encode(JSON.stringify(pkg)), fileName: `试卷分享-${paper.title || '试卷'}.json` };
 }
