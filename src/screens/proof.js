@@ -832,6 +832,13 @@ export async function render(el) {
               if (index >= 0) state.list[index] = fresh;
               slot.dataset.cropFor = '';
               mountSourceCropCard(root, fresh);
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+              });
               toast(`已保存老师确认的原件第 ${page} 页位置；原始文件没有被修改`);
             } catch (error) {
               toastError(error);
