@@ -124,10 +124,23 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
   descriptorView.setUint16(centralOffset + 8, 0x0008, true);
   assert.throws(() => readZip(descriptor), /标志位/);
 
-  const overlap = original.slice();
-  const secondCentral = centralOffset + 46 + 5;
-  const firstLocalOffset = new DataView(overlap.buffer).getUint32(centralOffset + 42, true);
-  new DataView(overlap.buffer).setUint32(secondCentral + 42, firstLocalOffset, true);
+  // 把一个完整的 b.txt 本地记录嵌进 a.txt 的文件内容，再让第二个中央目录条目
+  // 指向这个嵌入位置。这样本地头、文件名、CRC 和大小都一致，能真正命中“区域重叠”检查。
+  const nested = makeZip([{ name: 'b.txt', data: new TextEncoder().encode('bravo') }]);
+  const nestedEocd = nested.byteLength - 22;
+  const nestedCentral = new DataView(nested.buffer, nested.byteOffset, nested.byteLength).getUint32(nestedEocd + 16, true);
+  const embeddedRecord = nested.slice(0, nestedCentral);
+  const overlap = makeZip([
+    { name: 'a.txt', data: embeddedRecord },
+    { name: 'b.txt', data: new TextEncoder().encode('bravo') },
+  ]);
+  const overlapEocd = overlap.byteLength - 22;
+  const overlapCentral = new DataView(overlap.buffer, overlap.byteOffset, overlap.byteLength).getUint32(overlapEocd + 16, true);
+  const secondCentral = overlapCentral + 46 + 5;
+  const firstNameLen = new DataView(overlap.buffer).getUint16(26, true);
+  const firstExtraLen = new DataView(overlap.buffer).getUint16(28, true);
+  const firstDataStart = 30 + firstNameLen + firstExtraLen;
+  new DataView(overlap.buffer).setUint32(secondCentral + 42, firstDataStart, true);
   assert.throws(() => readZip(overlap), /重叠条目/);
 });
 
