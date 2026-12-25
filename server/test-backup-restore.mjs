@@ -48,12 +48,10 @@ try {
   const backup = await call('/api/backup', { method: 'POST', token: boot.data.token, body: {} });
   assert.equal(backup.status, 201, '管理员应能创建备份');
 
-  const teacher = await call('/api/teacher/register', { method: 'POST', body: {
-    username: 'after_backup_teacher', password: 'teacher-pass-123', name: '备份后新增老师',
-  } });
-  assert.equal(teacher.status, 201, '备份后新增老师应成功');
+  // 复用备份前的同一位老师新增班级，避免触发生产环境“多教师时禁止恢复”的保护规则。
+  // 这样仍能验证班级列表回滚，同时不改变或绕过恢复保护。
   const afterBackupClass = await call('/api/classes', {
-    method: 'POST', token: teacher.data.token, body: { name: '备份后新增班级' },
+    method: 'POST', token: beforeBackupTeacher.data.token, body: { name: '备份后新增班级' },
   });
   assert.equal(afterBackupClass.status, 201, '备份后新增班级应成功');
 
