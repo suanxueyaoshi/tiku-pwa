@@ -81,6 +81,10 @@ export function sourceMappingForApproval(d = {}) {
       sourceCrop: d.sourceCrop,
       sourceCropPage: d.sourceCropPage ?? d.page ?? null,
       sourceFileName: d.sourceFileName ?? '',
+      ...(Array.isArray(d.bbox) && d.bbox.length === 4
+        ? { bbox: d.bbox.map(Number).filter(Number.isFinite) }
+        : {}),
+      ...(Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
     } : {}),
     sourceDocId: d.sourceDocId ?? '',
     source_file: d.sourceFileName || d.source_file || d.sourceDocId || '',
