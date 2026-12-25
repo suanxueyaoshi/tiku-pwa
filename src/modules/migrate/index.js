@@ -114,8 +114,8 @@ function buildViewer(questions, manifest) {
         ${(q.options ?? []).length ? `<div class="opts">${(q.options ?? []).map((o) => `<span>${xmlEsc(o)}</span>`).join('')}</div>` : ''}
         <div class="ans">答案：${xmlEsc(q.parts?.[0]?.answer ?? '')}</div>
         <div class="meta">${(q.tags ?? []).map((t) => `<span class="tag">${xmlEsc(t)}</span>`).join('')}
-          <span class="tag">${q.difficulty ?? ''}</span>
-          <span class="tag">${q.type ?? ''}</span></div>
+          <span class="tag">${xmlEsc(q.difficulty ?? '')}</span>
+          <span class="tag">${xmlEsc(q.type ?? '')}</span></div>
       </td>
     </tr>`).join('');
 

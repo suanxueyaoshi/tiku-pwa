@@ -193,4 +193,15 @@ await test('管理员恢复保护：备份不能替换当前管理员凭据或�
   assert.equal(after.some((u) => u.id === 'forged-admin'), false);
 });
 
+
+await test('备份查看网页：题型与难度字段必须转义，不能注入 HTML', async () => {
+  const hostile = '<img src=x onerror=alert(1)>';
+  await data.put('question', { stem: '查看器安全测试题', type: hostile, difficulty: hostile, parts: [{ answer: '安全' }] });
+  const exported = await migrate.exportBackup({ label: '查看器转义测试' });
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const html = await readZip(exported.bytes).text('查看备份.html');
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'), '恶意题型/难度应作为普通文字显示');
+  assert.equal(html.includes(hostile), false, '查看器中不能保留未转义的 img 标签');
+});
+
 console.log(`\n通过 ${passed} 项\n`);
