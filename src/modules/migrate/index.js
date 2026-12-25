@@ -174,7 +174,7 @@ export async function validateBackup(bytes) {
   const errors = [];
   if (manifest.app !== 'tiku-pwa') errors.push('不是提库的备份包');
   if (!db.tables) errors.push('db.json 里没有 tables');
-  if (manifest.checksum && manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
+  if (typeof manifest.checksum !== 'string' || !/^[0-9a-f]{8}$/i.test(manifest.checksum)) errors.push('备份缺少有效校验码');\n  else if (manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
   if (manifest.schemaVersion > SCHEMA_VERSION) errors.push(`备份是更高版本（v${manifest.schemaVersion}），当前程序读不了`);
 
   return { ok: errors.length === 0, errors, manifest, db };

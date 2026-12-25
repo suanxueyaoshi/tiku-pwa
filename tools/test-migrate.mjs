@@ -59,6 +59,8 @@ await test('包里四个文件都在', async () => {
   assert.ok(zip.has('manifest.json'));
   assert.ok(zip.has('查看备份.html'));
   assert.ok(zip.has('说明书.txt'));
+  assert.throws(() => readZip(backup.bytes.slice(0, -1)), /完整中央目录结束标记|中央目录/);
+  await assert.rejects(() => zip.text('不存在.txt'), /没有这个文件/);
   const html = await zip.text('查看备份.html');
   assert.ok(html.includes('集合运算'), '人看的网页里应有题目');
 });
@@ -72,6 +74,23 @@ await test('校验：合法包通过，字段齐全', async () => {
 
 await test('校验：随便一段字节 → E_BAD_ZIP', async () => {
   await assert.rejects(() => migrate.validateBackup(new Uint8Array([1, 2, 3, 4])), (e) => e.code === 'E_BAD_ZIP');
+});
+
+await test('拒绝缺失校验码的旧式/伪造备份', async () => {
+  const { makeZip } = await import('../src/modules/compose/zip.js');
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const enc = new TextEncoder();
+  const zip = readZip(backup.bytes);
+  const manifest = JSON.parse(await zip.text('manifest.json'));
+  delete manifest.checksum;
+  const dbText = await zip.text('db.json');
+  const tampered = makeZip([
+    { name: 'manifest.json', data: enc.encode(JSON.stringify(manifest)) },
+    { name: 'db.json', data: enc.encode(dbText) },
+  ]);
+  const r = await migrate.validateBackup(tampered);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.includes('缺少有效校验码')));
 });
 
 await test('恢复：抹掉全部数据后能从备份还原', async () => {

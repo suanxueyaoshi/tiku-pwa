@@ -77,7 +77,7 @@ test('本地默认来源不含 *，陌生 Origin 不会被回显', () => {
   assert.equal(resolveCorsOrigin({ configured: '', requestOrigin: 'http://localhost:5177' }), 'http://localhost:5177');
   assert.equal(resolveCorsOrigin({ configured: 'https://tiku.example.com', requestOrigin: 'https://evil.example.com' }), 'https://tiku.example.com');
   assert.equal(resolveCorsOrigin({ configured: 'https://tiku.example.com', requestOrigin: 'https://tiku.example.com' }), 'https://tiku.example.com');
-  assert.equal(resolveCorsOrigin({ configured: '*', requestOrigin: 'https://evil.example.com' }), '*');
+  assert.throws(() => allowedOrigins('*'), /不允许使用通配/);\n  assert.throws(() => assertCorsConfig({ configured: 'https://tiku.example.com,*', isProd: true }), /不允许使用通配/);
 });
 
 /* ---------- E-2 / E-7：401 集中清凭据 + 广播 + 可行动错误 ---------- */
