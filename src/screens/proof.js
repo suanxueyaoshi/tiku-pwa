@@ -42,7 +42,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -653,6 +653,61 @@ export async function render(el) {
     slot.replaceWith(wrap);
   }
 
+  /** 左侧始终先展示导入的原始文件页面；不以切题结果代替原件。 */
+  async function mountOriginalSourcePanel(root, d) {
+    const slot = root.querySelector('[data-source-crop-slot]');
+    if (!slot) return;
+    const stamp = String(d?.id ?? '') + '|' + String(d?.sourceDocId || d?.source_file || '');
+    if (slot.dataset.originalFor === stamp && slot.querySelector('[data-original-source-panel]')) return;
+    slot.dataset.originalFor = stamp;
+    const old = slot.querySelector('[data-original-source-panel]');
+    old?.remove();
+    const panel = document.createElement('section');
+    panel.className = 'pu-original';
+    panel.dataset.originalSourcePanel = '1';
+    panel.innerHTML = '<div class="pu-head"><b>原始文件 · 只读</b><span class="hint">左侧保留导入文件本身；右侧才是可编辑的入库题目</span></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
+    slot.prepend(panel);
+    const body = panel.querySelector('.pu-original-body');
+    try {
+      const result = await originalPagesOf(d, {
+        onProgress: (message) => { if (body.isConnected) body.textContent = message; },
+      });
+      if (!body.isConnected || slot.dataset.originalFor !== stamp) return;
+      const fileLink = result.originalDataUrl
+        ? `<a class="btn btn-xs" href="${esc(result.originalDataUrl)}" download="${esc(result.name || '原始文件')}">下载原始文件</a>`
+        : '';
+      if (!result.ok) {
+        body.innerHTML = `<div class="pu-original-note warn">${esc(result.reason || '原始文件暂不可查看')}</div>`;
+        return;
+      }
+      if (result.kind === 'docx') {
+        body.innerHTML = `
+          <div class="pu-original-note warn">已保存原始 Word 文件。当前页面尚不能忠实呈现 Word 的分页、字体、公式和图表，因此不会用重新排版的文字冒充原件页面。</div>
+          <div class="row" style="margin-top:8px">${fileLink}<span class="hint">${esc(result.name || '原始 DOCX')}</span></div>`;
+        return;
+      }
+      body.innerHTML = `
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
+          <span class="hint">${esc(result.name || '原始文件')}</span>
+          <span class="spacer"></span>${fileLink}
+        </div>
+        <div class="pu-original-pages">${result.pages.map((page) => `
+          <figure class="pu-original-page">
+            <figcaption>原件第 ${page.page} 页</figcaption>
+            <img src="${esc(page.image)}" alt="原件第 ${page.page} 页" loading="lazy" data-original-zoom="${page.page}">
+          </figure>`).join('')}</div>`;
+      body.querySelectorAll('[data-original-zoom]').forEach((img) => {
+        img.addEventListener('click', () => openImageZoom({
+          title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
+          src: img.src, width: '1200px', zoomable: true,
+        }));
+      });
+    } catch (error) {
+      if (body.isConnected) body.innerHTML = `<div class="pu-original-note warn">原始文件读取失败：${esc(humanError(error, '未知原因'))}</div>`;
+    }
+  }
+
   /**
    * 双轨呈现：原页切图 + 来源锚点。
    * 只把原卷那道题物理切下来摆在这里；绝不拿图覆盖文字，左边照旧点字就改。
@@ -665,8 +720,9 @@ export async function render(el) {
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
     if (!d?.sourceCrop) {
       slot.innerHTML = ''; slot.dataset.cropFor = '';
-      slot.hidden = true;
+      slot.hidden = false;
       unified?.classList.add('no-crop');
+      mountOriginalSourcePanel(root, d);
       return;
     }
     slot.hidden = false;
@@ -707,6 +763,7 @@ export async function render(el) {
       title: `第 ${no || '?'} 题原卷切图 · ${file}`,
       src: d.sourceCrop, width: '1200px', zoomable: true,
     });
+    mountOriginalSourcePanel(root, d);
     slot.querySelector('[data-source-crop-zoom]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-zoom-btn]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-compare]')?.addEventListener('click', () => {
