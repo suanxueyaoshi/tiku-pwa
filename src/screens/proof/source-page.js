@@ -218,19 +218,33 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     useBase64URL: true,
   });
   const pages = [...container.querySelectorAll('.docx')];
+  let selectedPages = (Array.isArray(d?.sourcePages) ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number);
+  const paintPageMarks = () => {
+    pages.forEach((page, index) => {
+      const button = page.querySelector('.pu-docx-page-mark');
+      if (!button) return;
+      const selected = selectedPages.includes(index + 1);
+      button.textContent = selected ? '取消本题原页' : '标记为本题原页';
+      button.classList.toggle('btn-primary', selected);
+    });
+  };
   pages.forEach((page, index) => {
     const pageNo = index + 1;
     page.dataset.tikuOriginalPage = String(pageNo);
     const mark = document.createElement('button');
     mark.type = 'button';
     mark.className = 'btn btn-xs pu-docx-page-mark';
-    const selected = (Array.isArray(d?.sourcePages) ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number);
-    mark.textContent = selected.includes(pageNo) ? '取消本题原页' : '标记为本题原页';
-    mark.classList.toggle('btn-primary', selected.includes(pageNo));
     mark.title = '人工确认：这道题出现在当前 Word 页面；跨页题可以标记多个页面';
-    mark.addEventListener('click', () => onPageSelect?.(pageNo));
+    mark.addEventListener('click', () => {
+      selectedPages = selectedPages.includes(pageNo)
+        ? selectedPages.filter((item) => item !== pageNo)
+        : [...selectedPages, pageNo].sort((a, b) => a - b);
+      paintPageMarks();
+      onPageSelect?.(pageNo, selectedPages);
+    });
     page.prepend(mark);
   });
+  paintPageMarks();
   return { name: doc.name, pageCount: pages.length, fidelity: 'layout-preview' };
 }
 
