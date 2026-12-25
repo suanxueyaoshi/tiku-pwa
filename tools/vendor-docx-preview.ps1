@@ -11,8 +11,8 @@ $missing = @($files | Where-Object { -not (Test-Path (Join-Path $vendor $_)) })
 if ($missing.Count) {
   throw "缺少本地 Word 预览组件文件：$($missing -join ', ')。这些文件应随项目一起提交，不需要运行时联网下载。"
 }
-$docx = Get-Content (Join-Path $vendor 'docx-preview.js') -TotalCount 5 -Raw
-$zip = Get-Content (Join-Path $vendor 'jszip.min.js') -TotalCount 3 -Raw
+$docx = Get-Content (Join-Path $vendor 'docx-preview.js') -TotalCount 5 | Out-String
+$zip = Get-Content (Join-Path $vendor 'jszip.min.js') -TotalCount 3 | Out-String
 if ($docx -notmatch 'docx-preview' -or $zip -notmatch 'JSZip v3\.10\.1') {
   throw '本地预览组件版本标记不符合固定版本要求。'
 }
