@@ -375,10 +375,11 @@ export async function resolveLocal(conflict) {
   const change = {
     entity, entityId: conflict.entityId, op: 'upsert',
     baseRev: Number(conflict.cloudRev || 0),
-    classId: local.classId ?? cfg().class?.id,
     payload: local,
   };
   if (Array.isArray(local.classIds)) change.classIds = local.classIds;
+  else if (Object.prototype.hasOwnProperty.call(local, 'classId')) change.classId = local.classId;
+  else if (entity === 'question') change.classId = cfg().class?.id;
   const r = await api('/api/sync/push', { method: 'POST', body: { changes: [change] } });
   for (const ok of r.accepted ?? []) {
     const acceptedTable = ENTITY_TABLE[ok.entity] ?? table;
