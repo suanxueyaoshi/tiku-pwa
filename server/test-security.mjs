@@ -21,9 +21,13 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: 'sec_' + suffix, password: 'pass12345' } });
-  assert(t.status === 201 && t.data.token, '注册应成功');
-  const admin = await call('/api/admin/bootstrap', { method: 'POST', body: { name: '安全管理员', username: 'admin_' + suffix, password: 'adminpass123', code: 'security-bootstrap-test' } });
+  const weak = await call('/api/teacher/register', { method: 'POST', body: { name: '弱密码老师', username: 'weak_' + suffix, password: '12345678' } });
+  assert(weak.status === 400 && weak.data.error === 'weak_password', '纯数字弱密码必须拒绝');
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: ' sec_' + suffix + ' ', password: 'pass12345' } });
+  assert(t.status === 201 && t.data.token && t.data.user, '注册应成功');
+  const duplicate = await call('/api/teacher/register', { method: 'POST', body: { name: '重复账号', username: 'sec_' + suffix, password: 'pass12345' } });
+  assert(duplicate.status === 409, '用户名去除首尾空格后必须按同一账号查重');
+  const admin = await call('/api/admin/bootstrap', { method: 'POST', body: { name: '安全管理员', username: ' admin_' + suffix + ' ', password: 'adminpass123', code: 'security-bootstrap-test' } });
   assert(admin.status === 201 && admin.data.token, '测试管理员引导应成功');
   const me1 = await call('/api/me', { token: t.data.token });
   assert(me1.status === 200, '登录后 /api/me 应 200');

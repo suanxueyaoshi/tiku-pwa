@@ -7,6 +7,16 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 const INVITE_CODE = String(process.env.TEACHER_INVITE_CODE || '').trim();
 const ADMIN_BOOTSTRAP_CODE = String(process.env.ADMIN_BOOTSTRAP_CODE || '').trim();
+function normalizeUsername(value) {
+  return String(value ?? '').normalize('NFKC').trim();
+}
+function validUsername(value) {
+  return value.length > 0 && value.length <= 60 && !/[\\u0000-\\u001f\\u007f]/.test(value);
+}
+function validPassword(value) {
+  return typeof value === 'string' && value.length >= 8 && !/^\\d+$/.test(value);
+}
+
 function adminCount() {
   return (snapshot().users || []).filter((u) => u.role === 'admin' && u.status !== 'disabled').length;
 }
@@ -56,11 +66,14 @@ export async function handleAuthClasses(req, res, url) {
     // 随后各自创建管理员。await 之后到 users.add 之间保持同步执行，单进程内不会交错。
     if (adminCount() > 0) return json(res, 409, { ok: false, error: 'admin_exists' });
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
+    const username = normalizeUsername(b.username);
+    if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
+    if (!validPassword(String(b.password))) return json(res, 400, { ok: false, error: 'weak_password' });
     if (!sameSecret(b.code, ADMIN_BOOTSTRAP_CODE)) return json(res, 403, { ok: false, error: 'invalid_bootstrap_code' });
-    if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });
+    if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
     const admin = users.add({
-      id: uid(), role: 'admin', name: String(b.name).slice(0, 40),
-      username: String(b.username).slice(0, 60), passwordHash: hashPassword(b.password), createdAt: now(),
+      id: uid(), role: 'admin', name: String(b.name).trim().slice(0, 40),
+      username, passwordHash: hashPassword(b.password), createdAt: now(),
     });
     audit.add({ action: 'admin.bootstrap', actorId: admin.id, targetId: admin.id });
     return json(res, 201, { ok: true, token: createSession(admin), user: { id: admin.id, name: admin.name, role: admin.role } });
@@ -70,14 +83,17 @@ export async function handleAuthClasses(req, res, url) {
     if (limited(LOGIN_HITS, 'reg:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     const b = await readBody(req);
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
+    const username = normalizeUsername(b.username);
+    if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
+    if (!validPassword(String(b.password))) return json(res, 400, { ok: false, error: 'weak_password' });
     // 老师注册默认不再完全开放：部署方设置邀请码；生产环境没有邀请码时只允许首个老师完成初始化。
     if (INVITE_CODE) {
       if (!sameSecret(b.inviteCode, INVITE_CODE)) return json(res, 403, { ok: false, error: 'invalid_invite' });
     } else if (process.env.NODE_ENV === 'production' && teacherCount() > 0) {
       return json(res, 403, { ok: false, error: 'registration_closed' });
     }
-    if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });
-    const u = users.add({ id: uid(), role: 'teacher', name: String(b.name).slice(0, 40), username: String(b.username).slice(0, 60), passwordHash: hashPassword(b.password), createdAt: now() });
+    if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
+    const u = users.add({ id: uid(), role: 'teacher', name: String(b.name).trim().slice(0, 40), username, passwordHash: hashPassword(b.password), createdAt: now() });
     return json(res, 201, { ok: true, token: createSession(u), user: { id: u.id, name: u.name, role: u.role } });
   }
 

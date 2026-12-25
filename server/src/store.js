@@ -122,7 +122,10 @@ export function destroySessionsForUser(userId) {
 }
 
 export const users = {
-  byName: (username) => state.users.find((u) => u.username === username),
+  byName: (username) => {
+    const key = String(username ?? '').normalize('NFKC').trim();
+    return state.users.find((u) => String(u.username ?? '').normalize('NFKC').trim() === key);
+  },
   byId: (id) => state.users.find((u) => u.id === id),
   add(u) { state.users.push(u); save(); return u; },
   update(id, patch) { const u = users.byId(id); if (u) Object.assign(u, patch); save(); return u; },
