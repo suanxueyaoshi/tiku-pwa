@@ -12,7 +12,8 @@ export function sourceMappingOf(d = {}) {
   const hasCrop = typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:');
   const hasPageAnchor = (Number.isInteger(Number(d.sourcePage)) && Number(d.sourcePage) > 0)
     || (Array.isArray(d.sourcePages) && d.sourcePages.some((page) => Number.isInteger(Number(page)) && Number(page) > 0));
-  if (!hasSource && !hasCrop) return { state: 'missing', label: '缺少原始文件' };
+  // 裁切图只是原件的一部分；没有完整原始文件凭证，不能冒充已具备原件对照能力。
+  if (!hasSource) return { state: 'missing', label: '缺少原始文件' };
   if (d.sourceMappingStatus === 'pending') return { state: 'pending', label: '原件已存 · 待定位' };
   if (d.sourceMappingStatus === 'teacher-confirmed' && (hasCrop || hasPageAnchor)) {
     return { state: 'confirmed', label: '老师已确认位置' };
