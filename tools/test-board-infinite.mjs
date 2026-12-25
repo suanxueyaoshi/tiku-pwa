@@ -109,15 +109,12 @@ await test('不可信笔迹宽度不能把 NaN/Infinity 写进 SVG', () => {
   assert.ok(!/stroke-width="(?:NaN|Infinity|-Infinity)"/.test(svg));
 });
 
-await test('底图清洗：移除 SVG 图片和带外部 URL 的 CSS', () => {
-  const cleaned = board.normalizeBackgroundHtml({
-    html: '<div style="color:red;background-image:url(https://evil.example/pixel);position:fixed"><img src="data:image/svg+xml;base64,PHN2Zz4="><img src="data:image/png;base64,AAAA"><p style="font-size:16px">正常文字</p></div>',
-    width: 900, height: 1200,
-  });
-  assert.ok(cleaned);
-  assert.ok(!/evil\.example|data:image\/svg\+xml|position:fixed/i.test(cleaned.html));
-  assert.ok(/data:image\/png;base64,AAAA/.test(cleaned.html));
-  assert.ok(/font-size:16px/.test(cleaned.html));
+await test('底图导出：没有浏览器清洗器时必须拒绝嵌入原始 HTML', () => {
+  if (typeof globalThis.DOMParser === 'function') return;
+  const svg = board.toSvg([], { bgHtml: { html: '<img src="data:image/svg+xml;base64,PHN2Zz4="><div style="background-image:url(https://evil.example/pixel)">危险底图</div>', width: 900, height: 1200 } });
+  assert.ok(!svg.includes('evil.example'));
+  assert.ok(!svg.includes('data:image/svg+xml'));
+  assert.ok(!svg.includes('危险底图'));
 });
 
 await test('导出：viewBox 跟着内容走，写到 5000px 外也不裁', () => {
