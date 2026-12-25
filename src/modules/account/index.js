@@ -133,23 +133,9 @@ export async function removeUser(userId, reason = '') {
     throw fail('E_FORBIDDEN', '这是最后一个管理员，删了就没能管的人了');
   }
 
-  // 从班级名单里摘掉
-  const { rows: classes } = await data.list('class', { limit: 500 });
-  let removedFrom = 0;
-  for (const c of classes) {
-    const members = c.members ?? [];
-    // 学生有两种身份：① 名单点选时生成的 id（=userId）② 账号后台按手机号建的（id 不同，只能按学号/姓名兜底）
-    const hit = (m) => m.studentId === userId
-      || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
-      || (!user.studentNo && m.name === user.name && !m.studentNo);
-    if (!members.some(hit)) continue;
-    await data.put('class', { id: c.id, members: members.filter((m) => !hit(m)) });
-    removedFrom++;
-  }
-
-  await data.remove('user', userId);
-  await audit('remove-user', userId, user.status ?? 'active', 'deleted', reason || `删除账号（从 ${removedFrom} 个班移除）`);
-  return { ok: true, removedFrom };
+  const result = await data.accountRemoveUser(INTERNAL_ACCOUNT, userId);
+  await audit('remove-user', userId, user.status ?? 'active', 'deleted', reason || `删除账号（从 ${result.removedFrom} 个班移除）`);
+  return result;
 }
 
 /** 这个学生在哪些班里（班级管理删人时用来判断"还有没有班"） */

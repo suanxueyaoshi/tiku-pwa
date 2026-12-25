@@ -524,6 +524,7 @@ function fail(code, message) {
     if (!row || !(await visibleRow(row, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
+    if (table === 'user') throw fail('E_FORBIDDEN', '账号删除必须走管理员受控流程');
     if (table === 'user') {
       if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
       if (row.role === 'admin' && row.status !== 'disabled') {
@@ -556,7 +557,7 @@ function fail(code, message) {
     if (!raw || !(await visibleRow(raw, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== raw.fromUserId && actor.id !== raw.toUserId) throw fail('E_FORBIDDEN', '不能恢复他人的反馈');
-    if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复账号');
+    if (table === 'user') throw fail('E_FORBIDDEN', '账号恢复必须走受控备份恢复流程');
     if (table === 'class' && actor.role !== 'admin' && !(raw.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能恢复自己管理的班级');
     }
@@ -702,6 +703,40 @@ function fail(code, message) {
     return need().put(table, row);
   }
   
+  /** 账号删除专用：同时清理班级名单、撤销学生班级关系与凭据，并原子提交。 */
+  async function accountRemoveUser(capability, id_) {
+    requireInternal('account', capability);
+    if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能删除账号');
+    if (String(id_) === String(actor.id)) throw fail('E_FORBIDDEN', '不能删自己');
+    const a = need();
+    if (typeof a.replaceTablesAtomic !== 'function') throw fail('E_UNSUPPORTED', '当前存储不支持安全的账号删除，已停止操作');
+    const [users, classes] = await Promise.all([a.all('user'), a.all('class')]);
+    const user = users.find((x) => x.id === id_ && !x.deleted);
+    if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
+    if (user.role === 'admin' && user.status !== 'disabled') {
+      const admins = users.filter((x) => !x.deleted && x.role === 'admin' && x.status !== 'disabled');
+      if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能删除');
+    }
+    const hit = (m) => m.studentId === id_
+      || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
+      || (!user.studentNo && m.name === user.name && !m.studentNo);
+    let removedFrom = 0;
+    const nextClasses = classes.map((cls) => {
+      const members = cls.members ?? [];
+      if (!members.some(hit)) return cls;
+      removedFrom++;
+      return { ...cls, members: members.filter((m) => !hit(m)), updatedAt: Date.now(), rev: (cls.rev ?? 0) + 1 };
+    });
+    const nextUser = {
+      ...user, status: 'disabled', deleted: true, deletedAt: Date.now(),
+      classIds: [], studentKeyHash: null, keyHash: null,
+      updatedAt: Date.now(), rev: (user.rev ?? 0) + 1,
+    };
+    const nextUsers = users.map((x) => x.id === id_ ? nextUser : x);
+    await a.replaceTablesAtomic({ class: nextClasses, user: nextUsers });
+    return { ok: true, removedFrom };
+  }
+
   /** 备份恢复专用：整批多表原子替换，避免逐表清空/逐条写入造成半恢复。 */
   async function restoreTablesAtomic(tables) {
     if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
@@ -719,6 +754,16 @@ function fail(code, message) {
       }
     }
     const a = need();
+    if (Object.prototype.hasOwnProperty.call(tables, 'user')) {
+      const currentAdmins = (await a.all('user')).filter((u) => u.role === 'admin');
+      const currentAdminIds = new Set(currentAdmins.map((u) => u.id));
+      for (const row of tables.user) {
+        if (currentAdminIds.has(row.id) && row.role !== 'admin') throw fail('E_FORBIDDEN', '备份不能降级或删除现有管理员');
+        if (row.role === 'admin' && !currentAdminIds.has(row.id)) throw fail('E_FORBIDDEN', '备份不能新增管理员');
+      }
+      // 不论备份是否缺少管理员行，都以当前正在运行的管理员记录为准。
+      tables.user = [...tables.user.filter((u) => !currentAdminIds.has(u.id)), ...currentAdmins];
+    }
     if (typeof a.replaceTablesAtomic !== 'function') throw fail('E_UNSUPPORTED', '当前存储不支持安全的整批恢复，已停止操作');
     await a.replaceTablesAtomic(tables);
     return Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
@@ -729,6 +774,15 @@ function fail(code, message) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
     if (!row?.id) throw fail('E_VALIDATION', `恢复 ${table} 时缺少记录 ID`);
     if (table === 'settings') assertSettingsWrite(table, row.id);
+    if (table === 'user') {
+      if (!['admin', 'teacher', 'student'].includes(row.role)) throw fail('E_VALIDATION', '备份中的账号角色无效');
+      const current = await need().get('user', row.id);
+      if (row.role === 'admin' || current?.role === 'admin') {
+        if (!current || current.role !== 'admin' || row.role !== 'admin') throw fail('E_FORBIDDEN', '备份不能新增、降级或删除管理员');
+        // 管理员账号的角色、状态和认证凭据永远以当前系统为准。
+        return current.id;
+      }
+    }
     return need().put(table, row);
   }
   
@@ -1224,6 +1278,7 @@ function fail(code, message) {
     trash,
     transferOwner,
     accountUpdateUser,
+    accountRemoveUser,
     tx,
     requestPersistence,
     persistenceStatus,
