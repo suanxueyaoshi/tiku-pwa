@@ -27,8 +27,6 @@ assert.deepEqual(sourceMappingOf({
   sourceDocId: 'word-2', sourcePages: [2, 3], sourceMappingStatus: 'teacher-confirmed',
 }), { state: 'confirmed', label: '老师已确认位置' });
 
-console.log('✓ source mapping states: missing / pending / automatic / confirmed');
-
 
 const sameSourceA = {
   sourceDocId: 'same-doc', sourcePage: 2, sourcePages: [2],
@@ -98,3 +96,5 @@ const retainedKnown = mergeSourceMapping(
 assert.equal(retainedKnown.sourceDocId, 'known-doc');
 assert.equal(retainedKnown.sourceFileName, 'known.pdf');
 assert.equal(retainedKnown.sourceMappingStatus, 'pending');
+
+console.log('✓ source mapping states, merges, splits and approval metadata');
