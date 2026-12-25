@@ -315,7 +315,15 @@ export function pushChanges(user, list) {
 export function pullChanges(user, cursor = 0) {
   const rows = state.changes.filter((c) => {
     if (c.seq <= Number(cursor || 0)) return false;
-    if (user.role === 'admin') return true;
+    if (user.role === 'admin') {
+      // 管理员明确获准查看教师私有题目；这不等于可下载学生作答、提交或作业数据。
+      if (c.entity !== 'question') return false;
+      const table = tableFor(c.entity);
+      const current = table?.find((x) => x.id === c.entityId);
+      const ownerId = current?.ownerId ?? c.payload?.ownerId;
+      const owner = state.users.find((x) => x.id === ownerId);
+      return owner?.role === 'teacher';
+    }
     // 无班级归属的私有记录只允许原提交者同步；有班级归属的记录，
     // 每次 pull 都必须重新验证当前成员关系，不能因曾经由本人提交就绕过退班/移除。
     const ids = classIdsOf(c);

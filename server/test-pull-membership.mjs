@@ -10,17 +10,26 @@ const store = await import('./src/store.js');
 
 try {
   store.restoreState({
-    users: [], classes: [], members: [
+    users: [
+      { id: 'teacher-1', role: 'teacher', status: 'active' },
+      { id: 'student-1', role: 'student', status: 'active' },
+      { id: 'admin-1', role: 'admin', status: 'active' },
+    ], classes: [], members: [
       { classId: 'class-1', userId: 'teacher-1', role: 'teacher' },
       { classId: 'class-1', userId: 'student-1', role: 'student' },
     ],
-    questions: [], assignments: [], submissions: [], attempts: [],
+    questions: [
+      { id: 'class-question', ownerId: 'teacher-1', classId: 'class-1', classIds: ['class-1'] },
+      { id: 'private-question', ownerId: 'teacher-1', classId: null, classIds: [] },
+      { id: 'student-owned-question', ownerId: 'student-1', classId: null, classIds: [] },
+    ], assignments: [], submissions: [], attempts: [],
     changes: [
       { seq: 1, userId: 'teacher-1', entity: 'question', entityId: 'class-question', classId: 'class-1', payload: { ownerId: 'teacher-1' } },
       { seq: 2, userId: 'teacher-1', entity: 'question', entityId: 'private-question', classId: null, payload: { ownerId: 'teacher-1' } },
       { seq: 3, userId: 'student-1', entity: 'attempt', entityId: 'student-attempt', classId: 'class-1', payload: { ownerId: 'student-1' } },
+      { seq: 4, userId: 'teacher-1', entity: 'question', entityId: 'student-owned-question', classId: null, payload: { ownerId: 'student-1' } },
     ],
-    presence: [], files: [], backups: [], settings: [], audit: [], seq: 3, sessions: [],
+    presence: [], files: [], backups: [], settings: [], audit: [], seq: 4, sessions: [],
   });
 
   const teacherBefore = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
