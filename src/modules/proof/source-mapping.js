@@ -35,6 +35,15 @@ export function mergeSourceMapping(a = {}, b = {}) {
     : [];
   const hasAnchor = (d) => pagesOf(d).length > 0
     || (typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:'));
+  const regionsOf = (d) => Array.isArray(d.regions) ? d.regions : [];
+  const bboxOf = (d) => {
+    const box = Array.isArray(d.bbox) ? d.bbox.map(Number) : [];
+    return box.length === 4 && box.every(Number.isFinite) ? box : null;
+  };
+  const positiveIntegerOf = (value) => {
+    const number = Number(value);
+    return Number.isInteger(number) && number > 0 ? number : null;
+  };
   const mapped = (d) => hasAnchor(d) && (
     d.sourceMappingStatus === 'teacher-confirmed'
     || (d.sourceMappingStatus !== 'pending'
@@ -55,11 +64,11 @@ export function mergeSourceMapping(a = {}, b = {}) {
     sourcePages,
     sourceMappingStatus,
     sourceCrop,
-    sourceCropPage: sourceCrop ? (a.sourceCrop ? a.sourceCropPage : b.sourceCropPage) ?? null : null,
-    sourceCropVersion: sourceCrop ? (a.sourceCrop ? a.sourceCropVersion : b.sourceCropVersion) ?? null : null,
+    sourceCropPage: sourceCrop ? positiveIntegerOf(a.sourceCrop ? a.sourceCropPage : b.sourceCropPage) : null,
+    sourceCropVersion: sourceCrop ? positiveIntegerOf(a.sourceCrop ? a.sourceCropVersion : b.sourceCropVersion) : null,
     // 不同来源合并后，旧框选只代表其中一半，不能继续展示成整道题的定位。
-    bbox: sameSource ? (a.sourceCrop ? (a.bbox ?? null) : b.sourceCrop ? (b.bbox ?? null) : (a.bbox ?? b.bbox ?? null)) : null,
-    regions: sameSource ? [...(a.regions ?? []), ...(b.regions ?? [])] : [...(primary.regions ?? [])],
+    bbox: sameSource ? (a.sourceCrop ? bboxOf(a) : b.sourceCrop ? bboxOf(b) : (bboxOf(a) ?? bboxOf(b))) : null,
+    regions: sameSource ? [...regionsOf(a), ...regionsOf(b)] : [...regionsOf(primary)],
   };
 }
 
@@ -84,7 +93,7 @@ export function sourceMappingForApproval(d = {}) {
   return {
     ...(d.sourceCrop ? {
       sourceCrop: d.sourceCrop,
-      sourceCropPage: d.sourceCropPage ?? d.page ?? null,
+      sourceCropPage: positiveIntegerOf(d.sourceCropPage ?? d.page),
       sourceFileName: d.sourceFileName ?? '',
       ...(bbox.length === 4 && bbox.every(Number.isFinite) ? { bbox } : {}),
       ...(Number.isInteger(Number(d.sourceCropVersion)) && Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
