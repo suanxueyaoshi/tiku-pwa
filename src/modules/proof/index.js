@@ -300,8 +300,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     ...(Array.isArray(a.sourcePages) ? a.sourcePages : (a.sourcePage ? [a.sourcePage] : [])),
     ...(Array.isArray(b.sourcePages) ? b.sourcePages : (b.sourcePage ? [b.sourcePage] : [])),
   ].map(Number).filter((page) => Number.isInteger(page) && page > 0))].sort((x, y) => x - y);
-  const aMapped = a.sourceMappingStatus === 'teacher-confirmed' || Boolean(a.sourceCrop);
-  const bMapped = b.sourceMappingStatus === 'teacher-confirmed' || Boolean(b.sourceCrop);
+  const aMapped = a.sourceMappingStatus === 'teacher-confirmed' || (a.sourceMappingStatus !== 'pending' && Boolean(a.sourceCrop));
+  const bMapped = b.sourceMappingStatus === 'teacher-confirmed' || (b.sourceMappingStatus !== 'pending' && Boolean(b.sourceCrop));
   const sourceMappingStatus = sameSource && a.sourceMappingStatus === 'teacher-confirmed'
     && b.sourceMappingStatus === 'teacher-confirmed' ? 'teacher-confirmed'
     : sameSource && aMapped && bMapped ? 'automatic' : 'pending';
