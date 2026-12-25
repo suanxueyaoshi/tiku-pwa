@@ -150,6 +150,88 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
   };
 }
 
+let docxVendorPromise = null;
+function loadLocalScript(fileName) {
+  const key = `tiku-${fileName}`;
+  const existing = document.querySelector(`script[data-tiku-vendor="${key}"]`);
+  if (existing?.dataset.loaded === '1') return Promise.resolve();
+  if (existing?.dataset.loading === '1') {
+    return new Promise((resolve, reject) => {
+      existing.addEventListener('load', resolve, { once: true });
+      existing.addEventListener('error', reject, { once: true });
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const script = existing || document.createElement('script');
+    script.src = new URL(`../../vendor/${fileName}`, import.meta.url).href;
+    script.dataset.tikuVendor = key;
+    script.dataset.loading = '1';
+    script.onload = () => { script.dataset.loaded = '1'; delete script.dataset.loading; resolve(); };
+    script.onerror = () => { delete script.dataset.loading; reject(new Error(`Word 预览组件加载失败：${fileName}`)); };
+    if (!existing) document.head.append(script);
+  });
+}
+
+/**
+ * 在本机浏览器中只读呈现 DOCX。依赖随产品打包的本地 docx-preview + JSZip，
+ * 不把用户文件上传到第三方；Word 页面是依据原 DOCX 排版信息生成的视觉预览，
+ * 不是声称与 Microsoft Word 像素级完全相同的截图。
+ */
+export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'docx') throw new Error('找不到原始 Word 文件');
+  if (!container) throw new Error('缺少 Word 预览区域');
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) throw new Error('原始 Word 文件无法读取');
+  if (!docxVendorPromise) {
+    docxVendorPromise = (async () => {
+      await loadLocalScript('jszip.min.js');
+      await loadLocalScript('docx-preview.min.js');
+      const cssUrl = new URL('../../vendor/docx-preview.css', import.meta.url).href;
+      if (!document.querySelector('link[data-tiku-docx-css]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = cssUrl;
+        link.dataset.tikuDocxCss = '1';
+        document.head.append(link);
+      }
+      if (!window.docx?.renderAsync) throw new Error('Word 预览组件未正确加载');
+      return window.docx;
+    })().catch((error) => { docxVendorPromise = null; throw error; });
+  }
+  const renderer = await docxVendorPromise;
+  container.replaceChildren();
+  await renderer.renderAsync(bytes, container, container, {
+    className: 'docx',
+    inWrapper: true,
+    ignoreWidth: false,
+    ignoreHeight: false,
+    ignoreFonts: false,
+    breakPages: true,
+    ignoreLastRenderedPageBreak: false,
+    renderHeaders: true,
+    renderFooters: true,
+    renderFootnotes: true,
+    renderEndnotes: true,
+    renderComments: false,
+    renderAltChunks: false,
+    useBase64URL: true,
+  });
+  const pages = [...container.querySelectorAll('.docx')];
+  pages.forEach((page, index) => {
+    const pageNo = index + 1;
+    page.dataset.tikuOriginalPage = String(pageNo);
+    const mark = document.createElement('button');
+    mark.type = 'button';
+    mark.className = 'btn btn-xs pu-docx-page-mark';
+    mark.textContent = '标记为本题原页';
+    mark.title = '人工确认：这道题出现在当前 Word 页面';
+    mark.addEventListener('click', () => onPageSelect?.(pageNo));
+    page.prepend(mark);
+  });
+  return { name: doc.name, pageCount: pages.length, fidelity: 'layout-preview' };
+}
+
 /**
  * 打开这一题所在的原始页面。
  * 跨页题（一道题排到两页）会一次渲染 [page, pageEnd]，上下拼成一张，
