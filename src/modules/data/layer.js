@@ -634,7 +634,29 @@ function fail(code, message) {
     return need().put(table, row);
   }
   
-  /** 备份恢复专用：仅管理员，保留认证字段等完整行。 */
+  /** 备份恢复专用：整批多表原子替换，避免逐表清空/逐条写入造成半恢复。 */
+  async function restoreTablesAtomic(tables) {
+    if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
+    if (!tables || typeof tables !== 'object' || Array.isArray(tables)) throw fail('E_VALIDATION', '恢复数据格式无效');
+    const allowed = new Set(['question', 'material', 'paper', 'lecture', 'board', 'class', 'user', 'attempt', 'assignment', 'assignmentSubmission', 'ledger', 'audit', 'concept', 'conceptEdge', 'chapter']);
+    for (const [table, rows] of Object.entries(tables)) {
+      if (!allowed.has(table) || !Array.isArray(rows)) throw fail('E_VALIDATION', `不允许恢复数据表：${table}`);
+      const ids = new Set();
+      for (const row of rows) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id.trim()) {
+          throw fail('E_VALIDATION', `恢复数据表 ${table} 存在无效记录`);
+        }
+        if (ids.has(row.id)) throw fail('E_VALIDATION', `恢复数据表 ${table} 存在重复 ID`);
+        ids.add(row.id);
+      }
+    }
+    const a = need();
+    if (typeof a.replaceTablesAtomic !== 'function') throw fail('E_UNSUPPORTED', '当前存储不支持安全的整批恢复，已停止操作');
+    await a.replaceTablesAtomic(tables);
+    return Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.length]));
+  }
+
+  /** 兼容旧的单条恢复入口；新备份恢复流程必须使用 restoreTablesAtomic。 */
   async function restorePut(table, row) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
     if (!row?.id) throw fail('E_VALIDATION', `恢复 ${table} 时缺少记录 ID`);
@@ -1089,6 +1111,7 @@ function fail(code, message) {
     setSyncedRev,
     hardPut,
     restorePut,
+    restoreTablesAtomic,
     syncApplyEntity,
     syncApplyQuestionDelete,
     applyClassSync,

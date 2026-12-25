@@ -52,6 +52,7 @@ export const describe = () => layer.describe();
 export const setSyncedRev = (table, id_, rev) => layer.setSyncedRev(table, id_, rev);
 export const hardPut = (table, row) => layer.hardPut(table, row);
 export const restorePut = (table, row) => layer.restorePut(table, row);
+export const restoreTablesAtomic = (tables) => layer.restoreTablesAtomic(tables);
 export const syncApplyEntity = (table, row) => layer.syncApplyEntity(table, row);
 export const syncApplyQuestionDelete = (row) => layer.syncApplyQuestionDelete(row);
 export const applyClassSync = (row) => layer.applyClassSync(row);

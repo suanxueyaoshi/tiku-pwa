@@ -32,6 +32,21 @@ export function createMemoryAdapter(shared = null) {
     },
     async all(table) { return [...t(table).values()]; },
     async hardDelete(table, id) { t(table).delete(id); invalidate(table); },
+    // 内存适配器先校验全部数据，再同步替换；中间不会暴露半份恢复结果。
+    async replaceTablesAtomic(tables) {
+      const entries = Object.entries(tables || {});
+      for (const [name, rows] of entries) {
+        if (!Array.isArray(rows) || rows.some((row) => !row || typeof row.id !== 'string' || !row.id)) {
+          throw new Error(`恢复数据表「${name}」包含无效记录`);
+        }
+      }
+      for (const [name, rows] of entries) {
+        const next = new Map(rows.map((row) => [row.id, row]));
+        db.set(name, next);
+        invalidate(name);
+      }
+      return true;
+    },
     async count(table) { return t(table).size; },
 
     // 内存适配器也建一份倒排（写时失效、读时懒建），让 Node 基准/测试与

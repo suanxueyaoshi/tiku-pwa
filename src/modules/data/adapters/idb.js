@@ -137,6 +137,28 @@ export function createIdbAdapter() {
       return row.id;
     },
 
+    // 整批替换多张表：所有 clear/put 都在同一个 IndexedDB 事务中。
+    // 任意一条写入失败，浏览器会回滚整个事务，不会留下半份恢复结果。
+    async replaceTablesAtomic(tables) {
+      const names = Object.keys(tables || {});
+      if (!names.length) return true;
+      for (const name of names) {
+        if (!db.objectStoreNames.contains(name)) throw new Error(`本地库缺表「${name}」，无法恢复`);
+        if (!Array.isArray(tables[name])) throw new Error(`恢复数据表「${name}」格式不正确`);
+      }
+      return new Promise((res, rej) => {
+        const tx = db.transaction(names, 'readwrite');
+        for (const name of names) {
+          const os = tx.objectStore(name);
+          os.clear();
+          for (const row of tables[name]) os.put(row);
+        }
+        tx.oncomplete = () => res(true);
+        tx.onerror = () => rej(tx.error || new Error('备份恢复事务失败'));
+        tx.onabort = () => rej(tx.error || new Error('备份恢复事务已回滚'));
+      });
+    },
+
     // 原子首位账号：单个 readwrite 事务覆盖「检查无有效账号 + 写入」。
     // IndexedDB 对同一 object store 的读写事务跨连接/跨标签页串行化，后到的连接必然看到已写入账号。
     async createFirstActiveUser(row) {

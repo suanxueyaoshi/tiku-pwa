@@ -235,17 +235,23 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
     db.tables.user = [...nonAdminRows, ...currentAdmins];
   }
 
+  const tablesToRestore = {};
   for (const t of TABLES) {
-    // 只处理备份包里真实存在的表：老师同步包不含账号/流水，管理员恢复时不能把它清空。
-    if (!db.tables || !Object.prototype.hasOwnProperty.call(db.tables, t)) continue;
+    // 只处理备份包里真实存在的表：教师同步包不含账号/流水，管理员恢复时不能把它清空。
+    if (!Object.prototype.hasOwnProperty.call(db.tables, t)) continue;
     const rows = db.tables[t] ?? [];
-    if (mode === 'replace') {
-      // 清空该表（含已删）
-      const existing = await data.list(t, { limit: 100000, includeDeleted: true });
-      for (const row of existing.rows) await data.hardDelete(t, row.id);
+    if (mode === 'merge') {
+      // 合并模式不清空原表，逐条追加/更新；失败不会清除原有数据。
+      for (const row of rows) await data.restorePut(t, row);
+      restored[t] = rows.length;
+    } else {
+      tablesToRestore[t] = rows;
     }
-    for (const row of rows) await data.restorePut(t, row);
-    restored[t] = rows.length;
+  }
+  if (mode === 'replace') {
+    Object.assign(restored, await data.restoreTablesAtomic(tablesToRestore));
+  } else if (mode !== 'merge') {
+    throw fail('E_VALIDATION', '不支持的恢复模式');
   }
 
   await data.put('audit', {
