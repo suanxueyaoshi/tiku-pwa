@@ -393,6 +393,7 @@ export const files = {
   get: (id) => state.files.find((f) => f.id === id),
   add(f) { state.files.push(f); save(); return f; },
   update(id, patch) { const f = files.get(id); if (f) Object.assign(f, patch); save(); return f; },
+  remove(id) { const index = state.files.findIndex((f) => f.id === id); if (index < 0) return false; state.files.splice(index, 1); save(); return true; },
 };
 
 // 用户私有 KV（试题篮等 UI 状态）：按 userId + key 隔离，带 rev 乐观锁。

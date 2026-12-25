@@ -1,12 +1,13 @@
 // 同步域路由：题目 push/pull、在线状态、文件分片上传、备份与恢复。
 import { json, readBody, auth, DATA_DIR } from './shared.js';
-import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync, unlinkSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit, classes, members } from '../store.js';
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
 const fileUploadLocks = new Map();
+const INCOMPLETE_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 function safeMime(value) {
   const mime = typeof value === 'string' ? value.trim() : '';
   return /^[a-z0-9][a-z0-9.+_-]*\/[a-z0-9][a-z0-9.+_-]*$/i.test(mime)
@@ -25,6 +26,27 @@ async function withFileUploadLock(id, task) {
     if (fileUploadLocks.get(id) === current) fileUploadLocks.delete(id);
   }
 }
+
+// 只清理超过 24 小时仍未完成的上传；完成文件不会因 TTL 被删除。
+// 同一进程内先取得该文件锁，再删磁盘残片和元数据，避免与分片写入交错。
+async function cleanupExpiredUploads(nowMs = Date.now()) {
+  const root = resolve(DATA_DIR, 'files');
+  for (const row of (snapshot().files ?? []).slice()) {
+    if (row.status !== 'uploading') continue;
+    const created = Date.parse(row.createdAt || '');
+    if (!Number.isFinite(created) || nowMs - created < INCOMPLETE_UPLOAD_TTL_MS) continue;
+    await withFileUploadLock(row.id, async () => {
+      const current = files.get(row.id);
+      if (!current || current.status !== 'uploading') return;
+      const file = resolve(current.storageKey || '');
+      if (!file.startsWith(root + sep)) return;
+      try { unlinkSync(file); } catch (error) { if (error.code !== 'ENOENT') return; }
+      files.remove(current.id);
+    });
+  }
+}
+const uploadCleanupTimer = setInterval(() => { cleanupExpiredUploads().catch(() => {}); }, 60 * 60 * 1000);
+uploadCleanupTimer.unref?.();
 
 export async function handleSync(req, res, url) {
   const { pathname } = url;
@@ -79,6 +101,7 @@ export async function handleSync(req, res, url) {
 
   if (req.method === 'POST' && pathname === '/api/files/init') {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    await cleanupExpiredUploads();
     const b = await readBody(req);
     const size = Number(b.size || 0);
     const name = String(b.name || '');
