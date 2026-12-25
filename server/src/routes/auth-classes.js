@@ -117,12 +117,30 @@ export async function handleAuthClasses(req, res, url) {
       const studentNo = String(x.studentNo || '').trim().slice(0, 30);
       if (!name) continue;
       const prev = before.find((y) => y.name === name && String(y.studentNo || '') === studentNo);
+      // 兼容旧数据：旧名单可能没有 userId，但成员关系表已有对应学生。
+      const linked = members.forClass(c.id).find((m) => m.role === 'student'
+        && m.name === name && String(m.studentNo || '') === studentNo);
+      const userId = prev?.userId ?? linked?.userId ?? null;
       const joinCode = prev?.joinCode || newStudentCode(roster);
       roster.push({
         name, studentNo, joinCode,
-        usedAt: prev?.usedAt ?? null,
-        userId: prev?.userId ?? null,
+        usedAt: prev?.usedAt ?? (userId ? now() : null),
+        userId,
       });
+    }
+    // 花名册是该班学生名单的权威来源。被老师移出名单的学生必须同时撤销成员关系、
+    // 旧登录会话和 studentKey，否则旧 token/key 仍可能继续访问班级数据。
+    const retainedUserIds = new Set(roster.map((x) => x.userId).filter(Boolean));
+    for (const member of members.forClass(c.id)) {
+      if (member.role !== 'student' || retainedUserIds.has(member.userId)) continue;
+      members.remove(c.id, member.userId);
+      const student = users.byId(member.userId);
+      if (student) {
+        const patch = { studentKeyHash: null };
+        if (student.classId === c.id) patch.classId = null;
+        users.update(student.id, patch);
+      }
+      destroySessionsForUser(member.userId);
     }
     classes.update(c.id, { roster });
     return json(res, 200, { ok: true, count: roster.length, roster });

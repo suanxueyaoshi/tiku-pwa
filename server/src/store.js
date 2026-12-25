@@ -142,6 +142,12 @@ export const members = {
     save();
   },
   forClass: (classId) => state.members.filter((m) => m.classId === classId),
+  remove(classId, userId) {
+    const before = state.members.length;
+    state.members = state.members.filter((m) => !(m.classId === classId && m.userId === userId));
+    if (state.members.length !== before) save();
+    return before - state.members.length;
+  },
   isMember: (classId, userId) => state.members.some((m) => m.classId === classId && m.userId === userId),
 };
 
