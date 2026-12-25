@@ -41,7 +41,7 @@ node tools/test-source-mapping.mjs
 node tools/test-pdf-vector-boxes.mjs
 node tools/test-sw-version.mjs
 node tools/lint.mjs
-node tools/build-dist.mjs
+node tools/build-dist.mjs --no-bump
 node tools/check.mjs --layer=cloud
 ```
 
