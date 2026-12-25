@@ -240,6 +240,7 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     useBase64URL: true,
   });
   const pages = [...container.querySelectorAll('.docx')];
+  if (!pages.length) throw new Error('Word 预览组件没有生成可查看的页面；请下载原始 DOCX 在 Word 中核对');
   let selectedPages = d?.sourceMappingStatus === 'teacher-confirmed'
     ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
       ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number)
