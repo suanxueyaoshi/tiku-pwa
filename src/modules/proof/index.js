@@ -295,7 +295,11 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
-  const sameSource = !a.sourceDocId || !b.sourceDocId || a.sourceDocId === b.sourceDocId;
+  const sourceA = String(a.sourceDocId || a.source_file || '');
+  const sourceB = String(b.sourceDocId || b.source_file || '');
+  const sameSource = !sourceA || !sourceB || sourceA === sourceB;
+  const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [a.page, a.pageEnd])
+    .map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const sourcePages = [...new Set([
     ...(Array.isArray(a.sourcePages) ? a.sourcePages : (a.sourcePage ? [a.sourcePage] : [])),
     ...(Array.isArray(b.sourcePages) ? b.sourcePages : (b.sourcePage ? [b.sourcePage] : [])),
@@ -326,8 +330,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     optionImages: mergeOptionImages(a.optionImages, b.optionImages),
     formulaImages: [...(a.formulaImages ?? []), ...(b.formulaImages ?? [])],
     tables: [...(a.tables ?? []), ...(b.tables ?? [])],
-    page: Math.min(...[a.page, b.page].map(Number).filter((n) => Number.isInteger(n) && n > 0)) || a.page || b.page || null,
-    pageEnd: Math.max(...[a.pageEnd ?? a.page, b.pageEnd ?? b.page].map(Number).filter((n) => Number.isInteger(n) && n > 0)) || a.pageEnd || b.pageEnd || a.page || b.page || null,
+    page: pageSpan.length ? Math.min(...pageSpan) : null,
+    pageEnd: pageSpan.length ? Math.max(...pageSpan) : null,
     confidence: Math.min(Number(a.confidence ?? 100) || 100, Number(b.confidence ?? 100) || 100),
     flagNote: reason ? `已合并第 ${b.page ?? '?'} 页的续写：${reason}` : (a.flagNote ?? ''),
     mergedFrom: [...(a.mergedFrom ?? []), {
