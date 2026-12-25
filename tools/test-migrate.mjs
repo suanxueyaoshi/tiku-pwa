@@ -137,6 +137,12 @@ await test('恢复：抹掉全部数据后能从备份还原', async () => {
   assert.equal(r.ok, true);
   assert.equal(r.restored.question, 3);
   assert.equal(r.restored.paper, 1);
+  const restoredQuestions = (await data.list('question', { limit: 1000 })).rows;
+  for (const q of restoredQuestions) {
+    const doc = await data.get('searchDoc', q.id);
+    assert.ok(doc && !doc.deleted, `恢复后的题目 ${q.id} 必须重建有效检索索引`);
+    assert.equal(doc.ownerId, q.ownerId, '检索索引归属必须与恢复后的题目一致');
+  }
 });
 
 await test('恢复后：题目内容一致（题干、答案都在）', async () => {

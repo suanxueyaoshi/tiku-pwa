@@ -3,6 +3,7 @@ import { xmlEsc } from '../esc.js';
 // 备份包结构：manifest.json / db.json / 说明书.txt / 查看备份.html
 import * as data from '../data/index.js';
 import * as auth from '../auth/index.js';
+import * as search from '../search/index.js';
 import { makeZip } from '../compose/zip.js';
 import { readZip } from './zip-read.js';
 import { humanError } from '../../ui/errors.js';
@@ -252,6 +253,12 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
     Object.assign(restored, await data.restoreTablesAtomic(tablesToRestore));
   } else if (mode !== 'merge') {
     throw fail('E_VALIDATION', '不支持的恢复模式');
+  }
+
+  // 检索索引是题目派生数据，不在备份包内。恢复题目后必须重建，
+  // 否则旧设备残留的索引可能与刚恢复的题目内容/归属不一致。
+  if (Object.prototype.hasOwnProperty.call(db.tables, 'question')) {
+    await search.rebuildIndex();
   }
 
   await data.put('audit', {
