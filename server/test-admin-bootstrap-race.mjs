@@ -24,7 +24,8 @@ async function waitUp() {
   throw new Error('server did not start');
 }
 function startPartial(body) {
-  return new Promise((resolve, reject) => {
+  let finish;
+  const promise = new Promise((resolve, reject) => {
     const payload = JSON.stringify(body);
     const req = request(base + '/api/admin/bootstrap', {
       method: 'POST',
@@ -42,8 +43,9 @@ function startPartial(body) {
     req.on('error', reject);
     const cut = Math.max(1, Math.floor(payload.length / 2));
     req.write(payload.slice(0, cut));
-    return { finish: () => req.end(payload.slice(cut)) };
+    finish = () => req.end(payload.slice(cut));
   });
+  return { promise, finish: () => finish() };
 }
 try {
   await waitUp();
@@ -56,7 +58,7 @@ try {
   const pending = requests.map((body) => startPartial(body));
   await sleep(150);
   for (const item of pending) item.finish();
-  const results = await Promise.all(pending);
+  const results = await Promise.all(pending.map((x) => x.promise));
   assert.equal(results.filter((x) => x.status === 201).length, 1, '并发初始化只能有一个成功');
   assert.equal(results.filter((x) => x.status === 409 && x.data.error === 'admin_exists').length, 1, '另一个请求必须被拒绝');
   const winner = results.find((x) => x.status === 201);
