@@ -67,6 +67,8 @@ function requestPinnedImage(target, records, { maxBytes, signal }) {
       path: parsed.pathname + parsed.search,
       method: 'GET',
       agent: false,
+      autoSelectFamily: true,
+      autoSelectFamilyAttemptTimeout: 250,
       signal,
       timeout: 10000,
       ...(parsed.protocol === 'https:' ? { servername: parsed.hostname, rejectUnauthorized: true } : {}),
