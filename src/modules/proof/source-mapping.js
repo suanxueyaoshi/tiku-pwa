@@ -69,7 +69,9 @@ export function splitSourceMapping() {
     sourceMappingStatus: 'pending',
     sourceCrop: '',
     sourceCropPage: null,
+    sourceCropVersion: null,
     bbox: null,
+    regions: [],
   };
 }
 
