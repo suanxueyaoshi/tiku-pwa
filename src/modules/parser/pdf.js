@@ -535,6 +535,24 @@ export async function renderPdfPage(bytes, pageNo = 1, { scale = 2 } = {}) {
   }
 }
 
+/** 读取 PDF 总页数而不逐页生成图片；供原件页选择器显示完整页码范围。 */
+export async function pdfPageCount(bytes) {
+  if (typeof document === 'undefined') throw new Error('这个功能只能在浏览器里用（需要 canvas）');
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({
+    data: copyPdfBytes(bytes),
+    isEvalSupported: false,
+    cMapUrl: vendorUrl('cmaps/'),
+    cMapPacked: true,
+    standardFontDataUrl: vendorUrl('standard_fonts/'),
+  }).promise;
+  try {
+    return doc.numPages;
+  } finally {
+    await doc.destroy();
+  }
+}
+
 export async function renderPdfPages(bytes, { scale = 2, maxPages = 10, onPage } = {}) {
   if (typeof document === 'undefined') throw new Error('这个功能只能在浏览器里用（需要 canvas）');
   const pdfjs = await loadPdfjs();
