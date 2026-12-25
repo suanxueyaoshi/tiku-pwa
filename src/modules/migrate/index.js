@@ -26,7 +26,7 @@ const TABLES = [
 
 const enc = new TextEncoder();
 const BACKUP_PART_BYTES = 64 * 1024 * 1024;
-const BACKUP_ATTACHMENT_LIMIT = 480 * 1024 * 1024;
+const BACKUP_ATTACHMENT_LIMIT = 400 * 1024 * 1024;
 
 async function binaryBytes(value) {
   if (value instanceof Uint8Array) return value;
@@ -83,7 +83,9 @@ export async function exportBackup({ label: note = '', tables = null } = {}) {
       attachmentCount++;
       if (attachmentBytes > BACKUP_ATTACHMENT_LIMIT) throw fail('E_TOO_LARGE', '附件总量超过本地备份包的安全上限（480 MB）');
       const parts = [];
-      for (let offset = 0, part = 0; offset < bytes.byteLength; offset += BACKUP_PART_BYTES, part++) {
+      const partCount = Math.max(1, Math.ceil(bytes.byteLength / BACKUP_PART_BYTES));
+      for (let part = 0; part < partCount; part++) {
+        const offset = part * BACKUP_PART_BYTES;
         const name = `attachments/${table}/${encodeURIComponent(row.id)}.${String(part).padStart(4, '0')}.bin`;
         const chunk = bytes.slice(offset, Math.min(bytes.byteLength, offset + BACKUP_PART_BYTES));
         attachmentFiles.push({ name, data: chunk });
