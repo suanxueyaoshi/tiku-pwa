@@ -1092,9 +1092,14 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
           const score = Number(x.__riskScore ?? 0);
           const risky = score > 0 || Boolean(x.flagged) || (state.issues.get(x.id) ?? []).length > 0;
           const src = typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:') ? x.sourceCrop : '';
-          const noPageImage = src ? '' : (hasSourceDocument(x) ? '原件已存，题目位置待定位' : '缺原件');
+          const mapping = sourceMappingOf(x);
+          const noPageImage = src ? '' : (mapping.state === 'missing' ? '缺原件'
+            : mapping.state === 'pending' ? '原件已存，题目位置待定位'
+              : mapping.state === 'confirmed' ? '原件页已定位' : '自动定位待核对');
+          const thumbLabel = mapping.state === 'confirmed' && (x.sourcePage || x.sourcePages?.length)
+            ? 'Word原页已定位' : mapping.state === 'pending' ? '待定位' : mapping.state === 'missing' ? '缺原件' : '无切图';
           return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
-            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${hasSourceDocument(x) ? '无页图' : '缺原件'}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
+            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${thumbLabel}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
       </div>` : ''}
 
