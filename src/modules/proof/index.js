@@ -14,7 +14,7 @@ import { sortByPaperOrder } from './nav.js';
 import { firstPassStats } from './first-pass.js';
 import { UNCLASSIFIED_SUBJECT } from '../subject/index.js';
 import { mergeOptionImages, normalizeOptionImages } from '../render/image-list.js';
-import { mergeSourceMapping, splitSourceMapping } from './source-mapping.js';
+import { mergeSourceMapping, splitSourceMapping, sourceMappingForApproval } from './source-mapping.js';
 
 export const id = 'proof';
 export const label = '校对';
@@ -604,17 +604,8 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     images: merged.images ?? [],
     tables: merged.tables ?? [],
     // 双轨入库：原页切图 + 来源锚点随题落库；文字轨照旧负责搜索/组卷/判分。
-    ...(merged.sourceCrop ? {
-      sourceCrop: merged.sourceCrop,
-      sourceCropPage: merged.sourceCropPage ?? merged.page ?? null,
-      sourceFileName: merged.sourceFileName ?? '',
-    } : {}),
-    sourceDocId: merged.sourceDocId ?? '',
-    source_file: merged.sourceFileName || merged.source_file || merged.sourceDocId || '',
-    // 人工确认的原件页定位随题入库；DOCX 跨页题可保存多个原页页码。
-    ...(Number(merged.sourcePage) > 0 ? { sourcePage: Number(merged.sourcePage) } : {}),
-    ...(Array.isArray(merged.sourcePages) ? { sourcePages: merged.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0) } : {}),
-    ...(merged.sourceMappingStatus ? { sourceMappingStatus: merged.sourceMappingStatus } : {}),
+    // 原件来源字段独立组装并测试，确保确认入库后仍能回到原始文件。
+    ...sourceMappingForApproval(merged),
     page: merged.page ?? null,
     pageEnd: merged.pageEnd ?? merged.page ?? null,
     difficulty: merged.difficulty ?? 'medium',
