@@ -297,9 +297,11 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
   const sourceMapping = mergeSourceMapping(a, b);
-  const sameSource = Boolean(sourceMapping.sourceDocId || sourceMapping.source_file)
-    && String(a.sourceDocId || a.source_file || '') === String(b.sourceDocId || b.source_file || '');
-  const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [a.page, a.pageEnd])
+  const sourceA = String(a.sourceDocId || a.source_file || '');
+  const sourceB = String(b.sourceDocId || b.source_file || '');
+  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  const primary = sourceA ? a : b;
+  const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [primary.page, primary.pageEnd])
     .map(Number).filter((n) => Number.isInteger(n) && n > 0);
   await data.put('draft', {
     id: prevId,
@@ -310,7 +312,7 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     sourceText: join(a.sourceText, b.sourceText),
     ...sourceMapping,
     // 不同原件的区域坐标不能混用；保留主草稿的区域，另一份留待老师重新定位。
-    regions: sameSource ? [...(a.regions ?? []), ...(b.regions ?? [])] : [...(a.regions ?? [])],
+    regions: sameSource ? [...(a.regions ?? []), ...(b.regions ?? [])] : [...(primary.regions ?? [])],
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
