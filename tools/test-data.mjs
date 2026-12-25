@@ -312,6 +312,26 @@ await test('云端题目删除回放只允许题目所有者或管理员安全�
   await assert.equal(await data.get('question', id), null, '删除回放后题目应不可见');
 });
 
+await test('管理员不能通过作业同步回放读取或改写学生学情', async () => {
+  await asAdmin();
+  await assert.rejects(
+    () => data.syncApplyEntity('attempt', {
+      id: 'admin_attempt_injection', ownerId: studentAId, studentId: studentAId,
+      assignmentId: 'assignment_not_present', classIds: ['class_A'], rev: 1,
+    }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '管理员题目权限不能扩展为学生作答同步权限',
+  );
+  await assert.rejects(
+    () => data.syncApplyEntity('assignmentSubmission', {
+      id: 'admin_submission_injection', ownerId: studentAId, studentId: studentAId,
+      assignmentId: 'assignment_not_present', classIds: ['class_A'], rev: 1,
+    }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '管理员不能通过提交回放写入学生成绩',
+  );
+});
+
 await test('学生不能读取其他学生的校本作业提交成绩', async () => {
   await asStuA();
   await data.put('assignmentSubmission', { id: 'sub_zhang', studentId: studentAId, assignmentId: 'a1', score: 9, visibility: 'school' });
