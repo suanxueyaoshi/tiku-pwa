@@ -26,6 +26,7 @@ import { openFormulaSourceEditor } from './proof/formula-source-editor.js';
 import { filterDrafts, sortByPaperOrder, sortByRisk, withRiskScores } from '../modules/proof/nav.js';
 import { riskScoreOf } from '../modules/proof/approval.js';
 import { pageSpanOf } from '../modules/proof/cross-page.js';
+import { sourceMappingOf } from '../modules/proof/source-mapping.js';
 import * as data from '../modules/data/index.js';
 import { inferAll } from '../modules/importer/meta.js';
 import * as renderMod from '../modules/render/index.js';
@@ -786,7 +787,7 @@ export async function render(el) {
           <span class="badge">${esc(file)}</span>
           ${page ? `<span class="badge">第 ${page} 页</span>` : ''}
           ${bbox ? `<span class="badge" title="原页坐标 [x1,y1,x2,y2]">${esc(bbox)}</span>` : ''}
-          <span class="badge ${d.sourceMappingStatus === 'teacher-confirmed' ? 'ok' : 'warn'}">${d.sourceMappingStatus === 'teacher-confirmed' ? '老师已确认位置' : '自动定位 · 请核对'}</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}">${sourceMappingOf(d).label}</span>
         </div>
       </div>`;
     const zoom = () => openImageZoom({
@@ -1041,7 +1042,7 @@ export async function render(el) {
         ${d.part ? `<span class="badge">${esc(d.part.includes('非选择') ? '卷二·主观' : '卷一·客观')}</span>` : ''}
         <span class="badge tier-${fc.tier}" title="题干/选项/答案分别打分后的总可信度；高≥${fc.thresholds.high}、中≥${fc.thresholds.low}、低&lt;${fc.thresholds.low}">可信度 ${fc.overall} · ${{ high: '高', mid: '中', low: '低' }[fc.tier]}档</span>
         ${d.source ? `<span class="badge">${esc(d.source)}</span>` : ''}
-        ${d.sourceCrop ? '<span class="badge ok" title="这道题有原页裁图">原页已存</span>' : hasSourceDocument(d) ? '<span class="badge warn" title="原始文件已保存；Word 文件目前不生成逐页截图，PDF 可打开原页">原件已存 · 暂无页图</span>' : '<span class="badge bad" title="没有原件或原页证据，请补传原卷">缺原页</span>'}
+${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
         ${(d.mergedFrom ?? []).length ? `<span class="badge warn" title="原本是两条（跨页被切开），已合并成一道">合并 ${d.mergedFrom.length} 处</span>` : ''}
         <span data-page-slot></span>
         <span data-cross-slot></span>
@@ -1057,7 +1058,7 @@ export async function render(el) {
           const score = Number(x.__riskScore ?? 0);
           const risky = score > 0 || Boolean(x.flagged) || (state.issues.get(x.id) ?? []).length > 0;
           const src = typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:') ? x.sourceCrop : '';
-          const noPageImage = src ? '' : (hasSourceDocument(x) ? '原件已存，但没有页图' : '缺原件');
+          const noPageImage = src ? '' : (hasSourceDocument(x) ? '原件已存，题目位置待定位' : '缺原件');
           return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
             ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${hasSourceDocument(x) ? '无页图' : '缺原件'}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
