@@ -30,9 +30,9 @@ try {
   const outside = await mkdtemp(path.join(tmpdir(), 'tiku-outside-'));
   try {
     await writeFile(path.join(outside, 'secret.txt'), 'not a sample');
-    await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'));
+    await symlink(outside, path.join(root, 'escape'), 'junction');
     await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
-      items: [{ id: 'SYN-SYMLINK', path: 'escape.txt', sha256: digest }],
+      items: [{ id: 'SYN-SYMLINK', path: 'escape/secret.txt', sha256: digest }],
     }));
     const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
     assert.equal(linked.results[0].status, 'invalid');
