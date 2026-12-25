@@ -459,7 +459,7 @@ function fail(code, message) {
   async function remove(table, id_) {
     assertSettingsWrite(table, id_);
     const row = await need().get(table, id_);
-    if (!row || !canSee(row, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+    if (!row || !(await visibleRow(row, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
     if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
@@ -485,7 +485,7 @@ function fail(code, message) {
   async function restore(table, id_) {
     assertSettingsWrite(table, id_);
     const raw = await need().get(table, id_);
-    if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+    if (!raw || !(await visibleRow(raw, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== raw.fromUserId && actor.id !== raw.toUserId) throw fail('E_FORBIDDEN', '不能恢复他人的反馈');
     if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复账号');
@@ -638,6 +638,26 @@ function fail(code, message) {
     return need().put(table, row);
   }
   
+  /** 题目删除回放专用：题目不属于通用作业同步白名单，必须单独校验所有者。 */
+  async function syncApplyQuestionDelete(row) {
+    if (!row?.id || !row.ownerId) throw fail('E_VALIDATION', '题目删除回放缺少题目 ID 或所有者');
+    if (!actor.id || !['teacher', 'admin'].includes(actor.role)) throw fail('E_FORBIDDEN', '当前身份不能回放题目删除');
+    const existing = await need().get('question', row.id).catch(() => null);
+    if (!existing) return false;
+    if (existing.ownerId !== row.ownerId) throw fail('E_FORBIDDEN', '题目删除回放的所有者与本地记录不一致');
+    if (actor.role === 'teacher' && existing.ownerId !== actor.id) throw fail('E_FORBIDDEN', '教师只能回放自己题目的删除');
+    if (actor.role === 'admin') {
+      const owner = await need().get('user', existing.ownerId).catch(() => null);
+      if (owner?.role !== 'teacher') throw fail('E_FORBIDDEN', '管理员只能回放教师题目的删除');
+    }
+    if (existing.deleted && Number(existing.rev || 0) >= Number(row.rev || 0)) return true;
+    await need().put('question', {
+      ...existing, deleted: true, deletedAt: Number(row.deletedAt) || Date.now(),
+      rev: Number(row.rev) || ((existing.rev || 0) + 1), updatedAt: Date.now(),
+    });
+    return true;
+  }
+
   async function teacherSeesRecord(row) {
     if (row.assignmentId) {
       const a = await need().get('assignment', row.assignmentId);
@@ -1067,6 +1087,7 @@ function fail(code, message) {
     hardPut,
     restorePut,
     syncApplyEntity,
+    syncApplyQuestionDelete,
     applyClassSync,
     applySyncRow,
     resolveClassByJoinCode,

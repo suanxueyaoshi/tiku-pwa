@@ -53,6 +53,7 @@ export const setSyncedRev = (table, id_, rev) => layer.setSyncedRev(table, id_, 
 export const hardPut = (table, row) => layer.hardPut(table, row);
 export const restorePut = (table, row) => layer.restorePut(table, row);
 export const syncApplyEntity = (table, row) => layer.syncApplyEntity(table, row);
+export const syncApplyQuestionDelete = (row) => layer.syncApplyQuestionDelete(row);
 export const applyClassSync = (row) => layer.applyClassSync(row);
 export const applySyncRow = (table, row) => layer.applySyncRow(table, row);
 export const resolveClassByJoinCode = (code, capability) => layer.resolveClassByJoinCode(code, capability);

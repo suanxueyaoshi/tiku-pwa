@@ -356,7 +356,8 @@ export async function pull() {
     save: applyEntity,
     softDelete: async (ch) => {
       const table = ENTITY_TABLE[ch.entity] ?? 'question';
-      const localized = await localizeCloudRow(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Date.now(), rev: Number(ch.rev || 1) });
+      const localized = await localizeCloudRow(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Number(ch.payload?.deletedAt) || Date.now(), rev: Number(ch.rev || 1) });
+      if (ch.entity === 'question') return data.syncApplyQuestionDelete(localized);
       await data.syncApplyEntity(table, localized);
     },
     setRev: async (ch) => { await data.setSyncedRev(ENTITY_TABLE[ch.entity] ?? 'question', ch.entityId, ch.rev); },
