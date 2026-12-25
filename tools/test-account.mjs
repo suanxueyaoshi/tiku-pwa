@@ -92,7 +92,7 @@ await test('额度：0 表示不限，负数被拒', async () => {
 });
 
 await test('移交：只允许交给启用中的教师，管理员保留查看权限', async () => {
-  // 老师建一道题（管理员此时看不到）
+  // 老师建一道题（管理员按项目规则可以查看教师私有题）
   await auth.logout();
   await auth.loginTeacher({ account: '13800000008', password: (await (async () => {
     await auth.logout();

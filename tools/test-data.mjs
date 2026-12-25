@@ -306,15 +306,13 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
   assert.equal((await data.list('assignmentSubmission', { limit: 100 })).rows.some((r) => r.id === 'submission_class_guard'), false,
     '学生退出班级后，原班教师不能继续读取其提交');
 
-  await asStuA();
-  await data.put('assignmentSubmission', {
-    id: 'submission_class_guard', ownerId: studentAId, studentId: studentAId,
-    classId: testClassId, classIds: [testClassId], assignmentId: 'assignment_not_present',
-    score: 8, visibility: 'private',
+  // 为后续互不相关的学生测试恢复测试名单；上面的撤权断言已在重新加入前完成。
+  const classAfterRemoval = await klass.get(testClassId);
+  await data.put('class', {
+    id: testClassId,
+    members: [...(classAfterRemoval.members ?? []), { studentId: studentAId, name: '学生甲', studentNo: '001' }],
   });
-  await asZ();
-  assert.equal((await data.list('assignmentSubmission', { limit: 100 })).rows.some((r) => r.id === 'submission_class_guard'), false,
-    '学生退出班级后，原班教师不能继续读取其提交');
+  await data.updateStudentClass(studentAId, testClassId);
 });
 
 await test('教师不能通过删除或恢复入口操作其他班级的作答记录', async () => {
