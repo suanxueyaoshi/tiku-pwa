@@ -373,8 +373,11 @@ export async function resolveLocal(conflict) {
     throw new Error('冲突记录不完整，无法保留本机版本');
   }
   const local = conflict.local;
+  if (!local.id || String(local.id) !== String(conflict.entityId)) {
+    throw new Error('本机冲突记录 ID 与冲突项目不一致，已停止覆盖');
+  }
   const change = {
-    entity, entityId: conflict.entityId, op: 'upsert',
+    entity, entityId: conflict.entityId, op: local.deleted ? 'delete' : 'upsert',
     baseRev: Number(conflict.cloudRev || 0),
     payload: local,
   };
@@ -389,18 +392,25 @@ export async function resolveLocal(conflict) {
   return r;
 }
 export async function resolveCloud(conflict) {
-  if (conflict.cloud?.id) {
-    const entity = String(conflict.entity || 'question');
-    if (entity === 'question') await bank.save(conflict.cloud, { force: true });
-    else {
-      const table = ENTITY_TABLE[entity];
-      if (table) {
-        const localized = await localizeCloudRow(table, { ...conflict.cloud, rev: Number(conflict.cloudRev || conflict.cloud.rev || 1) });
-        await data.syncApplyEntity(table, localized);
-      }
-    }
-    await data.setSyncedRev(ENTITY_TABLE[entity] ?? 'question', conflict.cloud.id, Number(conflict.cloudRev || conflict.cloud.rev || 0)).catch(() => {});
+  const entity = String(conflict?.entity || 'question');
+  const table = ENTITY_TABLE[entity];
+  const cloud = conflict?.cloud;
+  if (!table || !conflict?.entityId || !cloud || typeof cloud !== 'object'
+      || !cloud.id || String(cloud.id) !== String(conflict.entityId)) {
+    throw new Error('云端冲突记录不完整或 ID 不匹配，已停止覆盖本机数据');
   }
+  const cloudRev = Number(conflict.cloudRev ?? cloud.rev);
+  if (!Number.isSafeInteger(cloudRev) || cloudRev < 1) {
+    throw new Error('云端冲突版本号无效，已停止覆盖本机数据');
+  }
+  if (entity === 'question') {
+    if (cloud.deleted) await data.syncApplyQuestionDelete({ ...cloud, rev: cloudRev });
+    else await bank.save({ ...cloud, rev: cloudRev }, { force: true });
+  } else {
+    const localized = await localizeCloudRow(table, { ...cloud, rev: cloudRev });
+    await data.syncApplyEntity(table, localized);
+  }
+  await data.setSyncedRev(table, conflict.entityId, cloudRev).catch(() => {});
   return { ok: true };
 }
 export async function uploadFile(file, { onProgress } = {}) {

@@ -671,6 +671,9 @@ function fail(code, message) {
     if (!row?.id) throw fail('E_VALIDATION', '云同步回放缺少记录 ID');
     if (!SYNC_TABLES.has(table)) throw fail('E_FORBIDDEN', '云同步回放不允许写入此类数据');
     if (!actor.id) throw fail('E_AUTH', '云同步回放前必须登录');
+    // 管理员获准查看教师私有题目，不代表可以通过同步回放写入学生作答、
+    // 提交或教师作业。服务端 pull 也不向管理员下发这三类实体。
+    if (actor.role === 'admin') throw fail('E_FORBIDDEN', '管理员不能通过作业同步回放读取或改写作业及学生学情数据');
     if (!row.ownerId) throw fail('E_VALIDATION', `回放 ${table} 时缺少 ownerId`);
   
     const existing = await need().get(table, row.id).catch(() => null);
