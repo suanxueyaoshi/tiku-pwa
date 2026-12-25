@@ -12,6 +12,9 @@ assert.deepEqual(sourceMappingOf({
 assert.deepEqual(sourceMappingOf({
   sourceRef: { present: true },
 }), { state: 'pending', label: '待人工定位' });
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'mixed-source', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'pending',
+}), { state: 'pending', label: '待人工定位' });
 
 assert.deepEqual(sourceMappingOf({
   sourceDocId: 'word-1', sourcePage: 3, sourceMappingStatus: 'teacher-confirmed',
