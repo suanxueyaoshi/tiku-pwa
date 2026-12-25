@@ -32,12 +32,14 @@ export function mergeSourceMapping(a = {}, b = {}) {
   const sourcePages = sameSource
     ? [...new Set([...pagesOf(a), ...pagesOf(b)])].sort((x, y) => x - y)
     : [];
-  const mapped = (d) => d.sourceMappingStatus === 'teacher-confirmed'
-    || (d.sourceMappingStatus !== 'pending' && Boolean(d.sourceCrop));
+  const hasAnchor = (d) => pagesOf(d).length > 0
+    || (typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:'));
+  const mapped = (d) => hasAnchor(d)
+    && d.sourceMappingStatus !== 'pending';
   const sourceMappingStatus = sameSource
     && a.sourceMappingStatus === 'teacher-confirmed'
     && b.sourceMappingStatus === 'teacher-confirmed'
-    && (sourcePages.length > 0 || a.sourceCrop || b.sourceCrop)
+    && hasAnchor(a) && hasAnchor(b)
       ? 'teacher-confirmed'
       : sameSource && mapped(a) && mapped(b) ? 'automatic' : 'pending';
   const sourceCrop = sameSource ? (a.sourceCrop || b.sourceCrop || '') : '';
