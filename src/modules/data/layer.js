@@ -169,7 +169,7 @@ function fail(code, message) {
   const ADMIN_USER_FIELDS = ['id', 'role', 'name', 'account', 'studentNo', 'classIds', 'status', 'quota', 'mustChangePassword', 'createdAt', 'updatedAt'];
   const SELF_USER_FIELDS = ['id', 'role', 'name', 'account', 'studentNo', 'classIds', 'status', 'mustChangePassword', 'createdAt', 'updatedAt'];
   const MIN_USER_FIELDS = ['id', 'name', 'role'];
-  const ADMIN_WRITABLE_USER_FIELDS = new Set(['quota', 'name', 'classIds', 'studentNo']);
+  const ADMIN_WRITABLE_USER_FIELDS = new Set(['quota', 'name', 'studentNo']);
   
   function pickFields(row, fields) {
     const out = {};
@@ -524,6 +524,7 @@ function fail(code, message) {
     if (!row || !(await visibleRow(row, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
+    if (table === 'audit') throw fail('E_FORBIDDEN', '审计记录只能追加，不能删除');
     if (table === 'user') throw fail('E_FORBIDDEN', '账号删除必须走管理员受控流程');
     if (table === 'class' && actor.role !== 'admin' && !(row.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能删除自己管理的班级');
@@ -550,6 +551,7 @@ function fail(code, message) {
     if (!raw || !(await visibleRow(raw, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== raw.fromUserId && actor.id !== raw.toUserId) throw fail('E_FORBIDDEN', '不能恢复他人的反馈');
+    if (table === 'audit') throw fail('E_FORBIDDEN', '审计记录不能通过回收站恢复');
     if (table === 'user') throw fail('E_FORBIDDEN', '账号恢复必须走受控备份恢复流程');
     if (table === 'class' && actor.role !== 'admin' && !(raw.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能恢复自己管理的班级');
@@ -680,14 +682,9 @@ function fail(code, message) {
   /** 所有者/管理员直接原样写入内容行（不含跨用户同步与备份）。 */
   async function hardPut(table, row) {
     if (!row?.id) throw fail('E_VALIDATION', '硬写入缺少记录 ID');
-    if (table === 'user') throw fail('E_FORBIDDEN', '账号记录只能走认证受控入口或管理员备份恢复');
-    if (table === 'settings') assertSettingsWrite(table, row.id);
-    if (!SYSTEM_TABLES.has(table) && !row?.ownerId) {
-      throw fail('E_VALIDATION', `硬写入 ${table} 时缺少 ownerId`);
-    }
-    if (SYSTEM_TABLES.has(table)) {
-      if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能硬写系统数据');
-    } else if (OWNED.has(table)) {
+    if (SYSTEM_TABLES.has(table)) throw fail('E_FORBIDDEN', '系统表不能通过通用硬写入入口修改，必须走专用流程');
+    if (!row?.ownerId) throw fail('E_VALIDATION', `硬写入 ${table} 时缺少 ownerId`);
+    if (OWNED.has(table)) {
       if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能使用通用硬写入入口');
       if (actor.role !== 'admin' && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '不能硬写入他人拥有的数据');
     } else if (actor.role !== 'admin') {

@@ -76,11 +76,14 @@ await test('最后管理员保护不能被角色修改、通用写入、硬删�
   await assert.rejects(() => account.setRole(adminId, 'teacher'), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.put('user', { id: adminId, role: 'teacher' }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.put('user', { id: adminId, status: 'disabled' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.put('user', { id: adminId, classIds: [] }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.remove('user', adminId), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardPut('user', { id: adminId, role: 'teacher' }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardDelete('user', adminId), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardDelete('class', 'any-class'), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardDelete('audit', 'any-audit'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('class', { id: 'any-class', ownerId: adminId }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('audit', { id: 'any-audit', ownerId: adminId }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.restorePut('user', { id: adminId, role: 'teacher', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.restorePut('user', { id: 'forged-admin', role: 'admin', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
   const rawUsers = await data.exportRowsRaw('user');
