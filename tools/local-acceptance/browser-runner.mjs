@@ -109,7 +109,7 @@ async function ensureTeacherSession() {
   if (!ok) throw new Error('temporary teacher/admin session is not active');
 }
 async function pendingDrafts() {
-  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, no:d.no, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
+  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, no:d.no, stem:d.stem, options:d.options || [], answer:d.answer || '', solution:d.solution || '', sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
 }
 async function offlineDraftRows() {
   return cdp.evaluate("(async () => { const db=await new Promise((resolve,reject)=>{ const r=indexedDB.open('tiku'); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); }); try { return await new Promise((resolve,reject)=>{ const tx=db.transaction(['draft'],'readonly'); const q=tx.objectStore('draft').getAll(); q.onsuccess=()=>resolve(q.result.map(d=>({stem:d.stem,status:d.status}))); q.onerror=()=>reject(q.error); }); } finally { db.close(); } })()");
@@ -216,7 +216,7 @@ try {
   const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
   if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
   await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
-  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,loadedImages:[...r.querySelectorAll('img')].filter(i=>i.complete&&i.naturalWidth>0).length,tables:r.querySelectorAll('table').length,tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
+  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; const pages=r.querySelectorAll('section.docx').length; if(pages < 2) return null; return {pages,images:r.querySelectorAll('img').length,loadedImages:[...r.querySelectorAll('img')].filter(i=>i.complete&&i.naturalWidth>0).length,tables:r.querySelectorAll('table').length,tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
     'rich DOCX original page preview');
   if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.loadedImages < 1 || richDocx.tables < 1 || !richDocx.tableText || richDocx.math < 1 || !richDocx.formulaText || !richDocx.crossPageText) {
     throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
@@ -321,7 +321,7 @@ try {
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'reopened review screen', 45000);
   rows = await pendingDrafts();
   for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_DOCX_CROSS_PAGE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN', 'LOCAL_PDF_SOURCE_NAV_TOKEN']) {
-    if (!rows.some((d) => String(d.stem).includes(token))) throw new Error('draft did not survive reload: ' + token);
+    if (!rows.some((d) => [d.stem, ...(d.options || []), d.answer, d.solution].join(' ').includes(token))) throw new Error('draft did not survive reload: ' + token);
   }
   pass('IndexedDB draft persistence across page reload');
 
