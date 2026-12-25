@@ -79,9 +79,10 @@ test('单独的参考答案 Word 不生成题目，需选试卷后才回填', ()
 
 test('校对页：区分已保存原件但无页图，与缺少原件', () => {
   const proofSrc = readFileSync('src/screens/proof.js', 'utf8');
+  const mappingSrc = readFileSync('src/modules/proof/source-mapping.js', 'utf8');
   assert.match(proofSrc, /sourceRef\?\.sourceDocId \|\| d\?\.sourceDocId/);
-  assert.match(proofSrc, /原件已存 · 待定位/);
-  assert.match(proofSrc, /老师已确认位置/);
+  assert.match(mappingSrc, /原件已存 · 待定位/);
+  assert.match(mappingSrc, /老师已确认位置/);
   assert.match(proofSrc, /data-source-mapping-badge/);
 });
 
