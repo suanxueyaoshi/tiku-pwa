@@ -231,12 +231,19 @@ await test('非所有者不能删除或恢复共享题目', async () => {
 
 await test('教师读取作答记录必须属于自己管理的班级或自己布置的作业', async () => {
   await asStuA();
+  const testClassId = (await klass.resolveByCode(joinCode)).id;
   await data.put('attempt', {
     id: 'attempt_class_guard', ownerId: studentAId, studentId: studentAId,
-    classId: (await klass.resolveByCode(joinCode)).id,
+    classId: testClassId, classIds: [testClassId],
     assignmentId: 'assignment_not_present', gotScore: 8, totalScore: 10,
   });
+  // 即使李老师自己布置了一个指向张老师班级的作业，也不能借 assignment.ownerId
+  // 读取张老师班级学生的历史作答。
   await asLi();
+  await data.put('assignment', {
+    id: 'assignment_not_present', title: '跨班作业权限测试',
+    classId: testClassId, classIds: [testClassId], visibility: 'private',
+  });
   await assert.rejects(
     () => data.get('attempt', 'attempt_class_guard'),
     (e) => e.code === 'E_NOT_FOUND',

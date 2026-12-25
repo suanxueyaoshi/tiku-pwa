@@ -232,8 +232,8 @@ function fail(code, message) {
     if (table && SYSTEM_TABLES.has(table)) return true;
     if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
     if (row.ownerId === actor.id) return true;        // 自己的
-    // D65：作答记录属于"学情数据"，老师/管理员要看得见（学生的作答不该对老师隐身）
-    if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;
+    // attempt 的可见性必须由 visibleRow() 按当前班级任课关系异步核验；
+    // 不在通用同步权限判断中按教师身份直接放行。
     // 学生只能读取自己的作业提交；校本可见不能让学生互相查看成绩。
     if (table === 'assignmentSubmission' && actor.role === 'student') return row.ownerId === actor.id;
     if (row.visibility === 'school') return true;      // 公共题库
@@ -246,10 +246,8 @@ function fail(code, message) {
     if (!row || !actor.id) return false;
     if (row.ownerId === actor.id || row.studentId === actor.id) return true;
     if (actor.role !== 'teacher') return false;
-    if (row.assignmentId) {
-      const assignment = await need().get('assignment', row.assignmentId).catch(() => null);
-      if (assignment && !assignment.deleted && assignment.ownerId === actor.id) return true;
-    }
+    // 不能仅因自己曾布置过作业就读取学生历史作答；
+    // 必须仍是该作答所属班级的当前任课教师（下方按当前班级名单核验）。
     const ids = normalizeLocalClassIds(row.classIds ?? (row.classId ? [row.classId] : []));
     if (!ids.length) return false;
     for (const id of ids) {
