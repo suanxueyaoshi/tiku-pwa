@@ -329,7 +329,7 @@ export function pullChanges(user, cursor = 0) {
       const current = table?.find((x) => x.id === c.entityId);
       const payload = current?.payload ?? c.payload ?? {};
       const ownerId = current?.ownerId ?? payload.ownerId;
-      const visibility = payload.visibility ?? 'private';
+      const visibility = payload.visibility ?? current?.visibility ?? 'private';
       // 教师只接收自己的私有题或校本共享题；学生只接收校本共享题，
       // 且后续仍必须通过当前班级成员关系检查，不能拿到教师私有题。
       if (user.role === 'teacher' && ownerId === user.id) return true;
