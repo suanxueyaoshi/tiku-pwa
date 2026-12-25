@@ -92,6 +92,9 @@ export async function handleSync(req, res, url) {
   if (req.method === 'POST' && /^\/api\/files\/[^/]+\/complete$/.test(pathname)) {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
     const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    let actualSize = 0;
+    try { actualSize = statSync(f.storageKey).size; } catch { /* 尚未收到文件内容 */ }
+    if (actualSize !== f.size) return json(res, 409, { ok: false, error: 'file_incomplete', expected: f.size, received: actualSize });
     files.update(f.id, { status: 'ready' });
     return json(res, 200, { ok: true, file: { id: f.id, name: f.name, size: f.size } });
   }
@@ -99,6 +102,9 @@ export async function handleSync(req, res, url) {
   if (req.method === 'GET' && /^\/api\/files\/[^/]+$/.test(pathname)) {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
     const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    let actualSize = 0;
+    try { actualSize = statSync(f.storageKey).size; } catch { /* 文件不存在 */ }
+    if (f.status !== 'ready' || actualSize !== f.size) return json(res, 409, { ok: false, error: 'file_not_ready' });
     res.writeHead(200, { 'content-type': f.mime, 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(f.name) });
     return createReadStream(f.storageKey).pipe(res);
   }

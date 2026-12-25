@@ -34,6 +34,10 @@ try {
   const size = 300 * 1024 * 1024;
   const init = await call('/api/files/init', { method: 'POST', token: t.token, body: { name: '300mb.pdf', size, mime: 'application/octet-stream' } });
   fileId = init.id;
+  const earlyComplete = await fetch(base + `/api/files/${init.id}/complete`, { method: 'POST', headers: { authorization: `Bearer ${t.token}`, 'content-type': 'application/json' }, body: '{}' });
+  assert(earlyComplete.status === 409, '未上传完成时 complete 必须拒绝');
+  const earlyDownload = await fetch(base + `/api/files/${init.id}`, { headers: { authorization: `Bearer ${t.token}` } });
+  assert(earlyDownload.status === 409, '未上传完成时不能下载不完整文件');
   const chunk = Buffer.alloc(8 * 1024 * 1024, 7);
   let sent = 0;
   while (sent < size) {
