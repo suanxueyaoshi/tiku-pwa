@@ -19,12 +19,12 @@ try {
       { classId: 'class-1', userId: 'student-1', role: 'student' },
     ],
     questions: [
-      { id: 'class-question', ownerId: 'teacher-1', classId: 'class-1', classIds: ['class-1'] },
+      { id: 'class-question', ownerId: 'teacher-1', classId: 'class-1', classIds: ['class-1'], payload: { ownerId: 'teacher-1', visibility: 'school' } },
       { id: 'private-question', ownerId: 'teacher-1', classId: null, classIds: [] },
       { id: 'student-owned-question', ownerId: 'student-1', classId: null, classIds: [] },
     ], assignments: [], submissions: [], attempts: [],
     changes: [
-      { seq: 1, userId: 'teacher-1', entity: 'question', entityId: 'class-question', classId: 'class-1', payload: { ownerId: 'teacher-1' } },
+      { seq: 1, userId: 'teacher-1', entity: 'question', entityId: 'class-question', classId: 'class-1', payload: { ownerId: 'teacher-1', visibility: 'school' } },
       { seq: 2, userId: 'teacher-1', entity: 'question', entityId: 'private-question', classId: null, payload: { ownerId: 'teacher-1' } },
       { seq: 3, userId: 'student-1', entity: 'attempt', entityId: 'student-attempt', classId: 'class-1', payload: { ownerId: 'student-1' } },
       { seq: 4, userId: 'teacher-1', entity: 'question', entityId: 'student-owned-question', classId: null, payload: { ownerId: 'student-1' } },

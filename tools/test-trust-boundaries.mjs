@@ -197,12 +197,12 @@ await test('5. 合法业务流程保留：教师建班/出题、学生登录、�
   assert.equal('account' in zhangRow, false, '列表不得返回完整账号');
   assert.equal(JSON.stringify(users).includes('13800000001'), false, '列表不得出现明文手机号');
   const beforeView = await data.list('question', { limit: 100 });
-  assert.equal(beforeView.rows.some((r) => r.stem === '张老师私有题'), false, '未开全库视图时管理员看不到老师私有题');
+  assert.equal(beforeView.rows.some((r) => r.stem === '张老师私有题'), true, '管理员默认可以查看教师私有题');
   await account.setFullBankView(true, '验收');
   const all = await data.list('question', { limit: 100 });
   assert.ok(all.rows.some((r) => r.stem === '张老师私有题'), '管理员全库视图仍可用');
   await account.setFullBankView(false);
-  assert.equal((await data.list('question', { limit: 100 })).rows.some((r) => r.stem === '张老师私有题'), false);
+  assert.equal((await data.list('question', { limit: 100 })).rows.some((r) => r.stem === '张老师私有题'), true, '关闭全库视图开关不能撤销管理员既定权限');
   const created = await auth.createUser({ role: 'teacher', name: '新老师', account: '13800004444', password: 'newteach12345', mustChangePassword: false });
   assert.ok(created.id);
   await auth.logout();

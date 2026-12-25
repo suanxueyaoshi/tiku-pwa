@@ -71,8 +71,16 @@ await test('停用：被停的人立刻登不上；启用后能登', async () =>
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
 });
 
-await test('不能停用最后一个管理员', async () => {
+await test('最后管理员保护不能被角色修改、通用写入、硬删除或软删除绕过', async () => {
   await assert.rejects(() => account.disable(adminId, '自锁'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => account.setRole(adminId, 'teacher'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.put('user', { id: adminId, role: 'teacher' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.put('user', { id: adminId, status: 'disabled' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.remove('user', adminId), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('user', { id: adminId, role: 'teacher' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardDelete('user', adminId), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardDelete('class', 'any-class'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardDelete('audit', 'any-audit'), (e) => e.code === 'E_FORBIDDEN');
 });
 
 await test('额度：0 表示不限，负数被拒', async () => {
@@ -83,7 +91,7 @@ await test('额度：0 表示不限，负数被拒', async () => {
   await assert.rejects(() => account.setQuota(teacherId, -5), (e) => e.code === 'E_VALIDATION');
 });
 
-await test('移交：题目归属换人，且管理员仍未看到内容', async () => {
+await test('移交：只允许交给启用中的教师，管理员保留查看权限', async () => {
   // 老师建一道题（管理员此时看不到）
   await auth.logout();
   await auth.loginTeacher({ account: '13800000008', password: (await (async () => {
@@ -99,16 +107,22 @@ await test('移交：题目归属换人，且管理员仍未看到内容', async
 
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   const before = await data.list('question', {}).then((r) => r.total);
-  assert.equal(before, 0, '管理员看不到老师的私有题');
+  assert.equal(before, 1, '管理员按产品规则可以查看老师私有题');
+
+  const student = await account.createUser({ role: 'student', name: '移交测试学生', account: '13900000001', password: 'StudentPass123' });
+  await assert.rejects(() => account.transfer(teacherId, student.id, 'bank'), (e) => e.code === 'E_FORBIDDEN');
+  const inactive = await account.createUser({ role: 'teacher', name: '停用接收人', account: '13900000002', password: 'TeacherPass123' });
+  await account.disable(inactive.id, '测试无效移交接收人');
+  await assert.rejects(() => account.transfer(teacherId, inactive.id, 'bank'), (e) => e.code === 'E_FORBIDDEN');
 
   const target = (await account.listUsers()).find((u) => u.name === '李老师');
   const res = await account.transfer(teacherId, target.id, 'bank');
   assert.ok(res.result.some((r) => r.table === 'question' && r.moved === 1));
 
   const after = await data.list('question', {}).then((r) => r.total);
-  assert.equal(after, 0, '移交后管理员仍然看不到内容');
-  const row = await data.get('question', qid).catch(() => null);
-  assert.equal(row, null, '内容对管理员仍不可见');
+  assert.equal(after, 1, '移交不撤销管理员查看教师私有题的权限');
+  const row = await data.get('question', qid);
+  assert.equal(row.ownerId, target.id, '内容归属必须转给指定教师');
 });
 
 await test('移交对象不能是自己', async () => {

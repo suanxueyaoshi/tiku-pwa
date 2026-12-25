@@ -29,7 +29,7 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const t = await call('/api/teacher/register', { method: 'POST', body: { name: 'AI老师', username: 'ai_' + suffix, password: 'pass123' } });
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: 'AI老师', username: 'ai_' + suffix, password: 'Pass12345' } });
   const noAuth = await call('/api/ai/chat', { method: 'POST', body: { messages: [{ role: 'user', content: 'hi' }] } });
   assert(noAuth.status === 401, '未登录必须 401');
   const noKey = await call('/api/ai/chat', { method: 'POST', token: t.data.token, body: { messages: [{ role: 'user', content: 'hi' }] } });
