@@ -189,7 +189,7 @@ export async function handleAuthClasses(req, res, url) {
     // 已有 studentKey：直接凭 key 回到自己的账号，不需要再报姓名/学号。
     if (providedKey) {
       const kh = studentKeyHash(providedKey);
-      const byKey = (snapshot().users || []).find((x) => x.role === 'student' && x.classId === c.id && x.studentKeyHash && sameSecret(x.studentKeyHash, kh));
+      const byKey = (snapshot().users || []).find((x) => x.role === 'student' && x.status !== 'disabled' && x.classId === c.id && x.studentKeyHash && sameSecret(x.studentKeyHash, kh));
       if (!byKey) return json(res, 401, { ok: false, error: 'student_key_required' });
       members.add({ classId: c.id, userId: byKey.id, role: 'student', name: byKey.name, studentNo: byKey.studentNo || '', joinedAt: now() });
       return json(res, 200, { ok: true, token: createSession(byKey), user: { id: byKey.id, name: byKey.name, role: byKey.role }, class: { id: c.id, name: c.name } });

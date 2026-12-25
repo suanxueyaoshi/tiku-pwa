@@ -71,7 +71,9 @@ export async function handleAdmin(req, res, url) {
     }
     const b = await readBody(req);
     const status = b.status === 'disabled' ? 'disabled' : 'active';
-    users.update(target.id, { status });
+    users.update(target.id, status === 'disabled'
+      ? { status, ...(target.role === 'student' ? { studentKeyHash: null } : {}) }
+      : { status });
     if (status === 'disabled') destroySessionsForUser(target.id);
     audit.add({ action: 'admin.user.status', actorId: me.id, targetId: target.id, status });
     return json(res, 200, { ok: true, user: publicUser(users.byId(target.id)) });

@@ -9,7 +9,7 @@ const base = `http://127.0.0.1:${port}`;
 const dir = mkdtempSync(join(tmpdir(), 'tiku-sec-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
-  cwd: root, env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') }, stdio: ['ignore', 'pipe', 'pipe'],
+  cwd: root, env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json'), ADMIN_BOOTSTRAP_CODE: 'security-bootstrap-test' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -21,8 +21,10 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: 'sec_' + suffix, password: 'pass123' } });
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: 'sec_' + suffix, password: 'pass12345' } });
   assert(t.status === 201 && t.data.token, '注册应成功');
+  const admin = await call('/api/admin/bootstrap', { method: 'POST', body: { name: '安全管理员', username: 'admin_' + suffix, password: 'adminpass123', code: 'security-bootstrap-test' } });
+  assert(admin.status === 201 && admin.data.token, '测试管理员引导应成功');
   const me1 = await call('/api/me', { token: t.data.token });
   assert(me1.status === 200, '登录后 /api/me 应 200');
   const out = await call('/api/logout', { method: 'POST', token: t.data.token, body: {} });
@@ -31,7 +33,11 @@ try {
   assert(me2.status === 401, '退出后 token 必须失效');
   const write = await call('/api/sync/push', { method: 'POST', body: { changes: [] } });
   assert(write.status === 401, '未登录写接口必须 401');
-  console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status }, null, 2));
+  const disabled = await call('/api/admin/users/' + t.data.user.id + '/status', { method: 'POST', token: admin.data.token, body: { status: 'disabled' } });
+  assert(disabled.status === 200, '管理员停用教师应成功');
+  const disabledMe = await call('/api/me', { token: t.data.token });
+  assert(disabledMe.status === 401, '停用账号后旧会话必须失效');
+  console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status, disabled: disabled.status, disabledOldSession: disabledMe.status }, null, 2));
 } finally {
   child.kill();
   await new Promise((r) => setTimeout(r, 300));
