@@ -114,6 +114,16 @@ await test('反馈记录只允许发起人、题目所有者或管理员查看�
   await assert.rejects(() => data.put('shareToken', { id: 'fake-token', token: 'guessable' }), (e) => e.code === 'E_FORBIDDEN');
 });
 
+await test('教师姓名查询不暴露未共享题目的账号名单', async () => {
+  await asZ();
+  const names = await data.userNames();
+  assert.ok(names.has(zhangId), '本人名称可用');
+  assert.equal(names.has(liId), false, '没有公开共享题目的其他教师名称不应泄漏');
+  await auth.logout();
+  await assert.rejects(() => data.userNames(), (e) => e.code === 'E_AUTH');
+  await asZ();
+});
+
 await test('新建题目：归属被写死为当前身份（伪造 ownerId 无效）', async () => {
   await asZ();
   const { id } = await data.put('question', {

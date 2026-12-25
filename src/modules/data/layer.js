@@ -360,7 +360,6 @@ function fail(code, message) {
         if (!question || question.deleted || question.ownerId !== obj.toUserId || question.ownerId === actor.id) {
           throw fail('E_FORBIDDEN', '只能对其他教师拥有的可见题目提交反馈');
         }
-        if (!['better', 'duplicate', 'wrong-answer', 'other'].includes(obj.type ?? 'better')) throw fail('E_VALIDATION', '反馈类型无效');
       } else {
         const participant = actor.role === 'admin' || actor.id === base.fromUserId || actor.id === base.toUserId;
         if (!participant) throw fail('E_FORBIDDEN', '不能修改他人的反馈');
@@ -976,9 +975,13 @@ function fail(code, message) {
   
   /** 只读用户姓名表：公共题库显示共享人用，不含账号等敏感字段。 */
   async function userNames() {
-    const all = await need().all('user');
+    if (!actor.id) throw fail('E_AUTH', '请先登录再读取教师名称');
+    const [all, questions] = await Promise.all([need().all('user'), need().all('question')]);
+    // 只公开实际共享过题目的教师名称；不把所有账号名单开放给普通业务模块。
+    const publicOwners = new Set(questions.filter((q) => !q.deleted && q.visibility === 'school').map((q) => q.ownerId));
+    publicOwners.add(actor.id);
     const out = new Map();
-    for (const r of all) if (!r.deleted) out.set(r.id, r.name || '老师');
+    for (const r of all) if (!r.deleted && publicOwners.has(r.id)) out.set(r.id, r.name || '老师');
     return out;
   }
   
