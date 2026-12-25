@@ -95,6 +95,25 @@ await test('检索索引继承题目归属：私有题索引不能被其他账�
   assert.equal(adminRows.rows.some((r) => r.id === 'idx_private_zhang'), false, '管理员默认也不能看教师私有题索引');
 });
 
+await test('反馈记录只允许发起人、题目所有者或管理员查看，且不能伪造归属/篡改内容', async () => {
+  await asZ();
+  const target = await data.put('question', { stem: '反馈权限测试题', visibility: 'school', type: 'fill', parts: [] });
+  await asLi();
+  const feedback = await data.put('questionFeedback', { questionId: target.id, type: 'better', note: '建议修改', fromUserId: liId, toUserId: zhangId, visibility: 'school' });
+  const liRows = await data.list('questionFeedback', { limit: 100 });
+  assert.ok(liRows.rows.some((r) => r.id === feedback.id), '反馈发起人可见自己的反馈');
+  await assert.rejects(() => data.put('questionFeedback', { questionId: target.id, fromUserId: zhangId, toUserId: zhangId }), (e) => e.code === 'E_FORBIDDEN');
+  await asAdmin();
+  assert.ok((await data.list('questionFeedback', { limit: 100 })).rows.some((r) => r.id === feedback.id), '管理员可查看反馈');
+  await asZ();
+  assert.ok((await data.list('questionFeedback', { limit: 100 })).rows.some((r) => r.id === feedback.id), '题目所有者可查看收到的反馈');
+  await assert.rejects(() => data.put('questionFeedback', { id: feedback.id, note: '被篡改' }), (e) => e.code === 'E_FORBIDDEN');
+  await asStuA();
+  assert.equal((await data.list('questionFeedback', { limit: 100 })).rows.some((r) => r.id === feedback.id), false, '无关学生不可见');
+  await assert.rejects(() => data.put('ledger', { id: 'fake-ledger', amount: 999 }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.put('shareToken', { id: 'fake-token', token: 'guessable' }), (e) => e.code === 'E_FORBIDDEN');
+});
+
 await test('新建题目：归属被写死为当前身份（伪造 ownerId 无效）', async () => {
   await asZ();
   const { id } = await data.put('question', {

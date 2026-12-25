@@ -96,6 +96,7 @@ function fail(code, message) {
   const SYSTEM_TABLES = new Set([
     'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback', 'searchDoc'
   ]);
+  const ADMIN_ONLY_TABLES = new Set(['ledger', 'shareToken']);
   
   /** 管理员「全库视图」：打开后能看所有老师的私有内容。开关动作由 account 写审计（D58）。 */
   function setAdminOverride(capability, on) {
@@ -218,6 +219,10 @@ function fail(code, message) {
     }
     // 审计记录不是公开系统资料：管理员可查全量，普通账号只能查自己产生的记录。
     if (table === 'audit') return actor.role === 'admin' || Boolean(actor.id && row.actorId === actor.id);
+    // 反馈只对反馈发起人、题目所有者和管理员可见。
+    if (table === 'questionFeedback') return actor.role === 'admin' || Boolean(actor.id && (row.fromUserId === actor.id || row.toUserId === actor.id));
+    // 账目和分享凭据属于管理数据，不通过通用接口向普通账号开放。
+    if (ADMIN_ONLY_TABLES.has(table)) return actor.role === 'admin';
     // searchDoc 保留系统表的索引结构，但可见范围必须跟随原题：本人或校本共享。
     // 管理员也不能因此看到教师的私有题索引；题目详情仍由 question 表再次把关。
     if (table === 'searchDoc') return Boolean(actor.id && row.ownerId === actor.id) || row.visibility === 'school';
@@ -344,6 +349,26 @@ function fail(code, message) {
       if (obj.actorId && obj.actorId !== actor.id) throw fail('E_FORBIDDEN', '不能冒用其他账号写审计记录');
       if (base) throw fail('E_FORBIDDEN', '审计记录只能追加，不能覆盖');
     }
+    if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') {
+      throw fail('E_FORBIDDEN', '只有管理员能修改此类系统数据');
+    }
+    if (table === 'questionFeedback') {
+      if (!actor.id) throw fail('E_AUTH', '请先登录再提交反馈');
+      if (!base) {
+        if (obj.fromUserId !== actor.id || !obj.questionId || !obj.toUserId) throw fail('E_FORBIDDEN', '反馈发起人或目标题目无效');
+        const question = await a.get('question', obj.questionId);
+        if (!question || question.deleted || question.ownerId !== obj.toUserId || question.ownerId === actor.id) {
+          throw fail('E_FORBIDDEN', '只能对其他教师拥有的可见题目提交反馈');
+        }
+        if (!['better', 'duplicate', 'wrong-answer', 'other'].includes(obj.type ?? 'better')) throw fail('E_VALIDATION', '反馈类型无效');
+      } else {
+        const participant = actor.role === 'admin' || actor.id === base.fromUserId || actor.id === base.toUserId;
+        if (!participant) throw fail('E_FORBIDDEN', '不能修改他人的反馈');
+        const allowed = new Set(['id', 'status', 'resolvedAt']);
+        if (Object.keys(obj).some((k) => !allowed.has(k))) throw fail('E_FORBIDDEN', '反馈内容与归属不能修改');
+        if (actor.role !== 'admin' && obj.status !== 'ignored') throw fail('E_FORBIDDEN', '只有管理员能处理反馈状态');
+      }
+    }
 
     const row = {
       ...base,
@@ -403,6 +428,8 @@ function fail(code, message) {
     assertSettingsWrite(table, id_);
     const row = await need().get(table, id_);
     if (!row || !canSee(row, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+    if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
+    if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
     if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
     if (table === 'class' && actor.role !== 'admin' && !(row.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能删除自己管理的班级');
@@ -427,6 +454,8 @@ function fail(code, message) {
     assertSettingsWrite(table, id_);
     const raw = await need().get(table, id_);
     if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+    if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复此类系统数据');
+    if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== raw.fromUserId && actor.id !== raw.toUserId) throw fail('E_FORBIDDEN', '不能恢复他人的反馈');
     if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能恢复账号');
     if (table === 'class' && actor.role !== 'admin' && !(raw.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能恢复自己管理的班级');
