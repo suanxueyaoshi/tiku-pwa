@@ -103,6 +103,35 @@ await test('校验：合法包通过，字段齐全', async () => {
   assert.equal(r.manifest.schemaVersion >= 2, true);
 });
 
+await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重叠条目', async () => {
+  const { makeZip } = await import('../src/modules/compose/zip.js');
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const original = makeZip([
+    { name: 'a.txt', data: new TextEncoder().encode('alpha') },
+    { name: 'b.txt', data: new TextEncoder().encode('bravo') },
+  ]);
+  assert.deepEqual(await readZip(original).text('a.txt'), 'alpha');
+
+  const eocd = original.byteLength - 22;
+  const centralOffset = new DataView(original.buffer, original.byteOffset, original.byteLength).getUint32(eocd + 16, true);
+  const dv = new DataView(original.buffer, original.byteOffset, original.byteLength);
+
+  const badLocalSize = original.slice();
+  dv.buffer; // 保持 DataView 构造方式显式，下面对副本单独写入。
+  new DataView(badLocalSize.buffer).setUint32(22, 0xffffffff, true);
+  assert.throws(() => readZip(badLocalSize), /本地文件头与中央目录不一致/);
+
+  const descriptor = original.slice();
+  new DataView(descriptor.buffer).setUint16(6, 0x0008, true);
+  assert.throws(() => readZip(descriptor), /标志位/);
+
+  const overlap = original.slice();
+  const secondCentral = centralOffset + 46 + 5;
+  const firstLocalOffset = new DataView(overlap.buffer).getUint32(42, true);
+  new DataView(overlap.buffer).setUint32(secondCentral + 42, firstLocalOffset, true);
+  assert.throws(() => readZip(overlap), /重叠条目/);
+});
+
 await test('校验：随便一段字节 → E_BAD_ZIP', async () => {
   await assert.rejects(() => migrate.validateBackup(new Uint8Array([1, 2, 3, 4])), (e) => e.code === 'E_BAD_ZIP');
 });

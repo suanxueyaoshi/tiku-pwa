@@ -49,6 +49,7 @@ export function readZip(bytes) {
   }
 
   const files = new Map();
+  const localRanges = [];
   let p = centralOffset;
   let totalRaw = 0;
   for (let i = 0; i < count; i++) {
@@ -67,7 +68,10 @@ export function readZip(bytes) {
     const localOff = dv.getUint32(p + 42, true);
     const recordLen = 46 + nameLen + extraLen + commentLen;
     if (!rangeOk(p, recordLen, centralOffset + centralSize)) throw new Error('zip 中央目录条目越界');
-    if ((flags & 1) || (flags & 0x40) || ![0, 8].includes(method)) throw new Error('zip 使用了不支持的加密或压缩方式');
+    // 仅接受本解析器实际支持的标志位；拒绝数据描述符，避免目录声明与本地数据边界分叉。
+    if ((flags & ~0x0806) !== 0 || ![0, 8].includes(method) || (method === 0 && (flags & 0x0006))) {
+      throw new Error('zip 使用了不支持的标志位、加密或压缩方式');
+    }
     if (startDisk !== 0 || compSize === 0xffffffff || rawSize === 0xffffffff || localOff === 0xffffffff) {
       throw new Error('不支持分卷或 ZIP64 条目');
     }
@@ -87,19 +91,34 @@ export function readZip(bytes) {
     }
     const localFlags = dv.getUint16(localOff + 6, true);
     const localMethod = dv.getUint16(localOff + 8, true);
+    const localCrc = dv.getUint32(localOff + 14, true);
+    const localCompSize = dv.getUint32(localOff + 18, true);
+    const localRawSize = dv.getUint32(localOff + 22, true);
     const localNameLen = dv.getUint16(localOff + 26, true);
     const localExtraLen = dv.getUint16(localOff + 28, true);
-    if (localFlags !== flags || localMethod !== method) throw new Error('zip 本地文件头与中央目录不一致');
+    if (localFlags !== flags || localMethod !== method || localCrc !== crc
+        || localCompSize !== compSize || localRawSize !== rawSize
+        || localCompSize === 0xffffffff || localRawSize === 0xffffffff) {
+      throw new Error('zip 本地文件头与中央目录不一致');
+    }
     const localHeaderLen = 30 + localNameLen + localExtraLen;
     if (!rangeOk(localOff, localHeaderLen, centralOffset)) throw new Error('zip 本地文件头越界');
     const localName = new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(localOff + 30, localOff + 30 + localNameLen));
     if (localName !== name) throw new Error('zip 文件名不一致');
     const dataStart = localOff + localHeaderLen;
     if (!rangeOk(dataStart, compSize, centralOffset)) throw new Error('zip 文件内容越界');
-    files.set(name, { method, crc, raw: u8.subarray(dataStart, dataStart + compSize), rawSize });
+    const localEnd = dataStart + compSize;
+    localRanges.push({ start: localOff, end: localEnd, name });
+    files.set(name, { method, crc, raw: u8.subarray(dataStart, localEnd), rawSize });
     p += recordLen;
   }
   if (p !== centralOffset + centralSize) throw new Error('zip 中央目录长度不匹配');
+  localRanges.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < localRanges.length; i++) {
+    if (localRanges[i].start < localRanges[i - 1].end) {
+      throw new Error('zip 本地文件条目发生重叠');
+    }
+  }
 
   return {
     names: [...files.keys()],
