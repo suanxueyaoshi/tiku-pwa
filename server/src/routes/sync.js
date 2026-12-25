@@ -3,7 +3,7 @@ import { json, readBody, auth, DATA_DIR } from './shared.js';
 import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit } from '../store.js';
+import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit, classes, members } from '../store.js';
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
 const fileUploadLocks = new Map();
@@ -83,13 +83,25 @@ export async function handleSync(req, res, url) {
     const size = Number(b.size || 0);
     const name = String(b.name || '');
     if (!name || !Number.isSafeInteger(size) || size < 1 || size > 300 * 1024 * 1024) return json(res, 400, { ok: false, error: 'bad_file_or_over_300mb' });
+    // classId 是客户端提供的归属信息，不能原样信任后写入文件记录。
+    // 教师只能把文件挂到自己名下的有效班级；学生只能挂到当前在籍班级；
+    // 管理员可管理有效班级。未提供 classId 的个人文件仍允许上传。
+    let classId = null;
+    if (b.classId != null && b.classId !== '') {
+      classId = String(b.classId);
+      const targetClass = classes.byId(classId);
+      if (!targetClass || targetClass.active === false) return json(res, 404, { ok: false, error: 'class_not_found' });
+      if (u.role === 'teacher' && targetClass.teacherId !== u.id) return json(res, 403, { ok: false, error: 'class_forbidden' });
+      if (u.role === 'student' && !members.isMember(classId, u.id)) return json(res, 403, { ok: false, error: 'class_forbidden' });
+      if (!['admin', 'teacher', 'student'].includes(u.role)) return json(res, 403, { ok: false, error: 'class_forbidden' });
+    }
     const ext = name.split('.').pop().toLowerCase();
     if (!['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) return json(res, 400, { ok: false, error: 'bad_file_type' });
     const used = (snapshot().files ?? []).filter((x) => x.ownerId === u.id).reduce((n, x) => n + Number(x.size || 0), 0);
     if (used + size > 1024 * 1024 * 1024) return json(res, 413, { ok: false, error: 'file_quota_exceeded' });
     const id = uid();
     const dir = join(DATA_DIR, 'files'); mkdirSync(dir, { recursive: true });
-    files.add({ id, ownerId: u.id, classId: b.classId || null, name: name.slice(0, 120), size, mime: safeMime(b.mime), storageKey: join(dir, id), status: 'uploading', createdAt: now() });
+    files.add({ id, ownerId: u.id, classId, name: name.slice(0, 120), size, mime: safeMime(b.mime), storageKey: join(dir, id), status: 'uploading', createdAt: now() });
     return json(res, 201, { ok: true, id, chunkSize: 8 * 1024 * 1024 });
   }
 

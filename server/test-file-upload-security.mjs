@@ -37,6 +37,22 @@ try {
     assert.equal(bad.status, 400, `非法文件大小 ${size} 必须拒绝`);
   }
 
+  const foreignClassTeacher = await request('/api/teacher/register', { method: 'POST', body: { name: '另一位老师', username: 'upload_other_' + suffix, password: 'Pass12345' } });
+  assert.equal(foreignClassTeacher.status, 201);
+  const other = await foreignClassTeacher.json();
+  const ownClassRes = await request('/api/classes', { method: 'POST', token: teacher.token, body: { name: '上传归属班' } });
+  assert.equal(ownClassRes.status, 201);
+  const ownClass = (await ownClassRes.json()).class;
+  const otherClassRes = await request('/api/classes', { method: 'POST', token: other.token, body: { name: '他人班级' } });
+  assert.equal(otherClassRes.status, 201);
+  const otherClass = (await otherClassRes.json()).class;
+  const unknownClassFile = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'unknown.pdf', size: 1, classId: 'not-a-real-class' } });
+  assert.equal(unknownClassFile.status, 404, '不存在的班级不能写入文件归属');
+  const foreignClassFile = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'foreign.pdf', size: 1, classId: otherClass.id } });
+  assert.equal(foreignClassFile.status, 403, '教师不能把文件挂到其他教师的班级');
+  const ownClassFile = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'own.pdf', size: 1, classId: ownClass.id } });
+  assert.equal(ownClassFile.status, 201, '教师可以把文件挂到自己有效班级');
+
   const unsafeMimeInit = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'mime.pdf', size: 1, mime: 'application/pdf\r\nX-Injected: yes' } });
   assert.equal(unsafeMimeInit.status, 201, '异常 MIME 不应破坏上传流程');
   const unsafeMimeFile = await unsafeMimeInit.json();
