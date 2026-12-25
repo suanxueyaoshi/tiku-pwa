@@ -232,6 +232,7 @@ try {
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[0]?.click(); })()");
   const docxMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(docxDraft.id)}); return {pages:d.sourcePages || [],status:d.sourceMappingStatus}; })()`;
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1)), 'first DOCX page mapping save');
+  await waitFor(() => cdp.evaluate("[...document.querySelectorAll('[data-source-mapping-badge]')].length > 0 && [...document.querySelectorAll('[data-source-mapping-badge]')].every(b => b.textContent.trim() === '老师已确认位置')"), 'all DOCX source mapping badges synchronize');
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[1]?.click(); })()");
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1) && v.pages.includes(2)), 'cross-page DOCX mapping save');
   const originalImmutable = await cdp.evaluate(`(async () => {
