@@ -229,7 +229,8 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     useBase64URL: true,
   });
   const pages = [...container.querySelectorAll('.docx')];
-  let selectedPages = (Array.isArray(d?.sourcePages) ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number);
+  let selectedPages = (Array.isArray(d?.sourcePages) && d.sourcePages.length
+    ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number);
   const paintPageMarks = () => {
     pages.forEach((page, index) => {
       const button = page.querySelector('.pu-docx-page-mark');
