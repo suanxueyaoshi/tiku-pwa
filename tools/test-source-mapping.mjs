@@ -55,3 +55,16 @@ assert.deepEqual(splitSourceMapping(), {
   sourcePage: null, sourcePages: [], sourceMappingStatus: 'pending',
   sourceCrop: '', sourceCropPage: null, bbox: null,
 });
+
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'same-doc', sourceCrop: 'data:image/png;base64,AA==' },
+  { sourceDocId: 'same-doc', sourceCrop: 'data:image/png;base64,BB==' },
+).sourceMappingStatus, 'automatic');
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'same-doc', sourcePage: 1 },
+  { sourceDocId: 'same-doc', sourcePage: 2 },
+).sourceMappingStatus, 'pending');
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'doc-a', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'teacher-confirmed' },
+  { sourceDocId: 'doc-b', sourceCrop: 'data:image/png;base64,BB==', sourceMappingStatus: 'teacher-confirmed' },
+).sourceMappingStatus, 'pending');
