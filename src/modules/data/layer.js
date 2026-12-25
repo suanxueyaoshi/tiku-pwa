@@ -242,7 +242,7 @@ function fail(code, message) {
   
   // attempt 是学生个人作答记录：教师只能看自己当前管理班级中的历史作答。
   // 这里异步核对本地班级归属，不能仅凭 teacher 身份放行整张作答表。
-  async function canSeeAttempt(row) {
+  async function canSeeStudentRecord(row) {
     if (!row || !actor.id) return false;
     if (row.ownerId === actor.id || row.studentId === actor.id) return true;
     if (actor.role !== 'teacher') return false;
@@ -264,7 +264,7 @@ function fail(code, message) {
   }
 
   async function visibleRow(row, table) {
-    if (table === 'attempt') return canSeeAttempt(row);
+    if (table === 'attempt' || table === 'assignmentSubmission') return canSeeStudentRecord(row);
     return canSee(row, table);
   }
 
@@ -663,11 +663,7 @@ function fail(code, message) {
   }
 
   async function teacherSeesRecord(row) {
-    if (row.assignmentId) {
-      const a = await need().get('assignment', row.assignmentId);
-      if (a && !a.deleted && a.ownerId === actor.id) return true;
-    }
-    return false;
+    return canSeeStudentRecord(row);
   }
   
   /** 云同步回放专用：只接受同步实体，并按角色/归属/班级重新校验，不能凭 source 冒充。 */

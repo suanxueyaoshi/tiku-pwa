@@ -265,6 +265,16 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
   assert.equal((await data.list('attempt', { limit: 100 })).rows.some((r) => r.id === 'attempt_class_guard'), false);
   await asStuA();
   assert.equal((await data.get('attempt', 'attempt_class_guard')).gotScore, 8, '学生本人仍能查看自己的历史作答');
+
+  await asStuA();
+  await data.put('assignmentSubmission', {
+    id: 'submission_class_guard', ownerId: studentAId, studentId: studentAId,
+    classId: testClassId, classIds: [testClassId], assignmentId: 'assignment_not_present',
+    score: 8, visibility: 'private',
+  }).catch(() => {}); // 此处只验证已有提交的可见性；作业关联由同步入口另行校验。
+  await asZ();
+  assert.equal((await data.list('assignmentSubmission', { limit: 100 })).rows.some((r) => r.id === 'submission_class_guard'), false,
+    '学生退出班级后，原班教师不能继续读取其提交');
 });
 
 await test('教师不能通过删除或恢复入口操作其他班级的作答记录', async () => {

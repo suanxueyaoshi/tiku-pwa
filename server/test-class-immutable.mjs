@@ -75,6 +75,15 @@ try {
   const s1Changes = store.pullChanges({ id: 's1', role: 'student' }, 0).changes;
   assert.equal(s1Changes.some((x) => x.entity === 'attempt' && x.entityId === 'att'), true, '原班历史作答仍归属原班学生');
 
+  // 学生从 A 班移除后，A 班教师不再收到该学生的历史作答和提交；
+  // 学生本人仍可在新设备上同步自己的历史记录。
+  store.members.remove('A', 's1');
+  const teacherAfterRemoval = store.pullChanges({ id: 't1', role: 'teacher' }, 0).changes;
+  assert.equal(teacherAfterRemoval.some((x) => x.entity === 'attempt' && x.entityId === 'att'), false, '学生退班后原班教师不能再拉取历史作答');
+  assert.equal(teacherAfterRemoval.some((x) => x.entity === 'assignmentSubmission' && x.entityId === 'sub'), false, '学生退班后原班教师不能再拉取历史提交');
+  const studentAfterRemoval = store.pullChanges({ id: 's1', role: 'student' }, 0).changes;
+  assert.equal(studentAfterRemoval.some((x) => x.entity === 'attempt' && x.entityId === 'att'), true, '学生本人退班后仍可同步自己的历史作答');
+
   // 4. 作业从 B 班移除全部班级后，A/B 均不得再收到此前任一版本。
   const clear = store.pushChanges({ id: 't1', role: 'teacher' }, [{
     entity: 'assignment', entityId: 'asg', op: 'upsert', baseRev: 2, classIds: [], classId: null,

@@ -338,6 +338,12 @@ export function pullChanges(user, cursor = 0) {
       // 当前实体已不再属于任何班级时，也必须撤回其旧班级变更；不能因 currentIds 为空而放行历史版本。
       if (!currentIds.some((cid) => members.isMember(cid, user.id))) return false;
     }
+    // 教师只能接收仍在其原班名单中的学生学情；学生转班/退班/被移出后，
+    // 旧班教师不能继续从云端拉取其历史作答和提交。
+    if (user.role === 'teacher' && STUDENT_WRITABLE.has(c.entity)) {
+      const studentId = c.payload?.ownerId ?? c.payload?.studentId;
+      if (!studentId || !ids.some((cid) => members.isMember(cid, studentId))) return false;
+    }
     // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
     if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
       return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
