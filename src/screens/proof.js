@@ -1188,7 +1188,7 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
               : mapping.state === 'confirmed' ? '原件页已定位' : '自动定位待核对');
           const thumbLabel = mapping.state === 'confirmed' && (x.sourcePage || x.sourcePages?.length)
             ? 'Word原页已定位' : mapping.state === 'pending' ? '待定位' : mapping.state === 'missing' ? '缺原件' : '无切图';
-          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
+          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" data-draft-id="${esc(String(x.id))}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
             ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${thumbLabel}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
       </div>` : ''}
