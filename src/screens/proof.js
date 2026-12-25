@@ -43,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -683,8 +683,34 @@ export async function render(el) {
       }
       if (result.kind === 'docx') {
         body.innerHTML = `
-          <div class="pu-original-note warn">已保存原始 Word 文件。当前页面尚不能忠实呈现 Word 的分页、字体、公式和图表，因此不会用重新排版的文字冒充原件页面。</div>
-          <div class="row" style="margin-top:8px">${fileLink}<span class="hint">${esc(result.name || '原始 DOCX')}</span></div>`;
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <span class="badge">Word原件排版预览</span>
+            <span class="badge warn" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
+            <span class="hint">${esc(result.name || '原始 DOCX')}</span>
+            <span class="spacer"></span>${fileLink}
+          </div>
+          <div class="pu-original-note">下面的页面由本机浏览器根据原始 DOCX 的排版信息呈现，原始文件不会被修改，也不会上传到第三方。不同电脑的字体和 Word 版本可能造成细微差异。</div>
+          <div class="pu-docx-preview" data-docx-original-preview><span class="hint">正在呈现 Word 原件页面…</span></div>`;
+        const preview = body.querySelector('[data-docx-original-preview]');
+        try {
+          const rendered = await renderDocxOriginal(d, preview, {
+            onPageSelect: async (page) => {
+              try {
+                await proof.update(d.id, { sourcePage: page, sourceMappingStatus: 'teacher-confirmed' });
+                const fresh = await proof.get(d.id);
+                const index = state.list.findIndex((item) => item.id === d.id);
+                if (index >= 0) state.list[index] = fresh;
+                const badge = body.querySelector('[data-source-mapping-badge]');
+                if (badge) badge.textContent = `老师已确认第 ${page} 页`;
+                toast(`已把 Word 第 ${page} 页标记为这道题的原件位置；原文件没有被修改`);
+              } catch (error) { toastError(error); }
+            },
+          });
+          const note = body.querySelector('.pu-original-note');
+          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。`;
+        } catch (error) {
+          preview.innerHTML = `<div class="pu-original-note warn">${esc(humanError(error, 'Word 页面呈现失败'))}。仍可下载原始 DOCX，在 Word 中查看。</div>`;
+        }
         return;
       }
       body.innerHTML = `
