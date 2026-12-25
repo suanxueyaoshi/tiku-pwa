@@ -25,6 +25,7 @@ export function mergeSourceMapping(a = {}, b = {}) {
   const sourceA = String(a.sourceDocId || a.source_file || '').trim();
   const sourceB = String(b.sourceDocId || b.source_file || '').trim();
   const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  const primary = sourceA ? a : b;
   const pagesOf = (d) => [
     ...(Array.isArray(d.sourcePages) ? d.sourcePages : []),
     ...(d.sourcePage ? [d.sourcePage] : []),
@@ -47,8 +48,9 @@ export function mergeSourceMapping(a = {}, b = {}) {
       : sameSource && mapped(a) && mapped(b) ? 'automatic' : 'pending';
   const sourceCrop = sameSource ? (a.sourceCrop || b.sourceCrop || '') : '';
   return {
-    sourceDocId: sameSource ? (a.sourceDocId || b.sourceDocId || '') : (a.sourceDocId || ''),
-    source_file: sameSource ? (a.source_file || b.source_file || '') : (a.source_file || ''),
+    sourceDocId: sameSource ? (a.sourceDocId || b.sourceDocId || '') : (primary.sourceDocId || ''),
+    source_file: sameSource ? (a.source_file || b.source_file || '') : (primary.source_file || ''),
+    sourceFileName: sameSource ? (a.sourceFileName || b.sourceFileName || '') : (primary.sourceFileName || ''),
     sourcePage: sourcePages[0] ?? null,
     sourcePages,
     sourceMappingStatus,
