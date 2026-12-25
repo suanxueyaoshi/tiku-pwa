@@ -122,6 +122,11 @@ await test('移交：只允许交给启用中的教师，管理员保留查看�
   const inactive = await account.createUser({ role: 'teacher', name: '停用接收人', account: '13900000002', password: 'TeacherPass123' });
   await account.disable(inactive.id, '测试无效移交接收人');
   await assert.rejects(() => account.transfer(teacherId, inactive.id, 'bank'), (e) => e.code === 'E_FORBIDDEN');
+  await account.removeUser(inactive.id, '测试账号删除原子清理');
+  const removedRaw = (await data.exportRowsRaw('user')).find((u) => u.id === inactive.id);
+  assert.equal(removedRaw.deleted, true);
+  assert.equal(removedRaw.status, 'disabled');
+  assert.deepEqual(removedRaw.classIds, []);
 
   const target = (await account.listUsers()).find((u) => u.name === '李老师');
   const res = await account.transfer(teacherId, target.id, 'bank');
