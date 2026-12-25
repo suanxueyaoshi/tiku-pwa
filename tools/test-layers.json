@@ -1903,6 +1903,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "内存与 IndexedDB 跨实例/跨连接首位管理员原子初始化测试"
+    },
+    {
+      "id": "test-share-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "分享包题目引用、所有权重置、失败前置校验与正常导入的纯逻辑回归"
     }
   ]
 }
