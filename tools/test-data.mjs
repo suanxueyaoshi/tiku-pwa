@@ -112,6 +112,13 @@ await test('反馈记录只允许发起人、题目所有者或管理员查看�
   assert.equal((await data.list('questionFeedback', { limit: 100 })).rows.some((r) => r.id === feedback.id), false, '无关学生不可见');
   await assert.rejects(() => data.put('ledger', { id: 'fake-ledger', amount: 999 }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.put('shareToken', { id: 'fake-token', token: 'guessable' }), (e) => e.code === 'E_FORBIDDEN');
+  await asAdmin();
+  await data.put('ledger', { id: 'admin-ledger', amount: 10 });
+  await data.put('shareToken', { id: 'admin-token', token: 'private-token' });
+  await asLi();
+  assert.equal((await data.list('ledger', { limit: 100 })).rows.some((r) => r.id === 'admin-ledger'), false, '普通教师不能读取管理账目');
+  assert.equal((await data.list('shareToken', { limit: 100 })).rows.some((r) => r.id === 'admin-token'), false, '普通教师不能读取分享凭据');
+  await assert.rejects(() => data.get('shareToken', 'admin-token'), (e) => e.code === 'E_NOT_FOUND');
 });
 
 await test('教师姓名查询不暴露未共享题目的账号名单', async () => {
