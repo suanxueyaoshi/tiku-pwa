@@ -682,14 +682,12 @@ function fail(code, message) {
   /** 所有者/管理员直接原样写入内容行（不含跨用户同步与备份）。 */
   async function hardPut(table, row) {
     if (!row?.id) throw fail('E_VALIDATION', '硬写入缺少记录 ID');
-    if (SYSTEM_TABLES.has(table)) throw fail('E_FORBIDDEN', '系统表不能通过通用硬写入入口修改，必须走专用流程');
-    if (!row?.ownerId) throw fail('E_VALIDATION', `硬写入 ${table} 时缺少 ownerId`);
-    if (OWNED.has(table)) {
-      if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能使用通用硬写入入口');
-      if (actor.role !== 'admin' && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '不能硬写入他人拥有的数据');
-    } else if (actor.role !== 'admin') {
-      throw fail('E_FORBIDDEN', '只有管理员能硬写入此类数据');
+    if (!OWNED.has(table) || SYSTEM_TABLES.has(table) || SYNC_TABLES.has(table) || table === 'searchDoc') {
+      throw fail('E_FORBIDDEN', '通用硬写入只允许普通业务内容表，系统表和作业学情必须走专用流程');
     }
+    if (!row?.ownerId) throw fail('E_VALIDATION', `硬写入 ${table} 时缺少 ownerId`);
+    if (actor.role === 'student') throw fail('E_FORBIDDEN', '学生不能使用通用硬写入入口');
+    if (actor.role !== 'admin' && row.ownerId !== actor.id) throw fail('E_FORBIDDEN', '不能硬写入他人拥有的数据');
     return need().put(table, row);
   }
   
