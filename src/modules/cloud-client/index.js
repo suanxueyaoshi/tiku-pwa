@@ -365,11 +365,25 @@ export async function pull() {
   return { ...r, failed };
 }
 export async function resolveLocal(conflict) {
-  const r = await api('/api/sync/push', { method: 'POST', body: { changes: [{
-    entity: 'question', entityId: conflict.entityId, op: 'upsert',
-    baseRev: Number(conflict.cloudRev || 0), classId: cfg().class?.id, payload: conflict.local,
-  }] } });
-  for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
+  const entity = String(conflict?.entity || 'question');
+  const table = ENTITY_TABLE[entity];
+  if (!table) throw new Error('不支持解决这种同步冲突');
+  if (!conflict?.entityId || !conflict?.local || typeof conflict.local !== 'object') {
+    throw new Error('冲突记录不完整，无法保留本机版本');
+  }
+  const local = conflict.local;
+  const change = {
+    entity, entityId: conflict.entityId, op: 'upsert',
+    baseRev: Number(conflict.cloudRev || 0),
+    classId: local.classId ?? cfg().class?.id,
+    payload: local,
+  };
+  if (Array.isArray(local.classIds)) change.classIds = local.classIds;
+  const r = await api('/api/sync/push', { method: 'POST', body: { changes: [change] } });
+  for (const ok of r.accepted ?? []) {
+    const acceptedTable = ENTITY_TABLE[ok.entity] ?? table;
+    await data.setSyncedRev(acceptedTable, ok.entityId, ok.rev).catch(() => {});
+  }
   return r;
 }
 export async function resolveCloud(conflict) {
