@@ -519,6 +519,11 @@ tr.clickable:hover { background: var(--brand-soft); }
 .pu-surface .proof-field:hover { background: var(--brand-soft); }
 .pu-surface .proof-field.textarea-open { background: transparent; }
 
+
+.pu-docx-preview { max-height: 72vh; overflow: auto; padding: 12px; background: #e9edf3; border: 1px solid var(--line); border-radius: 9px; }
+.pu-docx-preview .docx-wrapper { padding: 10px 0; }
+.pu-docx-preview .docx { position: relative; margin: 0 auto 14px; box-shadow: 0 2px 12px rgba(15,23,42,.16); }
+.pu-docx-page-mark { position: absolute; z-index: 4; top: 8px; right: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .pu-original { border-bottom: 1px solid var(--line); background: #f8fafc; }
 .pu-original-body { padding: 10px 12px; }
 .pu-original-note { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: var(--f-sm); line-height: 1.65; background: #fff; }
