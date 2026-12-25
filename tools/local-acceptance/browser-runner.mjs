@@ -223,6 +223,10 @@ try {
   }
   const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
   if (docxMarks !== 2) throw new Error('DOCX preview did not expose both original page markers');
+  const initialDocxMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
+  if (initialDocxMarks.some((label) => !label.includes('标记为本题原页'))) {
+    throw new Error('unconfirmed DOCX page guesses were incorrectly shown as confirmed: ' + JSON.stringify(initialDocxMarks));
+  }
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[0]?.click(); })()");
   const docxMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(docxDraft.id)}); return {pages:d.sourcePages || [],status:d.sourceMappingStatus}; })()`;
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1)), 'first DOCX page mapping save');
@@ -280,6 +284,8 @@ try {
   if (pageOptions !== 2) throw new Error('PDF original page selector did not expose all pages: ' + pageOptions);
   await cdp.evaluate("(() => { const s=document.querySelector('[data-original-page-picker]'); s.value='2'; s.dispatchEvent(new Event('change',{bubbles:true})); })()");
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.isConnected"), 'PDF page 2 original render');
+  const initialPdfMark = await cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.textContent.trim()");
+  if (!initialPdfMark?.includes('标记为本题原页')) throw new Error('unconfirmed PDF page guess was shown as confirmed');
   await click('[data-original-page-mark="2"]');
   const pdfMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(pdfDraftId)}); return {pages:d.sourcePages || [],page:d.sourcePage,status:d.sourceMappingStatus}; })()`;
   await waitFor(() => cdp.evaluate(pdfMapping).then((v) => v.status === 'teacher-confirmed' && v.page === 2 && v.pages.includes(2)), 'PDF page 2 mapping save');
