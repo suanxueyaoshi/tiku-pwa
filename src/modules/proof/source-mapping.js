@@ -5,8 +5,9 @@
 export function sourceMappingOf(d = {}) {
   const hasSource = Boolean(d.sourceDocId || d.source_file || d.sourceRef?.present || d.sourceRef?.sourceDocId);
   const hasCrop = typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:');
+  const hasPageAnchor = Number.isInteger(Number(d.sourcePage)) && Number(d.sourcePage) > 0;
   if (!hasSource && !hasCrop) return { state: 'missing', label: '缺少原始文件' };
-  if (d.sourceMappingStatus === 'teacher-confirmed' && hasCrop) {
+  if (d.sourceMappingStatus === 'teacher-confirmed' && (hasCrop || hasPageAnchor)) {
     return { state: 'confirmed', label: '老师已确认位置' };
   }
   if (hasCrop) return { state: 'automatic', label: '自动定位 · 请核对' };
