@@ -55,7 +55,7 @@ export async function loadSourceDoc(id) {
  * @returns {Promise<{ok:boolean, kind?:string, name?:string}>}
  */
 export async function canShowSourcePage(d) {
-  if (!d?.page) return { ok: false, reason: '没有页码' };
+  if (!d?.page && !d?.sourcePage && !d?.sourcePages?.length) return { ok: false, reason: '没有页码' };
   const doc = await loadSourceDoc(d.sourceDocId || d.source_file);
   if (!doc?.dataUrl) return { ok: false, reason: '没有原文凭证' };
   if (doc.kind === 'pdf' || doc.kind === 'image') return { ok: true, kind: doc.kind, name: doc.name };
@@ -108,7 +108,10 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
   if (doc.kind !== 'pdf') return '';
   const bytes = dataUrlToBytes(doc.dataUrl);
   if (!bytes) return '';
-  const { pages } = pageSpanOf(d);
+  const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
+    ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+    : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+  const pages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
   const { renderPdfPage } = await import('../../modules/parser/pdf.js');
   const shots = [];
   for (const p of pages.slice(0, 2)) {
@@ -286,7 +289,13 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
  * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
  */
 export async function openSourcePage(d, { onProgress } = {}) {
-  const { from, to, pages } = pageSpanOf(d);
+  const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
+    ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+    : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+  const span = pageSpanOf(d);
+  const pages = mappedPages.length ? mappedPages : span.pages;
+  const from = pages[0] ?? span.from;
+  const to = pages[pages.length - 1] ?? span.to;
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
   if (!doc?.dataUrl) {
     toast('这份材料没有原文凭证（Word 导入没有页面图）；想核对内容可点「双通道互校」看未切题原文');
