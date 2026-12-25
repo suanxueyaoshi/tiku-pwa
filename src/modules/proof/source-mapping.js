@@ -1,3 +1,8 @@
+const positiveIntegerOf = (value) => {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : null;
+};
+
 /**
  * 题目与原始文件之间的定位状态。
  * 只有老师亲自框选并确认后才标为 confirmed；自动切图只是候选，不能冒充人工核验。
@@ -39,10 +44,6 @@ export function mergeSourceMapping(a = {}, b = {}) {
   const bboxOf = (d) => {
     const box = Array.isArray(d.bbox) ? d.bbox.map(Number) : [];
     return box.length === 4 && box.every(Number.isFinite) ? box : null;
-  };
-  const positiveIntegerOf = (value) => {
-    const number = Number(value);
-    return Number.isInteger(number) && number > 0 ? number : null;
   };
   const mapped = (d) => hasAnchor(d) && (
     d.sourceMappingStatus === 'teacher-confirmed'
