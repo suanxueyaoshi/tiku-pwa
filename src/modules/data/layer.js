@@ -240,6 +240,30 @@ function fail(code, message) {
     return false;                                      // 私有池：普通教师/学生默认看不到他人私有题
   }
   
+  // attempt 是学生个人作答记录：教师只能看自己管理班级或自己布置作业中的记录。
+  // 这里异步核对本地班级归属，不能仅凭 teacher 身份放行整张作答表。
+  async function canSeeAttempt(row) {
+    if (!row || !actor.id) return false;
+    if (row.ownerId === actor.id || row.studentId === actor.id) return true;
+    if (actor.role !== 'teacher') return false;
+    if (row.assignmentId) {
+      const assignment = await need().get('assignment', row.assignmentId).catch(() => null);
+      if (assignment && !assignment.deleted && assignment.ownerId === actor.id) return true;
+    }
+    const ids = normalizeLocalClassIds(row.classIds ?? (row.classId ? [row.classId] : []));
+    if (!ids.length) return false;
+    for (const id of ids) {
+      const cls = await need().get('class', id).catch(() => null);
+      if (cls && !cls.deleted && (cls.teacherIds ?? []).includes(actor.id)) return true;
+    }
+    return false;
+  }
+
+  async function visibleRow(row, table) {
+    if (table === 'attempt') return canSeeAttempt(row);
+    return canSee(row, table);
+  }
+
   function matches(row, where = {}) {
     for (const [k, v] of Object.entries(where)) {
       if (Array.isArray(v)) { if (!v.includes(row[k])) return false; }
@@ -256,7 +280,7 @@ function fail(code, message) {
     const row = await need().get(table, id_);
     if (!row || row.deleted) return null;
     if (table === 'settings' && !settingsVisible(row)) throw fail('E_FORBIDDEN', '该设置项不可读取');
-    if (!canSee(row, table)) throw fail('E_NOT_FOUND', '没有这条数据');  // 不是"拒绝"，是"没有"
+    if (!(await visibleRow(row, table))) throw fail('E_NOT_FOUND', '没有这条数据');  // 不是"拒绝"，是"没有"
     return projectRow(table, row);
   }
   
@@ -265,7 +289,9 @@ function fail(code, message) {
     const all = await need().all(table);
     let rows = all.filter((r) => (includeDeleted ? true : !r.deleted))
       .filter((r) => (table === 'settings' ? settingsVisible(r) : true))
-      .filter((r) => canSee(r, table)).filter((r) => matches(r, where));
+      .filter((r) => matches(r, where));
+    const visibility = await Promise.all(rows.map((r) => visibleRow(r, table)));
+    rows = rows.filter((r, i) => visibility[i]);
     rows.sort((a, b) => {
       const av = a[order] ?? 0, bv = b[order] ?? 0;
       return (av > bv ? 1 : av < bv ? -1 : 0) * (desc ? -1 : 1);
@@ -296,7 +322,7 @@ function fail(code, message) {
       if (table === 'settings') assertSettingsRead(table, id);
       const row = await a.get(table, id);
       // 保持与 get() 一致的可见性规则，不能因为走批量就绕开权限
-      if (row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row))) {
+      if (row && !row.deleted && (table !== 'settings' || settingsVisible(row)) && await visibleRow(row, table)) {
         out.push(projectRow(table, row));
       }
     }
@@ -306,24 +332,28 @@ function fail(code, message) {
   async function byIndex(table, name, value, limit = 10000) {
     const a = need();
     const visible = (row) => Boolean(row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row)));
-    if (typeof a.byIndex === 'function') {
+    if (table !== 'attempt' && typeof a.byIndex === 'function') {
       // 适配器先按索引定位，再在权限过滤后应用 limit，避免私有记录占满结果页。
       const r = await a.byIndex(table, name, value, limit, visible);
       if (r !== null) return r.map((row) => projectRow(table, row));
     }
     const all = await a.all(table);
-    return all.filter((row) => visible(row) && (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value))
-      .slice(0, limit).map((row) => projectRow(table, row));
+    const matched = all.filter((row) => !row.deleted && (table !== 'settings' || settingsVisible(row))
+      && (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value));
+    const checks = await Promise.all(matched.map((row) => visibleRow(row, table)));
+    return matched.filter((row, i) => checks[i]).slice(0, limit).map((row) => projectRow(table, row));
   }
   
   async function scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
     const a = need();
     const visible = (row) => Boolean(row && !row.deleted && canSee(row, table) && (table !== 'settings' || settingsVisible(row)));
-    if (typeof a.scan === 'function') {
+    if (table !== 'attempt' && typeof a.scan === 'function') {
       const r = await a.scan(table, { index, desc, offset, limit, filter: visible });
       if (r !== null) return r.map((row) => projectRow(table, row));
     }
-    const all = (await a.all(table)).filter(visible);
+    const candidates = (await a.all(table)).filter((row) => row && !row.deleted && (table !== 'settings' || settingsVisible(row)));
+    const checks = await Promise.all(candidates.map((row) => visibleRow(row, table)));
+    const all = candidates.filter((row, i) => checks[i]);
     const key = index || 'updatedAt';
     all.sort((x, y) => ((x[key] ?? 0) > (y[key] ?? 0) ? 1 : (x[key] ?? 0) < (y[key] ?? 0) ? -1 : 0) * (desc ? -1 : 1));
     return all.slice(offset, offset + limit).map((row) => projectRow(table, row));
@@ -471,7 +501,9 @@ function fail(code, message) {
   /** 回收站（含已删） */
   async function trash(table) {
     const all = await need().all(table);
-    return all.filter((r) => r.deleted && canSee(r, table) && (table !== 'settings' || settingsVisible(r)))
+    const candidates = all.filter((r) => r.deleted && (table !== 'settings' || settingsVisible(r)));
+    const checks = await Promise.all(candidates.map((r) => visibleRow(r, table)));
+    return candidates.filter((r, i) => checks[i])
       .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)).map((r) => projectRow(table, r));
   }
   
