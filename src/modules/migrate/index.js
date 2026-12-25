@@ -25,6 +25,16 @@ const TABLES = [
 ];
 
 const enc = new TextEncoder();
+const BACKUP_PART_BYTES = 64 * 1024 * 1024;
+const BACKUP_ATTACHMENT_LIMIT = 480 * 1024 * 1024;
+
+async function binaryBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value && typeof value.arrayBuffer === 'function') return new Uint8Array(await value.arrayBuffer());
+  return null;
+}
 
 function fail(code, message) {
   const e = new Error(message);
@@ -59,6 +69,31 @@ export async function exportBackup({ label: note = '', tables = null } = {}) {
     counts[t] = dump[t].length;
   }
 
+  // Blob/二进制附件单独作为 ZIP 文件保存，不塞进 JSON，也不转成 base64。
+  const attachmentFiles = [];
+  let attachmentBytes = 0;
+  let attachmentCount = 0;
+  for (const table of Object.keys(dump)) {
+    for (const row of dump[table]) {
+      if (!Object.prototype.hasOwnProperty.call(row, 'blob') || row.blob == null) continue;
+      if (!FILE_TABLES[table]) throw fail('E_BAD_BACKUP', `${table} 表含有未登记的二进制附件字段`);
+      const bytes = await binaryBytes(row.blob);
+      if (!bytes) throw fail('E_BAD_BACKUP', `${table} / ${row.id} 的附件格式无法安全打包`);
+      attachmentBytes += bytes.byteLength;
+      attachmentCount++;
+      if (attachmentBytes > BACKUP_ATTACHMENT_LIMIT) throw fail('E_TOO_LARGE', '附件总量超过本地备份包的安全上限（480 MB）');
+      const parts = [];
+      for (let offset = 0, part = 0; offset < bytes.byteLength; offset += BACKUP_PART_BYTES, part++) {
+        const name = `attachments/${table}/${encodeURIComponent(row.id)}.${String(part).padStart(4, '0')}.bin`;
+        const chunk = bytes.slice(offset, Math.min(bytes.byteLength, offset + BACKUP_PART_BYTES));
+        attachmentFiles.push({ name, data: chunk });
+        parts.push(name);
+      }
+      row.blobBackup = { parts, size: bytes.byteLength, type: String(row.blob.type ?? row.mime ?? '') };
+      delete row.blob;
+    }
+  }
+
   const dbJson = JSON.stringify({ schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), exportedBy: s?.user?.name ?? '', tables: dump }, null, 1);
   const manifest = {
     app: 'tiku-pwa',
@@ -67,6 +102,8 @@ export async function exportBackup({ label: note = '', tables = null } = {}) {
     exportedBy: s?.user?.name ?? '',
     note,
     counts,
+    attachmentCount,
+    attachmentBytes,
     checksum: checksum(dbJson),
   };
 
@@ -99,6 +136,7 @@ export async function exportBackup({ label: note = '', tables = null } = {}) {
     { name: '说明书.txt', data: enc.encode(readme) },
     { name: '查看备份.html', data: enc.encode(html) },
     { name: 'db.json', data: enc.encode(dbJson) },
+    ...attachmentFiles,
   ]);
 
   if (s) {
@@ -202,7 +240,38 @@ export async function validateBackup(bytes) {
   else if (manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
   if (manifest.schemaVersion > SCHEMA_VERSION) errors.push(`备份是更高版本（v${manifest.schemaVersion}），当前程序读不了`);
 
-  return { ok: errors.length === 0, errors, manifest, db };
+  let seenAttachments = 0;
+  let seenAttachmentBytes = 0;
+  if (db.tables && typeof db.tables === 'object' && !Array.isArray(db.tables)) {
+    for (const [table, rows] of Object.entries(db.tables)) {
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        const ref = row?.blobBackup;
+        if (ref === undefined) continue;
+        if (!FILE_TABLES[table] || !ref || !Array.isArray(ref.parts) || !ref.parts.length
+            || !Number.isSafeInteger(ref.size) || ref.size < 0 || typeof ref.type !== 'string') {
+          errors.push(`数据表 ${table} 存在无效附件索引`);
+          continue;
+        }
+        let size = 0;
+        for (const name of ref.parts) {
+          if (typeof name !== 'string' || !name.startsWith(`attachments/${table}/`) || !zip.has(name)) {
+            errors.push(`数据表 ${table} 的附件文件缺失或路径无效`);
+            continue;
+          }
+          try { size += (await zip.bytes(name)).byteLength; }
+          catch { errors.push(`数据表 ${table} 的附件文件校验失败`); }
+        }
+        if (size !== ref.size) errors.push(`数据表 ${table} 的附件大小与清单不一致`);
+        seenAttachments++;
+        seenAttachmentBytes += size;
+      }
+    }
+  }
+  if (Number(manifest.attachmentCount ?? 0) !== seenAttachments) errors.push('附件数量与清单不一致');
+  if (Number(manifest.attachmentBytes ?? 0) !== seenAttachmentBytes) errors.push('附件总字节数与清单不一致');
+
+  return { ok: errors.length === 0, errors, manifest, db, zip };
 }
 
 /* ---------------- 恢复 ---------------- */
@@ -218,8 +287,28 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
   const check = await validateBackup(bytes);
   if (!check.ok) throw fail('E_BAD_BACKUP', check.errors.join('；'));
 
-  const { db, manifest } = check;
+  const { db, manifest, zip } = check;
   const restored = {};
+
+  // 先把 ZIP 内的二进制分片还原为 Blob，再交给原子多表恢复；任何分片缺失/损坏都在写库前失败。
+  for (const rows of Object.values(db.tables)) {
+    for (const row of rows) {
+      const ref = row.blobBackup;
+      if (!ref) continue;
+      const parts = [];
+      let size = 0;
+      for (const name of ref.parts) {
+        const bytes = await zip.bytes(name);
+        parts.push(bytes);
+        size += bytes.byteLength;
+      }
+      const joined = new Uint8Array(size);
+      let offset = 0;
+      for (const part of parts) { joined.set(part, offset); offset += part.byteLength; }
+      row.blob = typeof Blob === 'function' ? new Blob([joined], { type: ref.type }) : joined;
+      delete row.blobBackup;
+    }
+  }
 
   // 恢复前先验证当前管理员身份仍然存在，并保护所有现有管理员账号。
   // 备份可以恢复教师/学生资料，但不能凭一份可重新计算校验码的 ZIP
@@ -287,7 +376,7 @@ export function describe() {
 /** 哪些表算"可清理的文件"，以及怎么算体积 */
 const FILE_TABLES = {
   textbook: { label: '电子课本文件', sizeOf: (r) => Number(r.size) || (r.blob?.size ?? String(r.dataUrl ?? '').length * 0.75) },
-  sourceDoc: { label: '导入的原文档', sizeOf: (r) => Number(r.size) || String(r.dataUrl ?? '').length * 0.75 },
+  sourceDoc: { label: '导入的原文档', sizeOf: (r) => Number(r.size) || (r.blob?.size ?? String(r.dataUrl ?? '').length * 0.75) },
 };
 
 /** 存储概况：总量 + 各表条数与体积 */
