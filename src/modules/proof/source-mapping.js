@@ -1,0 +1,14 @@
+/**
+ * 题目与原始文件之间的定位状态。
+ * 只有老师亲自框选并确认后才标为 confirmed；自动切图只是候选，不能冒充人工核验。
+ */
+export function sourceMappingOf(d = {}) {
+  const hasSource = Boolean(d.sourceDocId || d.source_file || d.sourceRef?.present || d.sourceRef?.sourceDocId);
+  const hasCrop = typeof d.sourceCrop === 'string' && d.sourceCrop.startsWith('data:');
+  if (!hasSource && !hasCrop) return { state: 'missing', label: '缺少原始文件' };
+  if (d.sourceMappingStatus === 'teacher-confirmed' && hasCrop) {
+    return { state: 'confirmed', label: '老师已确认位置' };
+  }
+  if (hasCrop) return { state: 'automatic', label: '自动定位 · 请核对' };
+  return { state: 'pending', label: '待人工定位' };
+}
