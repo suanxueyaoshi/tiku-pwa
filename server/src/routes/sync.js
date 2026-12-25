@@ -3,7 +3,7 @@ import { json, readBody, auth, DATA_DIR } from './shared.js';
 import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, audit } from '../store.js';
+import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit } from '../store.js';
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
 const fileUploadLocks = new Map();
@@ -165,7 +165,15 @@ export async function handleSync(req, res, url) {
     // 备份刻意不保存会话与在线状态；恢复时补为空数组，确保旧令牌全部失效，
     // 同时满足快照结构校验，避免合法备份因缺少这两项而无法恢复。
     const restored = JSON.parse(readFileSync(file, 'utf8'));
+    if (!restored || typeof restored !== 'object' || Array.isArray(restored)) {
+      return json(res, 400, { ok: false, error: 'bad_backup_structure' });
+    }
     if (!Array.isArray(restored.users)) return json(res, 400, { ok: false, error: 'bad_backup_users' });
+    // 先补回备份刻意省略的易失字段，再检查整份快照结构；不能等到管理员记录处理完才发现
+    // 缺少班级、作答或同步变更列表等关键表，避免把损坏备份误当成可恢复数据。
+    restored.sessions = [];
+    restored.presence = [];
+    if (!validSnapshot(restored)) return json(res, 400, { ok: false, error: 'bad_backup_structure' });
     const currentUsers = snapshot().users || [];
     const currentAdmins = currentUsers.filter((x) => x?.role === 'admin');
     const currentAdmin = currentAdmins.find((x) => x.id === u.id && x.status !== 'disabled');
@@ -187,8 +195,6 @@ export async function handleSync(req, res, url) {
       ...restored.users.filter((x) => !knownAdminIds.has(x.id)),
       ...currentAdmins,
     ];
-    restored.sessions = [];
-    restored.presence = [];
     restoreState(restored);
     audit.add({ action: 'admin.backup.restore', actorId: u.id, targetId: b.id });
     return json(res, 200, { ok: true, restored: b.id });
