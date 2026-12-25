@@ -347,7 +347,11 @@ export function pullChanges(user, cursor = 0) {
     // 旧班教师不能继续从云端拉取其历史作答和提交。
     if (user.role === 'teacher' && STUDENT_WRITABLE.has(c.entity)) {
       const studentId = c.payload?.ownerId ?? c.payload?.studentId;
-      if (!studentId || !ids.some((cid) => members.isMember(cid, studentId))) return false;
+      // 必须是同一个班同时满足“教师在任、学生在籍”。
+      // 分别检查两个 some() 会让教师 A 班 + 学生 B 班的多班记录被错误放行。
+      if (!studentId || !ids.some((cid) =>
+        members.isMember(cid, user.id) && members.isMember(cid, studentId)
+      )) return false;
     }
     // 经过上述班级与学生归属检查后，教师可接收当前班级学情。
     return true;

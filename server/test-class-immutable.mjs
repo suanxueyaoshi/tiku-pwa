@@ -84,6 +84,24 @@ try {
   const studentAfterRemoval = store.pullChanges({ id: 's1', role: 'student' }, 0).changes;
   assert.equal(studentAfterRemoval.some((x) => x.entity === 'attempt' && x.entityId === 'att'), true, '学生本人退班后仍可同步自己的历史作答');
 
+  // 多班记录必须在同一个班同时满足教师任课和学生在籍，不能把两个班的关系拼起来。
+  store.members.add({ classId: 'A', userId: 'teacherA', role: 'teacher' });
+  store.members.add({ classId: 'B', userId: 'studentB', role: 'student' });
+  const snapBeforeMulti = store.snapshot();
+  snapBeforeMulti.changes.push({
+    seq: 3, userId: 'studentB', entity: 'attempt', entityId: 'att_multi', rev: 1,
+    op: 'upsert', classId: 'A', classIds: ['A', 'B'],
+    payload: { id: 'att_multi', assignmentId: 'asg', ownerId: 'studentB', studentId: 'studentB', classIds: ['A', 'B'], classId: 'A' },
+  });
+  snapBeforeMulti.attempts.push({
+    id: 'att_multi', ownerId: 'studentB', classId: 'A', classIds: ['A', 'B'], rev: 1,
+    payload: { id: 'att_multi', assignmentId: 'asg', ownerId: 'studentB', studentId: 'studentB', classIds: ['A', 'B'], classId: 'A' },
+  });
+  store.restoreState(snapBeforeMulti);
+  const crossClassTeacher = store.pullChanges({ id: 'teacherA', role: 'teacher' }, 0).changes;
+  assert.equal(crossClassTeacher.some((x) => x.entityId === 'att_multi'), false,
+    '教师只管理 A 班、学生只属于 B 班时，不得拼接两个班级关系读取多班作答');
+
   // 4. 作业从 B 班移除全部班级后，A/B 均不得再收到此前任一版本。
   const clear = store.pushChanges({ id: 't1', role: 'teacher' }, [{
     entity: 'assignment', entityId: 'asg', op: 'upsert', baseRev: 2, classIds: [], classId: null,
