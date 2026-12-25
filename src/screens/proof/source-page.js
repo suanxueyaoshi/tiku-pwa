@@ -187,14 +187,6 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     docxVendorPromise = (async () => {
       await loadLocalScript('jszip.min.js');
       await loadLocalScript('docx-preview.js');
-      const cssUrl = new URL('../../vendor/docx-preview.css', import.meta.url).href;
-      if (!document.querySelector('link[data-tiku-docx-css]')) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = cssUrl;
-        link.dataset.tikuDocxCss = '1';
-        document.head.append(link);
-      }
       if (!window.docx?.renderAsync) throw new Error('Word 预览组件未正确加载');
       return window.docx;
     })().catch((error) => { docxVendorPromise = null; throw error; });
