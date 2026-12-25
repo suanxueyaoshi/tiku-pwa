@@ -99,3 +99,12 @@ assert.equal(retainedKnown.sourceFileName, 'known.pdf');
 assert.equal(retainedKnown.sourceMappingStatus, 'pending');
 
 console.log('✓ source mapping states, merges, splits and approval metadata');
+
+assert.deepEqual(mergeSourceMapping(
+  { sourceDocId: 'same-doc', regions: [{ page: 1, bbox: [1, 2, 3, 4] }] },
+  { sourceDocId: 'same-doc', regions: [{ page: 2, bbox: [5, 6, 7, 8] }] },
+).regions, [{ page: 1, bbox: [1, 2, 3, 4] }, { page: 2, bbox: [5, 6, 7, 8] }]);
+assert.deepEqual(mergeSourceMapping(
+  { sourceDocId: 'doc-a', regions: [{ page: 1, bbox: [1, 2, 3, 4] }] },
+  { sourceDocId: 'doc-b', regions: [{ page: 9, bbox: [5, 6, 7, 8] }] },
+).regions, [{ page: 1, bbox: [1, 2, 3, 4] }]);
