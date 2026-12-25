@@ -229,6 +229,9 @@ try {
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[1]?.click(); })()");
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1) && v.pages.includes(2)), 'cross-page DOCX mapping save');
   await cdp.send('Page.reload');
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after DOCX reload');
+  const docxIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
+  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndexAfterReload)) + "]'); if(!b) return false; b.click(); return true; })()");
   await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'DOCX original preview after reload');
   const restoredDocx = await cdp.evaluate(docxMapping);
   const restoredMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
@@ -281,6 +284,9 @@ try {
   const pdfMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(pdfDraftId)}); return {pages:d.sourcePages || [],page:d.sourcePage,status:d.sourceMappingStatus}; })()`;
   await waitFor(() => cdp.evaluate(pdfMapping).then((v) => v.status === 'teacher-confirmed' && v.page === 2 && v.pages.includes(2)), 'PDF page 2 mapping save');
   await cdp.send('Page.reload');
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after PDF reload');
+  const pdfIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === pdfDraftId);
+  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(pdfIndexAfterReload)) + "]'); if(!b) return false; b.click(); return true; })()");
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.value === '2'"), 'PDF confirmed page after reload');
   pass('PDF original source: all-page navigation, manual page confirmation and reload persistence');
 
