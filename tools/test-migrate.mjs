@@ -30,8 +30,8 @@ const extraBackupRows = {
   template: { id: 'backup-template', title: '备份模板', marker: 'from-backup' },
   practice: { id: 'backup-practice', title: '备份练习', marker: 'from-backup' },
   draft: { id: 'backup-draft', title: '备份草稿', marker: 'from-backup' },
-  sourceDoc: { id: 'backup-source', name: '备份原文档', dataUrl: 'data:text/plain;base64,QQ==', marker: 'from-backup' },
-  textbook: { id: 'backup-textbook', name: '备份课本', dataUrl: 'data:text/plain;base64,Qg==', marker: 'from-backup' },
+  sourceDoc: { id: 'backup-source', name: '备份原文档', blob: new Blob(['source-attachment-original'], { type: 'text/plain' }), marker: 'from-backup' },
+  textbook: { id: 'backup-textbook', name: '备份课本', blob: new Blob(['textbook-attachment-original'], { type: 'application/pdf' }), marker: 'from-backup' },
   paperVersion: { id: 'backup-paper-version', paperId: 'paper-archive-source', version: 1, marker: 'from-backup' },
   boardNote: { id: 'backup-board-note', title: '备份板书', marker: 'from-backup' },
   paperArchive: { id: 'backup-paper-archive', title: '备份整卷', items: [], marker: 'from-backup' },
@@ -98,6 +98,8 @@ await test('导出：返回 zip 字节 + 清单', async () => {
   for (const table of Object.keys(extraBackupRows)) {
     assert.ok(backup.manifest.counts[table] >= 1, `${table} 必须进入完整备份清单`);
   }
+  assert.equal(backup.manifest.attachmentCount, 2, 'Blob 附件必须单独进入 ZIP');
+  assert.ok(backup.manifest.attachmentBytes > 0);
   assert.ok(backup.manifest.checksum);
 });
 
@@ -186,7 +188,7 @@ await test('拒绝缺失校验码的旧式/伪造备份', async () => {
 await test('恢复：抹掉全部数据后能从备份还原', async () => {
   // 模拟备份后这些扩展资料又被修改；恢复必须还原备份时的原始版本。
   for (const [table, row] of Object.entries(extraBackupRows)) {
-    await data.put(table, { id: row.id, marker: 'changed-after-export' });
+    await data.put(table, { id: row.id, marker: 'changed-after-export', ...(row.blob ? { blob: new Blob(['changed-after-export']) } : {}) });
   }
   // 模拟"清缓存"
   for (const t of ['paper', 'question']) {
@@ -203,6 +205,7 @@ await test('恢复：抹掉全部数据后能从备份还原', async () => {
   for (const [table, row] of Object.entries(extraBackupRows)) {
     const restoredRow = await data.get(table, row.id);
     assert.equal(restoredRow?.marker, 'from-backup', `${table} 必须恢复到备份时的内容`);
+    if (row.blob) assert.equal(await restoredRow.blob.text(), await row.blob.text(), `${table} 的真实附件字节必须恢复`);
   }
   const restoredQuestions = (await data.list('question', { limit: 1000 })).rows;
   for (const q of restoredQuestions) {
