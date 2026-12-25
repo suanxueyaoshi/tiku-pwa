@@ -6,11 +6,12 @@ import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
 import * as bank from '../src/modules/bank/index.js';
+import * as search from '../src/modules/search/index.js';
 import * as compose from '../src/modules/compose/index.js';
 import * as klass from '../src/modules/class/index.js';
 import * as assignment from '../src/modules/assignment/index.js';
 import * as migrate from '../src/modules/migrate/index.js';
-import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
+
 
 let passed = 0;
 async function test(name, fn) {
@@ -41,6 +42,23 @@ await test('准备：布置一份作业（备份要带走作业链路）', async
   const cls = await klass.create({ name: '备份班', grade: '高一' });
   aid = (await assignment.create({ title: '备份作业', paperId: (await compose.list())[0].id, classIds: [cls.id] })).id;
   assert.ok(aid);
+});
+
+await test('回收站永久删除：题目物理删除时同步清除检索索引', async () => {
+  const q = await bank.save({ type: 'fill', stem: '回收站索引清理测试题', difficulty: 'medium', parts: [{ answer: '1', score: 5 }] });
+  const before = await data.get('searchDoc', q.id);
+  assert.ok(before && !before.deleted, '新题应有有效检索索引');
+  // 模拟旧入口直接软删除题目：索引仍存在，永久删除流程必须负责收尾。
+  await data.remove('question', q.id);
+  const stale = await data.get('searchDoc', q.id);
+  assert.ok(stale && !stale.deleted, '测试前置条件：旧索引仍未标记删除');
+  await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
+  const result = await migrate.emptyTrash();
+  assert.ok(result.removed >= 1);
+  assert.equal(await data.get('question', q.id), null, '题目应被物理删除');
+  const after = await data.get('searchDoc', q.id);
+  assert.ok(after?.deleted, '检索索引必须同步标记删除');
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
 
 await test('导出：返回 zip 字节 + 清单', async () => {

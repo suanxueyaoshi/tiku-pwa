@@ -1,5 +1,6 @@
 // 回收站：删掉的题都在这儿，可以挑着恢复，也可以彻底删掉
 import * as data from '../modules/data/index.js';
+import * as search from '../modules/search/index.js';
 import * as auth from '../modules/auth/index.js';
 import { toast, goScreen } from '../modules/shell/index.js';
 import { esc } from '../ui/util.js';
@@ -54,6 +55,8 @@ export async function render(el) {
     el.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', async () => {
       try {
         await data.restore('question', b.dataset.restore);
+        const restored = await data.get('question', b.dataset.restore);
+        if (restored) await search.indexQuestion(restored);
         toast('已恢复：回题库了');
         await load();
       } catch (err) { toastError(err); }
@@ -61,6 +64,7 @@ export async function render(el) {
 
     el.querySelectorAll('[data-purge]').forEach((b) => b.addEventListener('click', async () => {
       if (!(await confirmAction('彻底删除这道题？\n\n这一步不能撤销了。', { title: '彻底删除', okText: '删除' }))) return;
+      await search.removeIndex(b.dataset.purge);
       await data.hardDelete('question', b.dataset.purge);
       toast('已彻底删除');
       await load();

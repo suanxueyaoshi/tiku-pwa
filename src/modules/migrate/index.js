@@ -362,7 +362,12 @@ export async function emptyTrash() {
   const rows = (await data.list('question', { limit: 100000, includeDeleted: true })).rows;
   let n = 0;
   for (const r of rows) {
-    if (r.deleted) { await data.hardDelete('question', r.id); n++; }
+    if (r.deleted) {
+      // 回收站永久删除必须同步删除检索索引，不能留下指向已不存在题目的搜索结果。
+      await search.removeIndex(r.id);
+      await data.hardDelete('question', r.id);
+      n++;
+    }
   }
   const s = await auth.session();
   await data.put('audit', {
