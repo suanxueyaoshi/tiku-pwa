@@ -229,6 +229,26 @@ await test('非所有者不能删除或恢复共享题目', async () => {
   assert.equal((await data.restore('question', id)).ok, true);
 });
 
+await test('教师读取作答记录必须属于自己管理的班级或自己布置的作业', async () => {
+  await asStuA();
+  await data.put('attempt', {
+    id: 'attempt_class_guard', ownerId: studentAId, studentId: studentAId,
+    classId: (await klass.resolveByCode(joinCode)).id,
+    assignmentId: 'assignment_not_present', gotScore: 8, totalScore: 10,
+  });
+  await asLi();
+  await assert.rejects(
+    () => data.get('attempt', 'attempt_class_guard'),
+    (e) => e.code === 'E_NOT_FOUND',
+    '其他老师不能读取不属于自己班级的学生作答',
+  );
+  assert.equal((await data.list('attempt', { limit: 100 })).rows.some((r) => r.id === 'attempt_class_guard'), false);
+  await asZ();
+  assert.equal((await data.get('attempt', 'attempt_class_guard')).gotScore, 8, '本班教师仍可查看学生作答');
+  assert.ok((await data.scan('attempt', { limit: 100 })).some((r) => r.id === 'attempt_class_guard'));
+  assert.ok((await data.byIndex('attempt', 'classId', (await klass.resolveByCode(joinCode)).id, 100)).some((r) => r.id === 'attempt_class_guard'));
+});
+
 await test('学生不能读取其他学生的校本作业提交成绩', async () => {
   await asStuA();
   await data.put('assignmentSubmission', { id: 'sub_zhang', studentId: studentAId, assignmentId: 'a1', score: 9, visibility: 'school' });
