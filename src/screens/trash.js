@@ -83,7 +83,8 @@ export async function render(el) {
     try {
       const { emptyTrash } = await import('../modules/migrate/index.js');
       const r = await emptyTrash();
-      toast(`已清空（${r.removed ?? r.cleared ?? 0} 道）`);
+      const skipped = r.blocked?.length ?? 0;
+      toast(skipped ? `已删除 ${r.removed} 道；另有 ${skipped} 道仍被试卷或讲义引用，已保留` : `已清空（${r.removed ?? r.cleared ?? 0} 道）`);
       await load();
     } catch (err) { toastError(err); }
   });

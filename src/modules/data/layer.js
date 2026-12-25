@@ -1079,6 +1079,24 @@ function fail(code, message) {
         throw fail('E_FORBIDDEN', '不能彻底删除他人或系统数据');
       }
     }
+    // 题目可能仍被试卷或讲义引用。物理删除前检查所有引用（包括已软删除的历史文档），
+    // 防止用户以后恢复旧卷/讲义时出现断题。只有先解除引用，才能彻底删除题目。
+    if (table === 'question') {
+      const references = [];
+      for (const rule of REFERENCES.question ?? []) {
+        const linkedRows = await a.all(rule.table);
+        for (const linked of linkedRows) {
+          const list = Array.isArray(linked?.[rule.list]) ? linked[rule.list] : [];
+          const count = list.filter((item) => item?.[rule.key] === id_).length;
+          if (count) references.push({ table: rule.table, id: linked.id, count, deleted: Boolean(linked.deleted) });
+        }
+      }
+      if (references.length) {
+        const error = fail('E_REFERENCED', '这道题仍被试卷或讲义引用，请先从相关内容中移除引用，再彻底删除');
+        error.references = references;
+        throw error;
+      }
+    }
     await a.hardDelete(table, id_);
     return true;
   }

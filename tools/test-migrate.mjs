@@ -44,6 +44,18 @@ await test('准备：布置一份作业（备份要带走作业链路）', async
   assert.ok(aid);
 });
 
+await test('物理删除题目：仍被试卷或讲义引用时必须拒绝', async () => {
+  const q = await bank.save({ type: 'fill', stem: '引用保护测试题', difficulty: 'medium', parts: [{ answer: '1', score: 5 }] });
+  const p = await compose.create({ title: '引用保护测试卷', items: [{ questionId: q.id, score: 5 }] });
+  await data.remove('question', q.id);
+  await assert.rejects(() => data.hardDelete('question', q.id), (e) =>
+    e.code === 'E_REFERENCED' && e.references?.some((ref) => ref.table === 'paper' && ref.id === p.id));
+  assert.ok(await data.get('question', q.id), '被引用的题目记录必须保留');
+  await data.hardDelete('paper', p.id);
+  await data.hardDelete('question', q.id);
+  assert.equal(await data.get('question', q.id), null, '解除引用后才允许物理删除');
+});
+
 await test('回收站永久删除：题目物理删除时同步清除检索索引', async () => {
   const q = await bank.save({ type: 'fill', stem: '回收站索引清理测试题', difficulty: 'medium', parts: [{ answer: '1', score: 5 }] });
   const before = await data.get('searchDoc', q.id);
@@ -114,7 +126,7 @@ await test('拒绝缺失校验码的旧式/伪造备份', async () => {
 
 await test('恢复：抹掉全部数据后能从备份还原', async () => {
   // 模拟"清缓存"
-  for (const t of ['question', 'paper']) {
+  for (const t of ['paper', 'question']) {
     const rows = (await data.list(t, { limit: 1000, includeDeleted: true })).rows;
     for (const r of rows) await data.hardDelete(t, r.id);
   }

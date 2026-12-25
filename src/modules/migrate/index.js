@@ -361,12 +361,18 @@ export async function emptyTrash() {
   await data.open();
   const rows = (await data.list('question', { limit: 100000, includeDeleted: true })).rows;
   let n = 0;
+  const blocked = [];
   for (const r of rows) {
     if (r.deleted) {
-      // 回收站永久删除必须同步删除检索索引，不能留下指向已不存在题目的搜索结果。
+      // 回收站永久删除必须同步删除检索索引；若历史试卷/讲义仍引用题目，保留题目记录并报告原因。
       await search.removeIndex(r.id);
-      await data.hardDelete('question', r.id);
-      n++;
+      try {
+        await data.hardDelete('question', r.id);
+        n++;
+      } catch (error) {
+        if (error?.code !== 'E_REFERENCED') throw error;
+        blocked.push({ id: r.id, references: error.references ?? [] });
+      }
     }
   }
   const s = await auth.session();
@@ -375,7 +381,7 @@ export async function emptyTrash() {
     action: 'empty_trash', targetType: 'question', targetId: 'trash',
     after: { removed: n },
   });
-  return { removed: n };
+  return { removed: n, blocked };
 }
 /** 黑板列表（含底图占的体积） */
 export async function listBoards() {
