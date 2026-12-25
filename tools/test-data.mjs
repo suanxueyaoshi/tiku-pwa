@@ -100,7 +100,7 @@ await test('检索索引继承题目归属：私有题索引不能被其他账�
   assert.equal(rows.rows.some((r) => r.id === 'idx_school_zhang'), true, '校本共享题的索引仍可见');
   await asAdmin();
   const adminRows = await data.list('searchDoc', { limit: 100 });
-  assert.equal(adminRows.rows.some((r) => r.id === 'idx_private_zhang'), false, '管理员默认也不能看教师私有题索引');
+  assert.equal(adminRows.rows.some((r) => r.id === 'idx_private_zhang'), true, '主管理员可以查看教师私有题索引');
 });
 
 await test('反馈记录只允许发起人、题目所有者或管理员查看，且不能伪造归属/篡改内容', async () => {
@@ -159,10 +159,15 @@ await test('私有题：另一个老师看不到（E_NOT_FOUND，不是"拒绝"�
   await assert.rejects(() => data.get('question', qid), (e) => e.code === 'E_NOT_FOUND');
 });
 
-await test('管理员也看不到私有题（D52）', async () => {
+await test('主管理员可以查看教师私有题，但其他教师仍不可见', async () => {
   await asAdmin();
-  const { total } = await data.list('question', {});
-  assert.equal(total, 0);
+  const row = await data.get('question', qid);
+  assert.equal(row.ownerId, zhangId, '管理员查看不应改写题目所有者');
+  assert.equal(row.visibility, 'private', '管理员查看不应自动把私有题改成共享');
+  const { rows } = await data.list('question', { limit: 100 });
+  assert.ok(rows.some((r) => r.id === qid), '主管理员列表应包含教师私有题');
+  await asLi();
+  await assert.rejects(() => data.get('question', qid), (e) => e.code === 'E_NOT_FOUND');
 });
 
 await test('标为校本后：别人可见、但改不了归属', async () => {

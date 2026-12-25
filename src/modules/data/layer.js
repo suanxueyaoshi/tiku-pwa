@@ -223,9 +223,12 @@ function fail(code, message) {
     if (table === 'questionFeedback') return actor.role === 'admin' || Boolean(actor.id && (row.fromUserId === actor.id || row.toUserId === actor.id));
     // 账目和分享凭据属于管理数据，不通过通用接口向普通账号开放。
     if (ADMIN_ONLY_TABLES.has(table)) return actor.role === 'admin';
-    // searchDoc 保留系统表的索引结构，但可见范围必须跟随原题：本人或校本共享。
-    // 管理员也不能因此看到教师的私有题索引；题目详情仍由 question 表再次把关。
-    if (table === 'searchDoc') return Boolean(actor.id && row.ownerId === actor.id) || row.visibility === 'school';
+    // 主管理员可为平台治理、内容审核和故障排查查看教师私有题及其检索索引。
+    // 普通教师仍只能看自己的题或校本共享题；学生仍不能借索引读取教师私有内容。
+    if (table === 'searchDoc') {
+      return actor.role === 'admin' || Boolean(actor.id && row.ownerId === actor.id) || row.visibility === 'school';
+    }
+    if (table === 'question' && actor.role === 'admin') return true;
     if (table && SYSTEM_TABLES.has(table)) return true;
     if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
     if (row.ownerId === actor.id) return true;        // 自己的
@@ -234,7 +237,7 @@ function fail(code, message) {
     // 学生只能读取自己的作业提交；校本可见不能让学生互相查看成绩。
     if (table === 'assignmentSubmission' && actor.role === 'student') return row.ownerId === actor.id;
     if (row.visibility === 'school') return true;      // 公共题库
-    return false;                                      // 私有池：默认管理员也看不到（D52）
+    return false;                                      // 私有池：普通教师/学生默认看不到他人私有题
   }
   
   function matches(row, where = {}) {
