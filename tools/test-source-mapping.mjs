@@ -13,4 +13,8 @@ assert.deepEqual(sourceMappingOf({
   sourceRef: { present: true },
 }), { state: 'pending', label: '待人工定位' });
 
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'word-1', sourcePage: 3, sourceMappingStatus: 'teacher-confirmed',
+}), { state: 'confirmed', label: '老师已确认位置' });
+
 console.log('✓ source mapping states: missing / pending / automatic / confirmed');
