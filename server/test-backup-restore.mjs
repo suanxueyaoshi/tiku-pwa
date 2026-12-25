@@ -71,14 +71,15 @@ try {
   // 重新登录后，结构不完整的备份必须在改动任何数据前被拒绝。
   const currentLogin = await call('/api/teacher/login', { method: 'POST', body: { username: 'backup_admin', password: 'admin-pass-123' } });
   assert.equal(currentLogin.status, 200, '恢复后当前管理员原密码必须仍可登录');
-  const malformed = JSON.parse(readFileSync(backupFile, 'utf8'));
+  const validBackupForTampering = JSON.parse(readFileSync(backupFile, 'utf8'));
+  const malformed = structuredClone(validBackupForTampering);
   delete malformed.classes;
   writeFileSync(backupFile, JSON.stringify(malformed), 'utf8');
   const rejectedMalformed = await call(`/api/restore/${backup.data.id}`, { method: 'POST', token: currentLogin.data.token, body: {} });
   assert.equal(rejectedMalformed.status, 400, '缺少关键数据表的备份必须被拒绝');
   assert.equal((await call('/api/me', { token: currentLogin.data.token })).status, 200, '拒绝损坏备份后当前会话仍有效');
 
-  const forged = JSON.parse(readFileSync(backupFile, 'utf8'));
+  const forged = structuredClone(validBackupForTampering);
   forged.users.push({ id: 'forged-admin', username: 'forged', role: 'admin', passwordHash: 'x', status: 'active' });
   writeFileSync(backupFile, JSON.stringify(forged), 'utf8');
   const rejectedForgedAdmin = await call(`/api/restore/${backup.data.id}`, { method: 'POST', token: currentLogin.data.token, body: {} });
