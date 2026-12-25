@@ -81,12 +81,13 @@ assert.deepEqual(sourceMappingForApproval({
 });
 assert.deepEqual(sourceMappingForApproval({
   sourceDocId: 'pdf-doc', sourceCrop: 'data:image/png;base64,AA==',
-  sourceCropPage: 2, sourceFileName: '试卷.pdf',
-  sourceMappingStatus: 'teacher-confirmed',
+  sourceCropPage: 2, sourceFileName: '试卷.pdf', bbox: [1, 2, 3, 4],
+  sourceCropVersion: 3, sourceMappingStatus: 'teacher-confirmed',
 }), {
   sourceCrop: 'data:image/png;base64,AA==', sourceCropPage: 2,
-  sourceFileName: '试卷.pdf', sourceDocId: 'pdf-doc',
-  source_file: '试卷.pdf', sourceMappingStatus: 'teacher-confirmed',
+  sourceFileName: '试卷.pdf', bbox: [1, 2, 3, 4], sourceCropVersion: 3,
+  sourceDocId: 'pdf-doc', source_file: '试卷.pdf',
+  sourceMappingStatus: 'teacher-confirmed',
 });
 
 const retainedKnown = mergeSourceMapping(
