@@ -221,6 +221,8 @@ try {
   if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.loadedImages < 1 || richDocx.tables < 1 || !richDocx.tableText || richDocx.math < 1 || !richDocx.formulaText || !richDocx.crossPageText) {
     throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
   }
+  const docxOriginalIntegrity = await cdp.evaluate("(() => { const p=document.querySelector('[data-original-source-panel]'); return Boolean(p?.querySelector('a[download][href^=\"data:\"]')) && !p?.querySelector('[contenteditable=\"true\"],textarea,input'); })()");
+  if (!docxOriginalIntegrity) throw new Error('DOCX original pane download link or read-only boundary is missing');
   const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
   if (docxMarks !== 2) throw new Error('DOCX preview did not expose both original page markers');
   const initialDocxMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
@@ -297,6 +299,8 @@ try {
   if (pageOptions !== 2) throw new Error('PDF original page selector did not expose all pages: ' + pageOptions);
   await cdp.evaluate("(() => { const s=document.querySelector('[data-original-page-picker]'); s.value='2'; s.dispatchEvent(new Event('change',{bubbles:true})); })()");
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.isConnected"), 'PDF page 2 original render');
+  const pdfOriginalIntegrity = await cdp.evaluate("(() => { const p=document.querySelector('[data-original-source-panel]'); return Boolean(p?.querySelector('a[download][href^=\"data:\"]')) && !p?.querySelector('[contenteditable=\"true\"],textarea,input'); })()");
+  if (!pdfOriginalIntegrity) throw new Error('PDF original pane download link or read-only boundary is missing');
   const initialPdfMark = await cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.textContent.trim()");
   if (!initialPdfMark?.includes('标记为本题原页')) throw new Error('unconfirmed PDF page guess was shown as confirmed');
   await click('[data-original-page-mark="2"]');
