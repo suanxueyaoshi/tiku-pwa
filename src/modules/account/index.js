@@ -101,7 +101,8 @@ export async function setRole(userId, role) {
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
   if (user.role === role) return { ok: true, changed: false };
 
-  await data.put('user', { id: userId, role });
+  if (userId === (await auth.session())?.user?.id && role !== 'admin') throw fail('E_FORBIDDEN', '不能把当前登录的管理员账号降级');
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { role });
   await audit('set_role', userId, user.role, role);
   return { ok: true, changed: true };
 }
@@ -110,10 +111,11 @@ export async function disable(userId, reason = '') {
   await mustAdmin();
   const user = await data.get('user', userId);
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
+  if (userId === (await auth.session())?.user?.id) throw fail('E_FORBIDDEN', '不能停用当前登录的管理员账号');
   if (user.role === 'admin' && (await countAdmins()) <= 1) {
     throw fail('E_FORBIDDEN', '这是最后一个管理员，停用后就没人能管了');
   }
-  await data.put('user', { id: userId, status: 'disabled' });
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { status: 'disabled' });
   await audit('disable', userId, 'active', 'disabled', reason);
   return { ok: true };
 }
@@ -161,7 +163,7 @@ export async function classesOfStudent(studentId) {
 
 export async function enable(userId) {
   await mustAdmin();
-  await data.put('user', { id: userId, status: 'active' });
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { status: 'active' });
   await auth.adminClearLoginLock(userId);
   await audit('enable', userId, 'disabled', 'active');
   return { ok: true };
@@ -195,8 +197,11 @@ export async function setQuota(userId, points) {
 export async function transfer(fromUserId, toUserId, scope = 'all') {
   await mustAdmin();
   if (fromUserId === toUserId) throw fail('E_VALIDATION', '移交对象不能是本人');
-  const to = await data.get('user', toUserId);
+  const [from, to] = await Promise.all([data.get('user', fromUserId), data.get('user', toUserId)]);
+  if (!from) throw fail('E_NOT_FOUND', '移交来源账号不存在');
+  if (from.role !== 'teacher' || from.deleted) throw fail('E_FORBIDDEN', '移交来源必须是教师账号');
   if (!to) throw fail('E_NOT_FOUND', '接收人不存在');
+  if (to.role !== 'teacher' || to.status === 'disabled' || to.deleted) throw fail('E_FORBIDDEN', '接收人必须是正常启用的教师账号');
 
   const tables = scope === 'class' ? [] : (scope === 'bank' ? TRANSFERABLE : TRANSFERABLE);
   const result = [];

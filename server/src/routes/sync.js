@@ -222,6 +222,9 @@ export async function handleSync(req, res, url) {
       ...currentAdmins,
     ];
     restoreState(restored);
+    // restoreState 会整体替换快照状态；保留本次实际使用的备份索引，
+    // 否则下一次校验同一份备份时会错误返回 backup_not_found。
+    backups.add(b);
     audit.add({ action: 'admin.backup.restore', actorId: u.id, targetId: b.id });
     return json(res, 200, { ok: true, restored: b.id });
   }

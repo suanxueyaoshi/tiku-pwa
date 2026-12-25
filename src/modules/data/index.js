@@ -45,6 +45,7 @@ export const remove = (table, id_) => layer.remove(table, id_);
 export const restore = (table, id_) => layer.restore(table, id_);
 export const trash = (table) => layer.trash(table);
 export const transferOwner = (table, fromId, toId) => layer.transferOwner(table, fromId, toId);
+export const accountUpdateUser = (capability, id_, patch) => layer.accountUpdateUser(capability, id_, patch);
 export const tx = (fn) => layer.tx(fn);
 export const requestPersistence = () => layer.requestPersistence();
 export const persistenceStatus = () => layer.persistenceStatus();

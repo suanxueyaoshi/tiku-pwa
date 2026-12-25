@@ -324,6 +324,17 @@ export function pullChanges(user, cursor = 0) {
       const owner = state.users.find((x) => x.id === ownerId);
       return owner?.role === 'teacher';
     }
+    if (c.entity === 'question') {
+      const table = tableFor('question');
+      const current = table?.find((x) => x.id === c.entityId);
+      const payload = current?.payload ?? c.payload ?? {};
+      const ownerId = current?.ownerId ?? payload.ownerId;
+      const visibility = payload.visibility ?? 'private';
+      // 学生不接收教师题目；教师只接收自己的私有题或明确校本共享题。
+      if (user.role !== 'teacher') return false;
+      if (ownerId === user.id) return true;
+      if (visibility !== 'school') return false;
+    }
     // 学生始终可以在新设备取回自己的历史作答/提交，即使已转班或退班；
     // 但绝不能借此读取同学记录。作业/班级等其他实体仍要求当前成员关系。
     if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {

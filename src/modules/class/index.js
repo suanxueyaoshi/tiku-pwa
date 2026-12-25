@@ -56,7 +56,7 @@ export async function get(classId) {
 
 /** 学生输班级码进来时用：只回名单，绝不含成绩 */
 export async function resolveByCode(code) {
-  return auth.resolveStudentRoster(code);
+  return auth.resolveStudentRoster(normalizeCode(code));
 }
 
 /* ---------------- 写 ---------------- */

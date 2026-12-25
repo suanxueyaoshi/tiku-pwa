@@ -169,7 +169,7 @@ function fail(code, message) {
   const ADMIN_USER_FIELDS = ['id', 'role', 'name', 'account', 'studentNo', 'classIds', 'status', 'quota', 'mustChangePassword', 'createdAt', 'updatedAt'];
   const SELF_USER_FIELDS = ['id', 'role', 'name', 'account', 'studentNo', 'classIds', 'status', 'mustChangePassword', 'createdAt', 'updatedAt'];
   const MIN_USER_FIELDS = ['id', 'name', 'role'];
-  const ADMIN_WRITABLE_USER_FIELDS = new Set(['role', 'status', 'quota', 'name', 'classIds', 'studentNo']);
+  const ADMIN_WRITABLE_USER_FIELDS = new Set(['quota', 'name', 'classIds', 'studentNo']);
   
   function pickFields(row, fields) {
     const out = {};
@@ -365,6 +365,28 @@ function fail(code, message) {
   
   /* ---------------- 写 ---------------- */
   
+  async function accountUpdateUser(capability, id_, patch) {
+    requireInternal('account', capability);
+    if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能修改账号');
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail('E_VALIDATION', '账号修改内容无效');
+    const allowed = new Set(['role', 'status', 'quota', 'name', 'classIds', 'studentNo']);
+    if (Object.keys(patch).some((key) => !allowed.has(key))) throw fail('E_FORBIDDEN', '账号字段不允许通过此入口修改');
+    if (patch.role !== undefined && !['admin', 'teacher', 'student'].includes(patch.role)) throw fail('E_VALIDATION', '账号角色无效');
+    if (patch.status !== undefined && !['active', 'disabled'].includes(patch.status)) throw fail('E_VALIDATION', '账号状态无效');
+    const a = need();
+    const current = await a.get('user', id_);
+    if (!current || current.deleted) throw fail('E_NOT_FOUND', '没有这个账号');
+    const removesAdmin = current.role === 'admin' && current.status !== 'disabled'
+      && ((patch.role !== undefined && patch.role !== 'admin') || patch.status === 'disabled');
+    if (removesAdmin) {
+      const admins = (await a.all('user')).filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+      if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能降级或停用');
+    }
+    const next = { ...current, ...patch, id: current.id, updatedAt: Date.now(), rev: (current.rev ?? 0) + 1 };
+    await a.put('user', next);
+    return { id: next.id, role: next.role, status: next.status };
+  }
+
   async function put(table, obj) {
     const a = need();
     const now = Date.now();
@@ -490,7 +512,13 @@ function fail(code, message) {
     if (!row || !(await visibleRow(row, table))) throw fail('E_NOT_FOUND', '没有这条数据');
     if (ADMIN_ONLY_TABLES.has(table) && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除此类系统数据');
     if (table === 'questionFeedback' && actor.role !== 'admin' && actor.id !== row.fromUserId && actor.id !== row.toUserId) throw fail('E_FORBIDDEN', '不能删除他人的反馈');
-    if (table === 'user' && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
+    if (table === 'user') {
+      if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
+      if (row.role === 'admin' && row.status !== 'disabled') {
+        const admins = (await need().all('user')).filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+        if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能删除');
+      }
+    }
     if (table === 'class' && actor.role !== 'admin' && !(row.teacherIds ?? []).includes(actor.id)) {
       throw fail('E_FORBIDDEN', '只能删除自己管理的班级');
     }
@@ -542,6 +570,10 @@ function fail(code, message) {
   async function transferOwner(table, fromId, toId) {
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能移交数据归属');
     if (!fromId || !toId || fromId === toId) throw fail('E_VALIDATION', '移交双方身份无效');
+    if (!OWNED.has(table)) throw fail('E_FORBIDDEN', '该系统数据不支持内容移交');
+    const [fromUser, toUser] = await Promise.all([need().get('user', fromId), need().get('user', toId)]);
+    if (!fromUser || fromUser.deleted || fromUser.role !== 'teacher') throw fail('E_FORBIDDEN', '移交来源必须是有效教师账号');
+    if (!toUser || toUser.deleted || toUser.role !== 'teacher' || toUser.status === 'disabled') throw fail('E_FORBIDDEN', '接收人必须是正常启用的教师账号');
     const all = await need().all(table);
     const targets = all.filter((r) => r.ownerId === fromId);
     for (const r of targets) {
@@ -1118,6 +1150,7 @@ function fail(code, message) {
   
   /** 物理删除：管理员可管理全库；普通用户仅能彻底删除自己拥有的记录。 */
   async function hardDelete(table, id_) {
+    if (!OWNED.has(table)) throw fail('E_FORBIDDEN', '通用物理删除只允许用于业务内容，系统数据必须走专用流程');
     if (table === 'settings' && settingsPolicy(id_).mode === 'internal') {
       throw fail('E_FORBIDDEN', '系统受控设置不允许通过通用接口物理删除');
     }
@@ -1172,6 +1205,7 @@ function fail(code, message) {
     restore,
     trash,
     transferOwner,
+    accountUpdateUser,
     tx,
     requestPersistence,
     persistenceStatus,
