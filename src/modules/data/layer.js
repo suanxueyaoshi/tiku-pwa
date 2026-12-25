@@ -357,7 +357,7 @@ function fail(code, message) {
       if (!base) {
         if (obj.fromUserId !== actor.id || !obj.questionId || !obj.toUserId) throw fail('E_FORBIDDEN', '反馈发起人或目标题目无效');
         const question = await a.get('question', obj.questionId);
-        if (!question || question.deleted || question.ownerId !== obj.toUserId || question.ownerId === actor.id) {
+        if (!question || question.deleted || question.visibility !== 'school' || question.ownerId !== obj.toUserId || question.ownerId === actor.id) {
           throw fail('E_FORBIDDEN', '只能对其他教师拥有的可见题目提交反馈');
         }
       } else {
