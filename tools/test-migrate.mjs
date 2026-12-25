@@ -10,6 +10,7 @@ import * as compose from '../src/modules/compose/index.js';
 import * as klass from '../src/modules/class/index.js';
 import * as assignment from '../src/modules/assignment/index.js';
 import * as migrate from '../src/modules/migrate/index.js';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -115,6 +116,26 @@ await test('恢复后：题目内容一致（题干、答案都在）', async ()
   const stems = rows.map((q) => q.stem).sort();
   assert.deepEqual(stems, ['函数单调性', '导数综合', '集合运算'].sort());
   assert.equal(rows[0].parts[0].answer, 'A');
+});
+
+await test('整批恢复适配器：多表替换成功，预检失败不改变旧数据', async () => {
+  const adapter = createMemoryAdapter();
+  await adapter.init(['question', 'paper']);
+  await adapter.put('question', { id: 'old-q', stem: '旧题' });
+  await adapter.put('paper', { id: 'old-p', title: '旧卷' });
+  await adapter.replaceTablesAtomic({
+    question: [{ id: 'new-q', stem: '新题' }],
+    paper: [{ id: 'new-p', title: '新卷' }],
+  });
+  assert.deepEqual((await adapter.all('question')).map((r) => r.id), ['new-q']);
+  assert.deepEqual((await adapter.all('paper')).map((r) => r.id), ['new-p']);
+  await assert.rejects(() => adapter.replaceTablesAtomic({
+    question: [{ id: 'would-delete-old' }],
+    paper: [{ stem: '缺少 ID' }],
+  }));
+  assert.deepEqual((await adapter.all('question')).map((r) => r.id), ['new-q'],
+    '预检失败不能清掉已经恢复成功的数据');
+  assert.deepEqual((await adapter.all('paper')).map((r) => r.id), ['new-p']);
 });
 
 await test('恢复后：卷子还在，且指向的题能打开', async () => {

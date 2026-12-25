@@ -148,14 +148,21 @@ export function createIdbAdapter() {
       }
       return new Promise((res, rej) => {
         const tx = db.transaction(names, 'readwrite');
-        for (const name of names) {
-          const os = tx.objectStore(name);
-          os.clear();
-          for (const row of tables[name]) os.put(row);
-        }
         tx.oncomplete = () => res(true);
         tx.onerror = () => rej(tx.error || new Error('备份恢复事务失败'));
         tx.onabort = () => rej(tx.error || new Error('备份恢复事务已回滚'));
+        try {
+          for (const name of names) {
+            const os = tx.objectStore(name);
+            os.clear();
+            for (const row of tables[name]) os.put(row);
+          }
+        } catch (error) {
+          // 例如遇到浏览器不能结构化保存的内容时，必须主动中止事务；
+          // 不能只让 Promise 报错却让前面排队的 clear 继续提交。
+          try { tx.abort(); } catch { /* 事务可能已自动中止 */ }
+          rej(error);
+        }
       });
     },
 
