@@ -303,7 +303,7 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   const aMapped = a.sourceMappingStatus === 'teacher-confirmed';
   const bMapped = b.sourceMappingStatus === 'teacher-confirmed';
   const sourceMappingStatus = sameSource && aMapped && bMapped ? 'teacher-confirmed'
-    : (a.sourceCrop || b.sourceCrop) ? 'automatic' : 'pending';
+    : sameSource && (a.sourceCrop || b.sourceCrop) ? 'automatic' : 'pending';
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
