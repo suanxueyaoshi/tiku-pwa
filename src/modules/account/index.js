@@ -189,27 +189,12 @@ export async function transfer(fromUserId, toUserId, scope = 'all') {
   if (!to) throw fail('E_NOT_FOUND', '接收人不存在');
   if (to.role !== 'teacher' || to.status === 'disabled' || to.deleted) throw fail('E_FORBIDDEN', '接收人必须是正常启用的教师账号');
 
-  const tables = scope === 'class' ? [] : (scope === 'bank' ? TRANSFERABLE : TRANSFERABLE);
-  const result = [];
-  for (const t of tables) {
-    const r = await data.transferOwner(t, fromUserId, toUserId);
-    if (r.moved) result.push(r);
-  }
-
-  // 班级：把该老师从 teacherIds 里换成接收人
-  if (scope === 'class' || scope === 'all') {
-    const { rows } = await data.list('class', { limit: 200 });
-    let movedClasses = 0;
-    for (const c of rows) {
-      if ((c.teacherIds ?? []).includes(fromUserId)) {
-        const teacherIds = [...new Set((c.teacherIds ?? []).map((x) => (x === fromUserId ? toUserId : x)))];
-        await data.put('class', { id: c.id, teacherIds });
-        movedClasses++;
-      }
-    }
-    if (movedClasses) result.push({ table: 'class', moved: movedClasses });
-  }
-
+  if (!['bank', 'class', 'all'].includes(scope)) throw fail('E_VALIDATION', '移交范围无效');
+  const tables = scope === 'class' ? [] : TRANSFERABLE;
+  const moved = await data.accountTransferOwner(
+    INTERNAL_ACCOUNT, fromUserId, toUserId, tables, scope === 'class' || scope === 'all',
+  );
+  const result = moved.result ?? [];
   await audit('transfer', fromUserId, null, { to: toUserId, scope, result });
   return { ok: true, result };
 }

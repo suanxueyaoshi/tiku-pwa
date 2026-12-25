@@ -730,6 +730,51 @@ function fail(code, message) {
     return { ok: true, removedFrom };
   }
 
+  /** 管理员内容移交专用：多表归属与班级教师名单一次原子提交，避免只转移一半。 */
+  async function accountTransferOwner(capability, fromId, toId, tables = [], includeClasses = false) {
+    requireInternal('account', capability);
+    if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能移交内容');
+    if (!fromId || !toId || fromId === toId) throw fail('E_VALIDATION', '移交双方身份无效');
+    const a = need();
+    if (typeof a.replaceTablesAtomic !== 'function') throw fail('E_UNSUPPORTED', '当前存储不支持安全的整批移交，已停止操作');
+    const [users] = await Promise.all([a.all('user')]);
+    const from = users.find((u) => u.id === fromId && !u.deleted);
+    const to = users.find((u) => u.id === toId && !u.deleted);
+    if (!from || from.role !== 'teacher') throw fail('E_FORBIDDEN', '移交来源必须是教师账号');
+    if (!to || to.role !== 'teacher' || to.status === 'disabled') throw fail('E_FORBIDDEN', '接收人必须是正常启用的教师账号');
+    const names = [...new Set(tables.map(String))];
+    if (names.some((table) => !OWNED.has(table))) throw fail('E_FORBIDDEN', '移交清单包含不允许移交的数据表');
+    const replacements = {};
+    const result = [];
+    for (const table of names) {
+      const rows = await a.all(table);
+      let moved = 0;
+      replacements[table] = rows.map((row) => {
+        if (row.ownerId !== fromId) return row;
+        moved++;
+        return { ...row, ownerId: toId, updatedAt: Date.now(), rev: (row.rev ?? 0) + 1 };
+      });
+      if (moved) result.push({ table, moved });
+    }
+    if (includeClasses) {
+      const rows = await a.all('class');
+      let moved = 0;
+      replacements.class = rows.map((row) => {
+        const teachers = (row.teacherIds ?? []).map(String);
+        if (!teachers.includes(String(fromId))) return row;
+        moved++;
+        return {
+          ...row,
+          teacherIds: [...new Set(teachers.map((id) => id === String(fromId) ? String(toId) : id))],
+          updatedAt: Date.now(), rev: (row.rev ?? 0) + 1,
+        };
+      });
+      if (moved) result.push({ table: 'class', moved });
+    }
+    if (Object.keys(replacements).length) await a.replaceTablesAtomic(replacements);
+    return { result };
+  }
+
   /** 备份恢复专用：整批多表原子替换，避免逐表清空/逐条写入造成半恢复。 */
   async function restoreTablesAtomic(tables) {
     if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能恢复备份');
@@ -1272,6 +1317,7 @@ function fail(code, message) {
     transferOwner,
     accountUpdateUser,
     accountRemoveUser,
+    accountTransferOwner,
     tx,
     requestPersistence,
     persistenceStatus,
