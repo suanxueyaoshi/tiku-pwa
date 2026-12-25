@@ -444,7 +444,10 @@ export async function save(q, { force = false, batchId = null } = {}) {
   // 检索快照跟着题目一起落库：题干/标签/学科都按「入库后的最终值」算，别用原始 q（可能没 trim、没归一化学科）
   const res = await data.put('question', { ...clean, search: searchSnapshot(clean) });
   // 大题库检索：题目写库后立刻增量维护索引文档（旁路写入靠 ensureCoverage 兜底）
-  await search.indexQuestion({ ...clean, id: res.id }).catch(() => {});
+  // data.put 会在底层补上真实 ownerId/visibility；索引必须从已落库的完整题目生成，
+  // 否则私有题索引没有归属，权限过滤会把它误当成无主记录而漏搜。
+  const saved = await data.get('question', res.id);
+  await search.indexQuestion(saved).catch(() => {});
   return { ...res, check };
 }
 
@@ -480,6 +483,8 @@ export async function shareToSchool(id_, { force = false } = {}) {
     if (check.level !== 'none') throw fail('E_DUPLICATE_SHARE', check.level === 'duplicate' ? '公共题库里有完全重复的题' : '公共题库里有相似题', { check });
   }
   await data.put('question', { id: id_, visibility: 'school' });
+  const shared = await get(id_);
+  await search.indexQuestion(shared).catch(() => {});
   return { ok: true };
 }
 
@@ -510,6 +515,8 @@ export async function unshare(id_) {
   const q = await get(id_);
   if (q.ownerId !== (await auth.session())?.user?.id) throw fail('E_FORBIDDEN', '只能改自己的题');
   await data.put('question', { id: id_, visibility: 'private' });
+  const privateQuestion = await get(id_);
+  await search.indexQuestion(privateQuestion).catch(() => {});
   return { ok: true };
 }
 

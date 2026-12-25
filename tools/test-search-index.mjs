@@ -110,6 +110,9 @@ await test('入库即建索引：bank.save 增量写 searchDoc，改题会更新
   const doc = await data.get('searchDoc', a.id);
   assert.ok(doc && doc.v === SEARCH_V);
   assert.ok(doc.terms.includes('二次') || doc.fields.stem.includes('二次函数'));
+  const owner = (await auth.session()).user.id;
+  assert.equal(doc.ownerId, owner, '索引必须继承题目的真实所有者');
+  assert.equal(doc.visibility, 'private', '私有题索引必须保留私有标记');
 
   await bank.save({ ...(await bank.get(a.id)), stem: '已知三角函数 y=sinx，求周期' });
   const doc2 = await data.get('searchDoc', a.id);
@@ -120,6 +123,8 @@ await test('入库即建索引：bank.save 增量写 searchDoc，改题会更新
   const after = (await search.search({ keyword: '三角函数' })).ids ?? [];
   assert.ok(before.includes(a.id));
   assert.ok(!after.includes(a.id), '删掉后不该还搜得到');
+  const tombstone = await data.get('searchDoc', a.id).catch(() => null);
+  assert.ok(!tombstone || tombstone.deleted, '删除索引墓碑仍应保留原归属并从结果中排除');
 });
 
 await test('旁路写入懒补：直接 data.put 的题会自动补进索引', async () => {

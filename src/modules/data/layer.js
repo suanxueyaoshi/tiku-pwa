@@ -22,7 +22,7 @@ const REFERENCES = {
     { table: 'lecture', list: 'blocks', key: 'refId' },
   ],
 };
-const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt', 'assignment', 'assignmentSubmission']);
+const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt', 'assignment', 'assignmentSubmission', 'searchDoc']);
 const SYNC_TABLES = new Set(['assignment', 'attempt', 'assignmentSubmission']);
 
 export function createDataLayer({ initialAdapter = null, authPort = null, mappingPort = null, accountPort = null } = {}) {
@@ -94,7 +94,7 @@ function fail(code, message) {
   
   /** 系统表：没有"归谁"，由地基服务读写（登录前也要能查 user/class） */
   const SYSTEM_TABLES = new Set([
-    'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback'
+    'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback', 'searchDoc'
   ]);
   
   /** 管理员「全库视图」：打开后能看所有老师的私有内容。开关动作由 account 写审计（D58）。 */
@@ -218,6 +218,9 @@ function fail(code, message) {
     }
     // 审计记录不是公开系统资料：管理员可查全量，普通账号只能查自己产生的记录。
     if (table === 'audit') return actor.role === 'admin' || Boolean(actor.id && row.actorId === actor.id);
+    // searchDoc 保留系统表的索引结构，但可见范围必须跟随原题：本人或校本共享。
+    // 管理员也不能因此看到教师的私有题索引；题目详情仍由 question 表再次把关。
+    if (table === 'searchDoc') return Boolean(actor.id && row.ownerId === actor.id) || row.visibility === 'school';
     if (table && SYSTEM_TABLES.has(table)) return true;
     if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
     if (row.ownerId === actor.id) return true;        // 自己的
