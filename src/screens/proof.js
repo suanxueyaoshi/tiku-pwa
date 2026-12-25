@@ -722,7 +722,7 @@ export async function render(el) {
         return;
       }
       let selectedPages = new Set(
-        Array.isArray(d.sourcePages) ? d.sourcePages.map(Number)
+        Array.isArray(d.sourcePages) && d.sourcePages.length ? d.sourcePages.map(Number)
           : Number(d.sourcePage) > 0 ? [Number(d.sourcePage)] : [],
       );
       let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
