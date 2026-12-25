@@ -721,53 +721,122 @@ export async function render(el) {
         }
         return;
       }
+      let selectedPages = new Set(
+        Array.isArray(d.sourcePages) ? d.sourcePages.map(Number)
+          : Number(d.sourcePage) > 0 ? [Number(d.sourcePage)] : [],
+      );
+      let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
       body.innerHTML = `
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
           <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
           <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
           <span class="hint">${esc(result.name || '原始文件')}</span>
+          ${result.kind === 'pdf' ? `<label class="hint">查看原件第 <select data-original-page-picker>${Array.from({ length: result.pageCount }, (_, i) => `<option value="${i + 1}" ${i + 1 === currentPage ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> 页（可切换整份 PDF）</label>` : ''}
           <span class="spacer"></span>
-          <button class="btn btn-xs" data-source-manual-map>框选这道题在原件中的位置</button>
           ${fileLink}
         </div>
-        <div class="pu-original-pages">${result.pages.map((page) => `
+        <div class="pu-original-note">${result.kind === 'pdf' ? '页码识别结果只作参考。可切换任意原件页，逐页标记本题所在页；跨页题可标记多个页面。' : '这是导入的原始图片；可确认本题对应这张原图。'}</div>
+        <div class="pu-original-pages" data-original-page-host></div>`;
+      const pageHost = body.querySelector('[data-original-page-host]');
+      const paintPages = (pages) => {
+        pageHost.innerHTML = pages.map((page) => `
           <figure class="pu-original-page">
             <figcaption>原件第 ${page.page} 页</figcaption>
             <img src="${esc(page.image)}" alt="原件第 ${page.page} 页" loading="lazy" data-original-zoom="${page.page}">
-          </figure>`).join('')}</div>`;
-      body.querySelector('[data-source-manual-map]')?.addEventListener('click', async (event) => {
-        const btn = event.currentTarget;
-        btn.disabled = true;
-        const old = btn.textContent;
-        btn.textContent = '正在打开框选…';
-        try {
-          const shot = await recropSourceForDraft(d);
-          if (!shot) return;
-          await proof.update(d.id, {
-            sourceCrop: shot.image,
-            sourceCropPage: shot.page ?? d.page ?? null,
-            sourceFileName: shot.sourceName || d.sourceFileName || result.name || '',
-            sourceCropVersion: SOURCE_CROP_VERSION,
-            sourceMappingStatus: 'teacher-confirmed',
-            bbox: shot.box ?? d.bbox ?? null,
+            <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button class="btn btn-xs" data-original-page-mark="${page.page}">${selectedPages.has(page.page) ? '取消本题原页标记' : '标记为本题原页'}</button>
+              <button class="btn btn-xs" data-source-manual-map="${page.page}">框选本页题目位置</button>
+            </div>
+          </figure>`).join('');
+        pageHost.querySelectorAll('[data-original-zoom]').forEach((img) => {
+          img.addEventListener('click', () => openImageZoom({
+            title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
+            src: img.src, width: '1200px', zoomable: true,
+          }));
+        });
+        pageHost.querySelectorAll('[data-original-page-mark]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.originalPageMark);
+            const next = new Set(selectedPages);
+            if (next.has(page)) next.delete(page); else next.add(page);
+            const ordered = [...next].sort((a, b) => a - b);
+            button.disabled = true;
+            try {
+              await proof.update(d.id, {
+                sourcePages: ordered,
+                sourcePage: ordered[0] ?? null,
+                sourceMappingStatus: ordered.length ? 'teacher-confirmed' : 'pending',
+              });
+              selectedPages = next;
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              const badge = body.querySelector('[data-source-mapping-badge]');
+              if (badge) badge.textContent = sourceMappingOf(fresh).label;
+              pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
+                const selected = selectedPages.has(Number(item.dataset.originalPageMark));
+                item.textContent = selected ? '取消本题原页标记' : '标记为本题原页';
+                item.classList.toggle('btn-primary', selected);
+              });
+              toast(ordered.length
+                ? `已确认原件第 ${ordered.join('、')} 页与这道题对应`
+                : '已取消原件页定位；原件仍完整保留');
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) button.disabled = false;
+            }
           });
-          const fresh = await proof.get(d.id);
-          const index = state.list.findIndex((item) => item.id === d.id);
-          if (index >= 0) state.list[index] = fresh;
-          slot.dataset.cropFor = '';
-          mountSourceCropCard(root, fresh);
-          toast('已保存老师确认的原件位置；原始文件没有被修改');
+        });
+        pageHost.querySelectorAll('[data-source-manual-map]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.sourceManualMap);
+            button.disabled = true;
+            const oldText = button.textContent;
+            button.textContent = '正在打开框选…';
+            try {
+              const shot = await recropSourceForDraft(d, { page });
+              if (!shot) return;
+              const ordered = [...new Set([...selectedPages, page])].sort((a, b) => a - b);
+              await proof.update(d.id, {
+                sourceCrop: shot.image,
+                sourceCropPage: shot.page ?? page,
+                sourceFileName: shot.sourceName || d.sourceFileName || result.name || '',
+                sourceCropVersion: SOURCE_CROP_VERSION,
+                sourcePage: ordered[0],
+                sourcePages: ordered,
+                sourceMappingStatus: 'teacher-confirmed',
+                bbox: shot.box ?? null,
+              });
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              slot.dataset.cropFor = '';
+              mountSourceCropCard(root, fresh);
+              toast(`已保存老师确认的原件第 ${page} 页位置；原始文件没有被修改`);
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) { button.disabled = false; button.textContent = oldText; }
+            }
+          });
+        });
+      };
+      paintPages(result.pages);
+      body.querySelector('[data-original-page-picker]')?.addEventListener('change', async (event) => {
+        const page = Number(event.currentTarget.value);
+        currentPage = page;
+        const picker = event.currentTarget;
+        picker.disabled = true;
+        try {
+          const next = await originalPagesOf(d, { pageOverride: page });
+          if (!next.ok) throw new Error(next.reason || '原件页面呈现失败');
+          paintPages(next.pages);
         } catch (error) {
           toastError(error);
         } finally {
-          if (btn.isConnected) { btn.disabled = false; btn.textContent = old; }
+          if (picker.isConnected) picker.disabled = false;
         }
-      });
-      body.querySelectorAll('[data-original-zoom]').forEach((img) => {
-        img.addEventListener('click', () => openImageZoom({
-          title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
-          src: img.src, width: '1200px', zoomable: true,
-        }));
       });
     } catch (error) {
       if (body.isConnected) body.innerHTML = `<div class="pu-original-note warn">原始文件读取失败：${esc(humanError(error, '未知原因'))}</div>`;
