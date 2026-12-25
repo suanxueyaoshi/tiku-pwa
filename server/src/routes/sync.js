@@ -220,8 +220,6 @@ export async function handleSync(req, res, url) {
       const code = String(error?.message || '');
       return json(res, 409, { ok: false, error: code.startsWith('backup_attachment_') ? code : 'backup_attachment_unavailable' });
     }
-    audit.add({ action: 'admin.backup.create', actorId: u.id, targetId: b.id });
-    return json(res, 201, { ok: true, id: b.id, size: b.size });
   }
   if (req.method === 'GET' && pathname === '/api/backups') {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
@@ -278,6 +276,8 @@ export async function handleSync(req, res, url) {
     // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
     const attachmentDir = join(dir, b.id + '.files');
     const filesRoot = join(DATA_DIR, 'files');
+    // 老版本备份可能包含未完成上传记录，但没有可恢复字节；这类临时记录不恢复。
+    restored.files = restored.files.filter((row) => row?.status === 'ready');
     try {
       mkdirSync(filesRoot, { recursive: true });
       for (const row of restored.files) {
