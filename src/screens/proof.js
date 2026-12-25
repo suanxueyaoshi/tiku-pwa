@@ -822,6 +822,7 @@ export async function render(el) {
           sourceCropPage: shot.page ?? d.page ?? null,
           sourceFileName: shot.sourceName || d.sourceFileName || '',
           sourceCropVersion: SOURCE_CROP_VERSION,
+          sourceMappingStatus: 'teacher-confirmed',
           bbox: shot.box ?? d.bbox ?? null,
         });
         const fresh = await proof.get(d.id);
