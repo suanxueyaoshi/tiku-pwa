@@ -37,6 +37,18 @@ try {
     assert.equal(bad.status, 400, `非法文件大小 ${size} 必须拒绝`);
   }
 
+  const unsafeMimeInit = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'mime.pdf', size: 1, mime: 'application/pdf\\r\\nX-Injected: yes' } });
+  assert.equal(unsafeMimeInit.status, 201, '异常 MIME 不应破坏上传流程');
+  const unsafeMimeFile = await unsafeMimeInit.json();
+  const mimeChunk = await request(`/api/files/${unsafeMimeFile.id}/chunk?offset=0`, { method: 'PUT', token: teacher.token, body: Buffer.from([7]), raw: true });
+  assert.equal(mimeChunk.status, 200);
+  const mimeComplete = await request(`/api/files/${unsafeMimeFile.id}/complete`, { method: 'POST', token: teacher.token, body: {} });
+  assert.equal(mimeComplete.status, 200);
+  const mimeDownload = await request(`/api/files/${unsafeMimeFile.id}`, { token: teacher.token });
+  assert.equal(mimeDownload.status, 200);
+  assert.equal(mimeDownload.headers.get('content-type'), 'application/octet-stream', '危险 MIME 必须降级为安全默认类型');
+  assert.equal(mimeDownload.headers.get('x-injected'), null, '上传时的 MIME 不能注入下载响应头');
+
   const init = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'race.pdf', size: 8 } });
   assert.equal(init.status, 201);
   const { id } = await init.json();

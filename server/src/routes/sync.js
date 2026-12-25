@@ -7,6 +7,12 @@ import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
 const fileUploadLocks = new Map();
+function safeMime(value) {
+  const mime = typeof value === 'string' ? value.trim() : '';
+  return /^[a-z0-9][a-z0-9!#const fileUploadLocks = new Map();^_.+-]*\/[a-z0-9][a-z0-9!#const fileUploadLocks = new Map();^_.+-]*$/i.test(mime)
+    ? mime.toLowerCase()
+    : 'application/octet-stream';
+}
 async function withFileUploadLock(id, task) {
   const previous = fileUploadLocks.get(id) || Promise.resolve();
   let release;
@@ -83,7 +89,7 @@ export async function handleSync(req, res, url) {
     if (used + size > 1024 * 1024 * 1024) return json(res, 413, { ok: false, error: 'file_quota_exceeded' });
     const id = uid();
     const dir = join(DATA_DIR, 'files'); mkdirSync(dir, { recursive: true });
-    files.add({ id, ownerId: u.id, classId: b.classId || null, name: name.slice(0, 120), size, mime: String(b.mime || 'application/octet-stream'), storageKey: join(dir, id), status: 'uploading', createdAt: now() });
+    files.add({ id, ownerId: u.id, classId: b.classId || null, name: name.slice(0, 120), size, mime: safeMime(b.mime), storageKey: join(dir, id), status: 'uploading', createdAt: now() });
     return json(res, 201, { ok: true, id, chunkSize: 8 * 1024 * 1024 });
   }
 
@@ -135,7 +141,7 @@ export async function handleSync(req, res, url) {
     let actualSize = 0;
     try { actualSize = statSync(f.storageKey).size; } catch { /* 文件不存在 */ }
     if (f.status !== 'ready' || actualSize !== f.size) return json(res, 409, { ok: false, error: 'file_not_ready' });
-    res.writeHead(200, { 'content-type': f.mime, 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(f.name) });
+    res.writeHead(200, { 'content-type': safeMime(f.mime), 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(f.name) });
     return createReadStream(f.storageKey).pipe(res);
   }
 
