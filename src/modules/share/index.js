@@ -2,6 +2,8 @@
 import * as data from '../data/index.js';
 import * as auth from '../auth/index.js';
 import * as compose from '../compose/index.js';
+import * as bank from '../bank/index.js';
+import * as search from '../search/index.js';
 
 export const id = 'share';
 export const label = '分享';
@@ -84,7 +86,8 @@ export async function importPaper(bytes) {
       delete row.ownerId; // 所有权由本机数据层按当前登录人重新写入
       delete row.deleted; delete row.deletedAt; delete row.rev;
       delete row.createdAt; delete row.updatedAt;
-      const result = await data.put('question', row);
+      // 分享导入也必须走正式题库入库流程：字段校验、学科归一化、题目快照和检索索引都不能绕过。
+      const result = await bank.save(row, { force: true });
       idMap.set(q.id, result.id);
       createdQuestions.push(result.id);
     }
@@ -105,7 +108,10 @@ export async function importPaper(bytes) {
   } catch (error) {
     // 任一步失败都尽力撤销本次创建，避免留下半张卷或一批孤儿题目。
     if (paperId) await data.hardDelete('paper', paperId).catch(() => {});
-    for (const id of createdQuestions.reverse()) await data.hardDelete('question', id).catch(() => {});
+    for (const id of createdQuestions.reverse()) {
+      await search.removeIndex(id).catch(() => {});
+      await data.hardDelete('question', id).catch(() => {});
+    }
     throw error;
   }
 }

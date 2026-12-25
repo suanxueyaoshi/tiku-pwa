@@ -30,6 +30,9 @@ assert.notEqual(importedPaper.items[0].questionId, q.id, '导入卷必须使用�
 const importedQuestion = await bank.get(importedPaper.items[0].questionId);
 assert.equal(importedQuestion.ownerId, me.user.id, '导入题目归当前用户所有');
 assert.equal(importedQuestion.visibility, 'private', '导入题目默认私有');
+const importedIndex = await data.get('searchDoc', importedQuestion.id);
+assert.ok(importedIndex && !importedIndex.deleted, '分享导入的题目必须同步建立可用检索索引');
+assert.equal(importedIndex.ownerId, me.user.id, '分享导入的检索索引必须保留真实题目所有者');
 
 const repeatedPaper = await compose.create({ title: '重复题目测试卷', items: [{ questionId: q.id, score: 5 }, { questionId: q.id, score: 5 }] });
 const repeatedExport = await share.exportPaper(repeatedPaper.id);
