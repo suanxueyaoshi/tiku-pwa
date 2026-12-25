@@ -45,9 +45,9 @@ try {
   const studentAfter = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
   assert.deepEqual(studentAfter, []);
 
-  // 管理员仍保留全局备份/运维读取能力。
+  // 管理员仅同步教师题目（包括私有题），不因管理员身份获得学生作答或学生私有题。
   const adminAfter = store.pullChanges({ id: 'admin-1', role: 'admin' }).changes;
-  assert.equal(adminAfter.length, 3);
+  assert.deepEqual(adminAfter.map((x) => x.entityId), ['class-question', 'private-question']);
 
   console.log(JSON.stringify({
     ok: true, teacherBefore: teacherBefore.length, studentBefore: studentBefore.length,
