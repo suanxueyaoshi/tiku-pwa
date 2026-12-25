@@ -140,7 +140,7 @@ function buildViewer(questions, manifest) {
   input{width:100%;padding:9px 12px;border:1px solid #e4e7ec;border-radius:10px;font:inherit;margin-bottom:14px}
 </style></head><body><div class="wrap">
   <h1>提库 · 数据备份</h1>
-  <div class="sub">导出时间 ${new Date(manifest.exportedAt).toLocaleString('zh-CN')}　·　共 ${manifest.counts.question ?? 0} 道题　·　格式 v${manifest.schemaVersion}　·　校验码 ${manifest.checksum}</div>
+  <div class="sub">导出时间 ${new Date(manifest.exportedAt).toLocaleString('zh-CN')}　·　共 ${xmlEsc(manifest.counts?.question ?? 0)} 道题　·　格式 v${xmlEsc(manifest.schemaVersion ?? '')}　·　校验码 ${xmlEsc(manifest.checksum ?? '')}</div>
   <input id="kw" placeholder="搜题干或标签…">
   <div class="card"><table id="t"><tbody>${rows}</tbody></table></div>
 </div>
