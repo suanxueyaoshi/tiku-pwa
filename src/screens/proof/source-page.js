@@ -119,8 +119,8 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
 
 /**
  * 返回待校对题目对应的原件页面预览。
- * PDF 只渲染题目记录的页码范围；图片直接使用原图；DOCX 保留原文件并明确标记
- * 当前浏览器没有可用的 Word 排版引擎，不能把抽取文本冒充原件页面。
+ * PDF 只渲染题目记录的页码范围；图片直接使用原图；DOCX 由独立的本地只读渲染器呈现，
+ * 并保留原始文件下载入口。
  */
 export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
@@ -146,7 +146,7 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
   return {
     ok: true, kind: 'docx', name: doc.name, pages: [],
     originalDataUrl: doc.dataUrl,
-    reason: '已保存原始 Word 文件；当前浏览器尚无 Word 排版引擎，不能生成忠于原排版的页面图。',
+    reason: '已保存原始 Word 文件；页面预览由 renderDocxOriginal 使用本地渲染组件生成。',
   };
 }
 
