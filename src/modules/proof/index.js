@@ -14,6 +14,7 @@ import { sortByPaperOrder } from './nav.js';
 import { firstPassStats } from './first-pass.js';
 import { UNCLASSIFIED_SUBJECT } from '../subject/index.js';
 import { mergeOptionImages, normalizeOptionImages } from '../render/image-list.js';
+import { mergeSourceMapping, splitSourceMapping } from './source-mapping.js';
 
 export const id = 'proof';
 export const label = '校对';
@@ -308,6 +309,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     solution: join(a.solution, b.solution),
     sourceText: join(a.sourceText, b.sourceText),
     ...sourceMapping,
+    // 不同原件的区域坐标不能混用；保留主草稿的区域，另一份留待老师重新定位。
+    regions: sameSource ? [...(a.regions ?? []), ...(b.regions ?? [])] : [...(a.regions ?? [])],
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
