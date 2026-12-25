@@ -232,6 +232,19 @@ try {
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1)), 'first DOCX page mapping save');
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[1]?.click(); })()");
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1) && v.pages.includes(2)), 'cross-page DOCX mapping save');
+  const originalImmutable = await cdp.evaluate(`(async () => {
+    const data=await import('/src/modules/data/index.js');
+    const p=await import('/src/modules/proof/index.js');
+    const source=await data.get('sourceDoc', ${JSON.stringify(docxDraft.sourceDocId)});
+    const before=source.dataUrl;
+    const draft=await p.get(${JSON.stringify(docxDraft.id)});
+    const oldStem=draft.stem;
+    await p.update(draft.id,{stem:oldStem+' [右栏编辑隔离验收]'});
+    const after=(await data.get('sourceDoc', ${JSON.stringify(docxDraft.sourceDocId)})).dataUrl;
+    await p.update(draft.id,{stem:oldStem});
+    return before === after;
+  })()`);
+  if (!originalImmutable) throw new Error('editing the right-hand draft changed the original DOCX source record');
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after DOCX reload');
   const docxIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
