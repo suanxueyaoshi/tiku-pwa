@@ -20,6 +20,8 @@ import { cleanCrop } from '../../modules/ocr/regions.js';
 const cache = new Map();
 /** 原页页图 + 题号框的缓存：PDF 逐页渲染很贵，同一份卷的同一页只画一次 */
 const pageCache = new Map();
+const originalPageCache = new Map();
+const pdfPageCountCache = new Map();
 
 function dataUrlToBytes(dataUrl) {
   const m = /^data:[^;,]*;base64,(.*)$/.exec(String(dataUrl ?? ''));
@@ -132,7 +134,12 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
     const bytes = dataUrlToBytes(doc.dataUrl);
     if (!bytes) return { ok: false, reason: '原始 PDF 文件无法读取', kind: 'pdf', name: doc.name };
     const { pdfPageCount, renderPdfPage } = await import('../../modules/parser/pdf.js');
-    const pageCount = await pdfPageCount(bytes);
+    const docKey = String(d?.sourceDocId || d?.source_file || '');
+    let pageCount = pdfPageCountCache.get(docKey);
+    if (!pageCount) {
+      pageCount = await pdfPageCount(bytes);
+      pdfPageCountCache.set(docKey, pageCount);
+    }
     const requested = Number(pageOverride);
     const pageNumbers = Number.isInteger(requested) && requested > 0
       ? [Math.min(pageCount, requested)]
@@ -140,7 +147,15 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
     const pages = [];
     for (const page of pageNumbers) {
       onProgress?.(`正在呈现原件第 ${page} 页…`);
-      const image = await renderPdfPage(bytes, page, { scale }).catch(() => '');
+      const cacheKey = `${docKey}|${page}|${scale}`;
+      let image = originalPageCache.get(cacheKey) || '';
+      if (!image) {
+        image = await renderPdfPage(bytes, page, { scale }).catch(() => '');
+        if (image) {
+          if (originalPageCache.size >= 24) originalPageCache.delete(originalPageCache.keys().next().value);
+          originalPageCache.set(cacheKey, image);
+        }
+      }
       if (image) pages.push({ page, image });
     }
     return pages.length
