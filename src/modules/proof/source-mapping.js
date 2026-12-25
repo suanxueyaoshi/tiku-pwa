@@ -55,7 +55,7 @@ export function mergeSourceMapping(a = {}, b = {}) {
     sourceCrop,
     sourceCropPage: sourceCrop ? (a.sourceCrop ? a.sourceCropPage : b.sourceCropPage) ?? null : null,
     // 不同来源合并后，旧框选只代表其中一半，不能继续展示成整道题的定位。
-    bbox: sameSource ? (a.bbox ?? b.bbox ?? null) : null,
+    bbox: sameSource ? (a.sourceCrop ? (a.bbox ?? null) : b.sourceCrop ? (b.bbox ?? null) : (a.bbox ?? b.bbox ?? null)) : null,
   };
 }
 
