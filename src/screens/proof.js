@@ -705,8 +705,9 @@ export async function render(el) {
                 const fresh = await proof.get(d.id);
                 const index = state.list.findIndex((item) => item.id === d.id);
                 if (index >= 0) state.list[index] = fresh;
-                const badge = body.querySelector('[data-source-mapping-badge]');
-                if (badge) badge.textContent = sourceMappingOf(fresh).label;
+                document.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                  badge.textContent = sourceMappingOf(fresh).label;
+                });
                 toast(next.length
                   ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
                   : '已取消这道题的 Word 原页定位；原文件没有被修改');
@@ -780,8 +781,9 @@ export async function render(el) {
                 slot.querySelector('.pu-crop')?.remove();
                 root.querySelector('.proof-unified')?.classList.add('no-crop');
               }
-              const badge = body.querySelector('[data-source-mapping-badge]');
-              if (badge) badge.textContent = sourceMappingOf(fresh).label;
+              document.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                badge.textContent = sourceMappingOf(fresh).label;
+              });
               pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
                 const selected = selectedPages.has(Number(item.dataset.originalPageMark));
                 item.textContent = selected ? '取消本题原页标记' : '标记为本题原页';
