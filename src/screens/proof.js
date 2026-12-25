@@ -724,6 +724,7 @@ export async function render(el) {
       body.innerHTML = `
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
           <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
           <span class="hint">${esc(result.name || '原始文件')}</span>
           <span class="spacer"></span>
           <button class="btn btn-xs" data-source-manual-map>框选这道题在原件中的位置</button>
