@@ -465,20 +465,22 @@ function fail(code, message) {
    */
   async function indexSearchDoc(doc) {
     if (!doc?.id) throw fail('E_VALIDATION', '检索索引缺少题目 ID');
-    if (actor.role !== 'admin') return put('searchDoc', doc);
     if (!actor.id) throw fail('E_AUTH', '请先登录');
     const question = await need().get('question', doc.id);
     if (!question || question.deleted || !question.ownerId) {
       throw fail('E_NOT_FOUND', '检索索引对应的有效题目不存在');
     }
-    const row = {
-      ...doc,
-      ownerId: question.ownerId,
-      visibility: question.visibility ?? 'private',
-      license: question.license ?? 'private',
-    };
-    await need().put('searchDoc', row);
-    return { id: row.id };
+    if (actor.role === 'admin' || (actor.role === 'teacher' && (question.ownerId === actor.id || question.visibility === 'school'))) {
+      const row = {
+        ...doc,
+        ownerId: question.ownerId,
+        visibility: question.visibility ?? 'private',
+        license: question.license ?? 'private',
+      };
+      await need().put('searchDoc', row);
+      return { id: row.id };
+    }
+    return put('searchDoc', doc);
   }
 
   /** 软删；被引用时返回 references（不拦，只提示） */
@@ -686,6 +688,32 @@ function fail(code, message) {
     return need().put(table, row);
   }
   
+  /** 云端题目回放：保留服务端记录的原作者，不经过普通 put() 改写 ownerId。 */
+  async function syncApplyQuestion(row) {
+    if (!row?.id || !row.ownerId) throw fail('E_VALIDATION', '题目同步回放缺少题目 ID 或所有者');
+    if (!actor.id || !['teacher', 'admin'].includes(actor.role)) throw fail('E_FORBIDDEN', '当前身份不能回放云端题目');
+    if (!['private', 'school'].includes(row.visibility ?? 'private')) throw fail('E_VALIDATION', '题目可见范围无效');
+    const owner = await need().get('user', row.ownerId).catch(() => null);
+    if (!owner || owner.deleted || owner.role !== 'teacher') throw fail('E_FORBIDDEN', '同步题目必须属于有效教师账号');
+    if (actor.role === 'admin') {
+      // 管理员可同步教师私有题；该权限不延伸到学生或管理员名下的数据。
+    } else if (row.ownerId !== actor.id && row.visibility !== 'school') {
+      throw fail('E_FORBIDDEN', '教师只能同步自己的题目或校本共享题');
+    }
+    const existing = await need().get('question', row.id).catch(() => null);
+    if (existing && existing.ownerId !== row.ownerId) {
+      throw fail('E_FORBIDDEN', '同步题目与本地已有记录的所有者不一致');
+    }
+    const saved = {
+      ...row,
+      ownerId: row.ownerId,
+      visibility: row.visibility ?? 'private',
+      license: row.license ?? 'private',
+    };
+    await need().put('question', saved);
+    return { id: saved.id, ownerId: saved.ownerId, rev: saved.rev ?? 0 };
+  }
+
   /** 题目删除回放专用：题目不属于通用作业同步白名单，必须单独校验所有者。 */
   async function syncApplyQuestionDelete(row) {
     if (!row?.id || !row.ownerId) throw fail('E_VALIDATION', '题目删除回放缺少题目 ID 或所有者');
@@ -693,7 +721,7 @@ function fail(code, message) {
     const existing = await need().get('question', row.id).catch(() => null);
     if (!existing) return false;
     if (existing.ownerId !== row.ownerId) throw fail('E_FORBIDDEN', '题目删除回放的所有者与本地记录不一致');
-    if (actor.role === 'teacher' && existing.ownerId !== actor.id) throw fail('E_FORBIDDEN', '教师只能回放自己题目的删除');
+    if (actor.role === 'teacher' && existing.ownerId !== actor.id && existing.visibility !== 'school') throw fail('E_FORBIDDEN', '教师只能回放自己题目或校本共享题的删除');
     if (actor.role === 'admin') {
       const owner = await need().get('user', existing.ownerId).catch(() => null);
       if (owner?.role !== 'teacher') throw fail('E_FORBIDDEN', '管理员只能回放教师题目的删除');
@@ -1154,6 +1182,7 @@ function fail(code, message) {
     restorePut,
     restoreTablesAtomic,
     syncApplyEntity,
+    syncApplyQuestion,
     syncApplyQuestionDelete,
     applyClassSync,
     applySyncRow,

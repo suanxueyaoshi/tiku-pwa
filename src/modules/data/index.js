@@ -81,3 +81,5 @@ export const moveStudentClass = (studentId, fromClassId, toClassId) => layer.mov
 export const exportRowsRaw = (table, opts) => layer.exportRowsRaw(table, opts);
 export const userNames = () => layer.userNames();
 export const hardDelete = (table, id_) => layer.hardDelete(table, id_);
+
+export const syncApplyQuestion = (row) => layer.syncApplyQuestion(row);

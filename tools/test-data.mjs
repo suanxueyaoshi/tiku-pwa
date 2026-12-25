@@ -159,6 +159,32 @@ await test('私有题：另一个老师看不到（E_NOT_FOUND，不是"拒绝"�
   await assert.rejects(() => data.get('question', qid), (e) => e.code === 'E_NOT_FOUND');
 });
 
+await test('云端题目回放保留原作者：管理员可拉教师私有题，教师可拉校本共享题', async () => {
+  await asZ();
+  const { id } = await data.put('question', { stem: '管理员同步私有题', visibility: 'private', type: 'fill', parts: [] });
+  const privateRow = await data.get('question', id);
+  await asAdmin();
+  await data.syncApplyQuestion({ ...privateRow, rev: (privateRow.rev || 0) + 1, stem: '管理员同步后的私有题' });
+  const adminCopy = await data.get('question', id);
+  assert.equal(adminCopy.ownerId, zhangId, '管理员同步不能把题目归到管理员名下');
+  assert.equal(adminCopy.visibility, 'private', '管理员同步不能擅自公开私有题');
+  await asZ();
+  await data.put('question', { id, visibility: 'school' });
+  const sharedRow = await data.get('question', id);
+  await asLi();
+  await data.syncApplyQuestion({ ...sharedRow, rev: (sharedRow.rev || 0) + 1, stem: '李老师同步到的共享题' });
+  const teacherCopy = await data.get('question', id);
+  assert.equal(teacherCopy.ownerId, zhangId, '共享题同步不能把所有权转给接收教师');
+  assert.equal(teacherCopy.visibility, 'school');
+  assert.equal(teacherCopy.stem, '李老师同步到的共享题');
+  await assert.rejects(
+    () => data.syncApplyQuestion({ ...sharedRow, visibility: 'private', rev: (sharedRow.rev || 0) + 2 }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '教师不能回放其他教师的私有题',
+  );
+  await asZ();
+});
+
 await test('主管理员可以查看教师私有题，但其他教师仍不可见', async () => {
   await asAdmin();
   const row = await data.get('question', qid);

@@ -2,6 +2,7 @@
 import * as bank from '../bank/index.js';
 import * as data from '../data/index.js';
 import * as classMapping from '../class/mapping.js';
+import * as search from '../search/index.js';
 import { applyPullChanges } from './apply.js';
 import { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
 export { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
@@ -338,12 +339,19 @@ export async function pushAssignments() {
   return { ...r, pushed: changes.length, unmapped: collected.unmapped };
 }
 
-/** 云端数据落本地：题目走 bank.save；作业三表走受控云同步入口并映射班级 ID。 */
+/** 云端题目必须走专用回放入口，保留原作者；普通 bank.save 会把新记录归到当前账号。 */
+async function applyQuestionRow(row) {
+  await data.syncApplyQuestion(row);
+  const saved = await data.get('question', row.id).catch(() => null);
+  if (saved) await search.indexQuestion(saved).catch(() => {});
+}
+
+/** 云端数据落本地：题目走专用归属保护入口；作业三表走受控云同步入口并映射班级 ID。 */
 async function applyEntity(ch) {
   const table = ENTITY_TABLE[ch.entity] ?? 'question';
   const payload = ch.payload;
   if (!payload?.id) return;
-  if (ch.entity === 'question') return bank.save(payload, { force: true });
+  if (ch.entity === 'question') return applyQuestionRow(payload);
   const localized = await localizeCloudRow(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) });
   return data.syncApplyEntity(table, localized);
 }
@@ -405,7 +413,7 @@ export async function resolveCloud(conflict) {
   }
   if (entity === 'question') {
     if (cloud.deleted) await data.syncApplyQuestionDelete({ ...cloud, rev: cloudRev });
-    else await bank.save({ ...cloud, rev: cloudRev }, { force: true });
+    else await applyQuestionRow({ ...cloud, rev: cloudRev });
   } else {
     const localized = await localizeCloudRow(table, { ...cloud, rev: cloudRev });
     await data.syncApplyEntity(table, localized);
