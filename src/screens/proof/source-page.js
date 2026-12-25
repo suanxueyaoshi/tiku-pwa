@@ -122,17 +122,21 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
  * PDF 只渲染题目记录的页码范围；图片直接使用原图；DOCX 由独立的本地只读渲染器呈现，
  * 并保留原始文件下载入口。
  */
-export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
+export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride = null } = {}) {
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
   if (!doc?.dataUrl) return { ok: false, reason: '原始文件没有保存', kind: '' };
   if (doc.kind === 'image') {
-    return { ok: true, kind: 'image', name: doc.name, pages: [{ page: 1, image: doc.dataUrl }], originalDataUrl: doc.dataUrl };
+    return { ok: true, kind: 'image', name: doc.name, pages: [{ page: 1, image: doc.dataUrl }], pageCount: 1, originalDataUrl: doc.dataUrl };
   }
   if (doc.kind === 'pdf') {
     const bytes = dataUrlToBytes(doc.dataUrl);
     if (!bytes) return { ok: false, reason: '原始 PDF 文件无法读取', kind: 'pdf', name: doc.name };
-    const { pages: pageNumbers } = pageSpanOf(d);
-    const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+    const { pdfPageCount, renderPdfPage } = await import('../../modules/parser/pdf.js');
+    const pageCount = await pdfPageCount(bytes);
+    const requested = Number(pageOverride);
+    const pageNumbers = Number.isInteger(requested) && requested > 0
+      ? [Math.min(pageCount, requested)]
+      : pageSpanOf(d).pages.map((page) => Math.min(pageCount, page));
     const pages = [];
     for (const page of pageNumbers) {
       onProgress?.(`正在呈现原件第 ${page} 页…`);
@@ -140,7 +144,7 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
       if (image) pages.push({ page, image });
     }
     return pages.length
-      ? { ok: true, kind: 'pdf', name: doc.name, pages, originalDataUrl: doc.dataUrl }
+      ? { ok: true, kind: 'pdf', name: doc.name, pages, pageCount, originalDataUrl: doc.dataUrl }
       : { ok: false, reason: '原始 PDF 页面呈现失败', kind: 'pdf', name: doc.name };
   }
   return {
@@ -391,29 +395,40 @@ export async function cropSourceForDraft(d) {
  * 返回 { image, box, page, sourceName }；老师取消或切不出来返回 null（保留原切图，不动）。
  * 只产图，不写库——写回草稿由调用方负责，仍要人工确认才入库。
  */
-export async function recropSourceForDraft(d) {
-  const info = await canShowSourcePage(d);
-  if (!info.ok) {
+export async function recropSourceForDraft(d, { page: requestedPage = null } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || !['pdf', 'image'].includes(doc.kind)) {
     toast('这道题没有可重裁的原文页（Word 卷没有页面图）');
     return null;
   }
-  const pageSrc = await pageImageOf(d, { scale: 3 });
+  const selectedPage = doc.kind === 'image' ? 1 : (Number(requestedPage) || Number(d?.page) || 1);
+  let pageSrc = doc.dataUrl;
+  if (doc.kind === 'pdf') {
+    const bytes = dataUrlToBytes(doc.dataUrl);
+    if (!bytes) {
+      toast('原始 PDF 文件无法读取，无法重裁');
+      return null;
+    }
+    const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+    pageSrc = await renderPdfPage(bytes, selectedPage, { scale: 3 }).catch(() => '');
+  }
   if (!pageSrc) {
     toast('拿不到这一页的原图，无法重裁');
     return null;
   }
-  const box = normalizeBbox(d?.bbox ?? d?.regions?.[0] ?? null);
+  const samePage = selectedPage === Number(d?.sourceCropPage ?? d?.page);
+  const box = normalizeBbox(samePage ? (d?.bbox ?? d?.regions?.[0] ?? null) : null);
   try {
     const r = await openCropImage(pageSrc, {
-      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题`,
-      hint: '沿用原来的框；拖到合适位置，把这道题完整框进去。只改这张呈现用的切图，题干文字不会被改动。',
+      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题 · 原件第 ${selectedPage} 页`,
+      hint: '请把这道题在原件中的完整范围框选出来。只改呈现用的切图，题干文字不会被改动。',
       initialBox: box,
       returnBox: true,
     });
     if (!r) return null;
     const image = await cleanCrop(r.dataUrl);
     if (!image) return null;
-    return { image, box: r.box ?? box, page: Number(d?.page) || null, sourceName: info.name || '' };
+    return { image, box: r.box ?? box, page: selectedPage, sourceName: doc.name || '' };
   } catch {
     toast('重裁失败，原切图保持不变');
     return null;
