@@ -770,7 +770,7 @@ export async function render(el) {
                 sourcePages: ordered,
                 sourcePage: ordered[0] ?? null,
                 sourceMappingStatus: ordered.length ? 'teacher-confirmed' : 'pending',
-                ...(!keepCrop ? { sourceCrop: '', sourceCropPage: null, bbox: null } : {}),
+                ...(!keepCrop ? { sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null } : {}),
               });
               selectedPages = next;
               const fresh = await proof.get(d.id);
