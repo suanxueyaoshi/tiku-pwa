@@ -81,6 +81,14 @@ await test('最后管理员保护不能被角色修改、通用写入、硬删�
   await assert.rejects(() => data.hardDelete('user', adminId), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardDelete('class', 'any-class'), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardDelete('audit', 'any-audit'), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.restorePut('user', { id: adminId, role: 'teacher', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.restorePut('user', { id: 'forged-admin', role: 'admin', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
+  const rawUsers = await data.exportRowsRaw('user');
+  await data.restoreTablesAtomic({ user: rawUsers.filter((u) => u.id !== adminId) });
+  assert.equal((await data.get('user', adminId)).role, 'admin', '整表恢复即使缺少管理员行，也必须保留当前管理员');
+  await assert.rejects(() => data.restoreTablesAtomic({
+    user: rawUsers.map((u) => u.id === adminId ? { ...u, role: 'teacher' } : u),
+  }), (e) => e.code === 'E_FORBIDDEN');
 });
 
 await test('额度：0 表示不限，负数被拒', async () => {
