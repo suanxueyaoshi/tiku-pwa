@@ -9,8 +9,9 @@ New-Item -ItemType Directory -Force -Path $docxDir, $zipDir, $vendor | Out-Null
 try {
   Write-Host '下载固定版本的 Word 页面预览组件…'
   npm pack docx-preview@0.4.1 --pack-destination $temp | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw '下载 docx-preview 失败；没有改动项目文件。' }
   npm pack jszip@3.10.1 --pack-destination $temp | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'npm pack 失败；没有改动项目文件。' }
+  if ($LASTEXITCODE -ne 0) { throw '下载 JSZip 失败；没有改动项目文件。' }
 
   $docxArchive = Get-ChildItem $temp -Filter 'docx-preview-0.4.1.tgz' | Select-Object -First 1
   $zipArchive = Get-ChildItem $temp -Filter 'jszip-3.10.1.tgz' | Select-Object -First 1
