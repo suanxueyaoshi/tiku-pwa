@@ -195,7 +195,9 @@ export async function handleAuthClasses(req, res, url) {
 
     // 名单里的学生：必须持老师发的一次性加入码。
     let entry = null;
-    if (roster.length) {
+    // 只在从未设置过花名册的新班级保留“班级码直接加入”兼容；
+    // 一旦老师提交过花名册（即使后来清空），就必须持有效的一次性个人加入码。
+    if (Array.isArray(c.roster)) {
       const personal = normalizeCode(b.joinCode);
       entry = roster.find((x) => x.joinCode === personal);
       if (!entry) return json(res, 401, { ok: false, error: personal ? 'bad_join_code' : 'join_code_required' });

@@ -83,7 +83,29 @@ try {
   });
   assert.equal(bobRejoin.status, 200, '仍在名单的学生应能用自己的 studentKey 恢复登录');
 
-  console.log(JSON.stringify({ ok: true, removedStudentOldSession: 401, retainedStudentSession: 200, removedStudentOldKey: 401, retainedStudentKey: 200 }, null, 2));
+  // 老师把花名册全部清空后，不能因 roster.length===0 而退化成“只凭班级码随便加入”。
+  const emptied = await call(`/api/classes/${classId}/roster`, {
+    method: 'POST', token: teacher.data.token, body: { students: [] },
+  });
+  assert.equal(emptied.status, 200);
+  assert.equal((await call('/api/me', { token: bob.data.token })).status, 401, '清空名单后原学生会话也应失效');
+  const bobOldKey = await call('/api/student/join', {
+    method: 'POST', body: { code: cls.data.class.code, studentKey: bob.data.studentKey },
+  });
+  assert.equal(bobOldKey.status, 401, '清空名单后旧 studentKey 不能重新加入');
+  const stranger = await call('/api/student/join', {
+    method: 'POST', body: { code: cls.data.class.code, name: '陌生人', studentNo: '999' },
+  });
+  assert.equal(stranger.status, 401, '曾设置过花名册的班级，清空后也不能只凭班级码加入');
+
+  // 从未设置过花名册的新班级仍保留原有的班级码加入方式。
+  const openClass = await call('/api/classes', { method: 'POST', token: teacher.data.token, body: { name: '未设置花名册的新班' } });
+  const openJoin = await call('/api/student/join', {
+    method: 'POST', body: { code: openClass.data.class.code, name: '自由加入学生', studentNo: '100' },
+  });
+  assert.equal(openJoin.status, 200, '从未设置花名册的新班级仍可按原方式加入');
+
+  console.log(JSON.stringify({ ok: true, removedStudentOldSession: 401, retainedStudentSession: 200, removedStudentOldKey: 401, retainedStudentKey: 200, emptyRosterJoin: 401, neverConfiguredRosterJoin: 200 }, null, 2));
 } finally {
   child.kill();
   await sleep(300);
