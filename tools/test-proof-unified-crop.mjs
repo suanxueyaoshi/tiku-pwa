@@ -50,4 +50,14 @@ ok(/export async function cleanCrop/.test(regionsSrc) && /cleanCrop/.test(paperS
 
 ok(/只改呈现用的切图，题干文字不会被改动/.test(sourcePageSrc) && /只改呈现用的切图，不动题干文字/.test(proofSrc), '重裁明写只改图、不动文字轨');
 
+
+// 原件按需展开：不应每切换一道题就默认加载整份原卷。
+ok(/if \(!d\?\.sourceCrop\)[\s\S]{0,900}data-open-original-source/.test(proofSrc), '没有切图时先显示本题原件状态，不默认铺开整份原卷');
+ok(/data-open-original-source[\s\S]{0,180}mountOriginalSourcePanel\(root, d\)/.test(proofSrc), '只有老师主动点击时才展开原件页面');
+ok(/data-close-original-source/.test(proofSrc), '按需打开的原件预览可以收起');
+const cropCardStart = proofSrc.indexOf('function mountSourceCropCard');
+const cropCardEnd = proofSrc.indexOf('\n  }', cropCardStart);
+const cropCard = proofSrc.slice(cropCardStart, cropCardEnd);
+ok(!/\n\s*mountOriginalSourcePanel\(root, d\);/.test(cropCard), '有逐题切图时不再自动附带整份原件预览');
+
 console.log(`\n${pass} 项通过`);
