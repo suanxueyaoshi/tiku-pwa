@@ -24,7 +24,7 @@ ok(block.indexOf('class="pu-surface" data-preview') > cropAt, '右侧只有一�
 ok(!/data-left|class="pu-text"|class="pu-sep"/.test(proofSrc), '旧的「可改文字 / 实时预览」两块与分隔条已移除');
 ok(!/class="proof-split"/.test(proofSrc), '旧的「切出文字 vs 入库预览」左右两栏已移除');
 ok(/\.proof-unified\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*44%\)/.test(cssSrc), '左右分栏按左窄右宽排布');
-ok(/\.proof-unified\.no-crop\s*\{[^}]*grid-template-columns:\s*1fr/.test(cssSrc), 'Word 等无原页切图的题不显示空左栏');
+ok(/\.proof-unified\.no-crop\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*58%\)/.test(cssSrc), 'Word 等没有裁切图时仍保留原件左栏，并为原件预览留出空间');
 ok(/\.pu-surface \.proof-field[^}]*cursor:\s*text/.test(cssSrc), '右侧题面直接点字就能改');
 
 ok(/data-source-crop-zoom-btn/.test(proofSrc) && /data-source-crop-zoom/.test(proofSrc), '切图有放大入口（点图 + 按钮）');
