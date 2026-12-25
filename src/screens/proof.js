@@ -690,13 +690,43 @@ export async function render(el) {
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
           <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
           <span class="hint">${esc(result.name || '原始文件')}</span>
-          <span class="spacer"></span>${fileLink}
+          <span class="spacer"></span>
+          <button class="btn btn-xs" data-source-manual-map>框选这道题在原件中的位置</button>
+          ${fileLink}
         </div>
         <div class="pu-original-pages">${result.pages.map((page) => `
           <figure class="pu-original-page">
             <figcaption>原件第 ${page.page} 页</figcaption>
             <img src="${esc(page.image)}" alt="原件第 ${page.page} 页" loading="lazy" data-original-zoom="${page.page}">
           </figure>`).join('')}</div>`;
+      body.querySelector('[data-source-manual-map]')?.addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        const old = btn.textContent;
+        btn.textContent = '正在打开框选…';
+        try {
+          const shot = await recropSourceForDraft(d);
+          if (!shot) return;
+          await proof.update(d.id, {
+            sourceCrop: shot.image,
+            sourceCropPage: shot.page ?? d.page ?? null,
+            sourceFileName: shot.sourceName || d.sourceFileName || result.name || '',
+            sourceCropVersion: SOURCE_CROP_VERSION,
+            sourceMappingStatus: 'teacher-confirmed',
+            bbox: shot.box ?? d.bbox ?? null,
+          });
+          const fresh = await proof.get(d.id);
+          const index = state.list.findIndex((item) => item.id === d.id);
+          if (index >= 0) state.list[index] = fresh;
+          slot.dataset.cropFor = '';
+          mountSourceCropCard(root, fresh);
+          toast('已保存老师确认的原件位置；原始文件没有被修改');
+        } catch (error) {
+          toastError(error);
+        } finally {
+          if (btn.isConnected) { btn.disabled = false; btn.textContent = old; }
+        }
+      });
       body.querySelectorAll('[data-original-zoom]').forEach((img) => {
         img.addEventListener('click', () => openImageZoom({
           title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
@@ -756,7 +786,7 @@ export async function render(el) {
           <span class="badge">${esc(file)}</span>
           ${page ? `<span class="badge">第 ${page} 页</span>` : ''}
           ${bbox ? `<span class="badge" title="原页坐标 [x1,y1,x2,y2]">${esc(bbox)}</span>` : ''}
-          <span class="badge ok">来源锚点已挂</span>
+          <span class="badge ${d.sourceMappingStatus === 'teacher-confirmed' ? 'ok' : 'warn'}">${d.sourceMappingStatus === 'teacher-confirmed' ? '老师已确认位置' : '自动定位 · 请核对'}</span>
         </div>
       </div>`;
     const zoom = () => openImageZoom({
