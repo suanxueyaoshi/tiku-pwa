@@ -114,10 +114,7 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
 
   const eocd = original.byteLength - 22;
   const centralOffset = new DataView(original.buffer, original.byteOffset, original.byteLength).getUint32(eocd + 16, true);
-  const dv = new DataView(original.buffer, original.byteOffset, original.byteLength);
-
   const badLocalSize = original.slice();
-  dv.buffer; // 保持 DataView 构造方式显式，下面对副本单独写入。
   new DataView(badLocalSize.buffer).setUint32(22, 0xffffffff, true);
   assert.throws(() => readZip(badLocalSize), /本地文件头与中央目录不一致/);
 
@@ -127,7 +124,7 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
 
   const overlap = original.slice();
   const secondCentral = centralOffset + 46 + 5;
-  const firstLocalOffset = new DataView(overlap.buffer).getUint32(42, true);
+  const firstLocalOffset = new DataView(overlap.buffer).getUint32(centralOffset + 42, true);
   new DataView(overlap.buffer).setUint32(secondCentral + 42, firstLocalOffset, true);
   assert.throws(() => readZip(overlap), /重叠条目/);
 });
