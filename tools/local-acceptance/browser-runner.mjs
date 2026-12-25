@@ -216,9 +216,9 @@ try {
   const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
   if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
   await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
-  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,tables:r.querySelectorAll('table').length,math:r.querySelectorAll('math').length}; })()"),
+  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,tables:r.querySelectorAll('table').length,math:r.querySelectorAll('math').length,crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
     'rich DOCX original page preview');
-  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.tables < 1 || richDocx.math < 1) {
+  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.tables < 1 || richDocx.math < 1 || !richDocx.crossPageText) {
     throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
   }
   const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
@@ -315,10 +315,13 @@ try {
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && navigator.onLine === false)"), 'PWA shell reload while offline', 45000);
   const offlineRows = await offlineDraftRows();
-  for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN']) {
+  for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN', 'LOCAL_PDF_SOURCE_NAV_TOKEN']) {
     if (!offlineRows.some((d) => String(d.stem).includes(token))) throw new Error('offline IndexedDB recovery lost draft: ' + token);
   }
-  pass('service-worker offline reload and raw IndexedDB draft recovery');
+  const offlineDocxIndex = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
+  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(offlineDocxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
+  await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'offline DOCX original preview from cached vendor files', 45000);
+  pass('service-worker offline reload, IndexedDB recovery and offline Word original preview');
 
   console.log(JSON.stringify({
     ok: true,
