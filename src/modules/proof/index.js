@@ -14,6 +14,7 @@ import { sortByPaperOrder } from './nav.js';
 import { firstPassStats } from './first-pass.js';
 import { UNCLASSIFIED_SUBJECT } from '../subject/index.js';
 import { mergeOptionImages, normalizeOptionImages } from '../render/image-list.js';
+import { mergeSourceMapping, splitSourceMapping, sourceMappingForApproval } from './source-mapping.js';
 
 export const id = 'proof';
 export const label = '校对';
@@ -295,6 +296,13 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
+  const sourceMapping = mergeSourceMapping(a, b);
+  const sourceA = String(a.sourceDocId || a.source_file || '');
+  const sourceB = String(b.sourceDocId || b.source_file || '');
+  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  const primary = sourceA ? a : b;
+  const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [primary.page, primary.pageEnd])
+    .map(Number).filter((n) => Number.isInteger(n) && n > 0);
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
@@ -302,6 +310,7 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     answer: a.answer || b.answer || '',
     solution: join(a.solution, b.solution),
     sourceText: join(a.sourceText, b.sourceText),
+    ...sourceMapping,
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
@@ -309,7 +318,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     optionImages: mergeOptionImages(a.optionImages, b.optionImages),
     formulaImages: [...(a.formulaImages ?? []), ...(b.formulaImages ?? [])],
     tables: [...(a.tables ?? []), ...(b.tables ?? [])],
-    page: a.page ?? b.page ?? null,
+    page: pageSpan.length ? Math.min(...pageSpan) : null,
+    pageEnd: pageSpan.length ? Math.max(...pageSpan) : null,
     confidence: Math.min(Number(a.confidence ?? 100) || 100, Number(b.confidence ?? 100) || 100),
     flagNote: reason ? `已合并第 ${b.page ?? '?'} 页的续写：${reason}` : (a.flagNote ?? ''),
     mergedFrom: [...(a.mergedFrom ?? []), {
@@ -363,7 +373,7 @@ export async function splitDraft(id, atLine) {
   const first = lines.slice(0, at).join('\n').trim();
   const second = lines.slice(at).join('\n').trim();
   if (!first || !second) throw fail('E_VALIDATION', '拆出来的两段不能有空题');
-  await data.put('draft', { id, stem: first, confidence: 70 });
+  await data.put('draft', { id, stem: first, confidence: 70, ...splitSourceMapping() });
   const created = await data.put('draft', {
     no: d.no ? `${d.no}-2` : null,
     group: d.group ?? '',
@@ -384,6 +394,9 @@ export async function splitDraft(id, atLine) {
     subjectRaw: d.subjectRaw ?? '',
     source: d.source ?? '',
     sourceDocId: d.sourceDocId ?? '',
+    source_file: d.source_file ?? '',
+    ...splitSourceMapping(),
+    sourceFileName: d.sourceFileName ?? '',
     chapterId: d.chapterId ?? '',
     chapterPath: d.chapterPath ?? '',
     confidence: 60,
@@ -591,13 +604,8 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     images: merged.images ?? [],
     tables: merged.tables ?? [],
     // 双轨入库：原页切图 + 来源锚点随题落库；文字轨照旧负责搜索/组卷/判分。
-    ...(merged.sourceCrop ? {
-      sourceCrop: merged.sourceCrop,
-      sourceCropPage: merged.sourceCropPage ?? merged.page ?? null,
-      sourceFileName: merged.sourceFileName ?? '',
-    } : {}),
-    sourceDocId: merged.sourceDocId ?? '',
-    source_file: merged.sourceFileName || merged.source_file || merged.sourceDocId || '',
+    // 原件来源字段独立组装并测试，确保确认入库后仍能回到原始文件。
+    ...sourceMappingForApproval(merged),
     page: merged.page ?? null,
     pageEnd: merged.pageEnd ?? merged.page ?? null,
     difficulty: merged.difficulty ?? 'medium',

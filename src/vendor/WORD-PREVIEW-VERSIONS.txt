@@ -1,0 +1,4 @@
+docx-preview=0.4.1
+docx-preview-upstream=VolodymyrBaydalka/docxjs@28682e309a2b0e2a0162f72523ee42015cd2d1ee
+jszip=3.10.1
+jszip-upstream=Stuk/jszip@v3.10.1

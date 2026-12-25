@@ -1,11 +1,11 @@
-// 校对页「看原页」（第 0 批 · 机制一：光栅凭证）
+// 校对页原件对照：PDF/图片光栅原页 + Word 本地排版预览
 // ---------------------------------------------------------------------------
-// 为什么需要：所有争议（公式对不对、图挂错没、跨页漏没漏）都应该能一秒钟回到原样。
-// 做法：导入时把原文凭证存进 sourceDoc（PDF 存文件、图片存图），这里按 draft.page
-//       把那一页渲染出来给老师看。
+// 为什么需要：所有争议（公式对不对、图挂错没、跨页漏没）都应该能回到原始文件核对。
+// 做法：导入时把原文凭证存进 sourceDoc；PDF/图片按原页呈现，Word 使用本地 docx-preview
+//       根据 DOCX 排版信息生成只读页面预览。Word 预览不是 Word 软件截图，也不冒充像素级原图。
 //
-// 铁律：**没有凭证就不显示按钮**。Word 没有页面图，硬造一张假图比没有更糟，
-//       所以 docx 来源直接返回 { ok:false }，界面上就当没这个功能（原文对照已经在校对页里）。
+// 铁律：**没有原始文件凭证就不显示伪造页面**。PDF/图片没有真实页面图时显示错误；
+//       Word 渲染失败时保留原始 DOCX 下载入口，不拿解析后的题目内容冒充原件。
 // 上限：PDF 超过 20MB 导入时就不存了（见 importer/saveSourceDoc），这边只看 kind。
 import * as data from '../../modules/data/index.js';
 import { toast } from '../../modules/shell/index.js';
@@ -20,6 +20,8 @@ import { cleanCrop } from '../../modules/ocr/regions.js';
 const cache = new Map();
 /** 原页页图 + 题号框的缓存：PDF 逐页渲染很贵，同一份卷的同一页只画一次 */
 const pageCache = new Map();
+const originalPageCache = new Map();
+const pdfPageCountCache = new Map();
 
 function dataUrlToBytes(dataUrl) {
   const m = /^data:[^;,]*;base64,(.*)$/.exec(String(dataUrl ?? ''));
@@ -53,7 +55,7 @@ export async function loadSourceDoc(id) {
  * @returns {Promise<{ok:boolean, kind?:string, name?:string}>}
  */
 export async function canShowSourcePage(d) {
-  if (!d?.page) return { ok: false, reason: '没有页码' };
+  if (!d?.page && !d?.sourcePage && !d?.sourcePages?.length) return { ok: false, reason: '没有页码' };
   const doc = await loadSourceDoc(d.sourceDocId || d.source_file);
   if (!doc?.dataUrl) return { ok: false, reason: '没有原文凭证' };
   if (doc.kind === 'pdf' || doc.kind === 'image') return { ok: true, kind: doc.kind, name: doc.name };
@@ -106,7 +108,12 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
   if (doc.kind !== 'pdf') return '';
   const bytes = dataUrlToBytes(doc.dataUrl);
   if (!bytes) return '';
-  const { pages } = pageSpanOf(d);
+  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+  const pages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
   const { renderPdfPage } = await import('../../modules/parser/pdf.js');
   const shots = [];
   for (const p of pages.slice(0, 2)) {
@@ -118,18 +125,192 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
 }
 
 /**
+ * 返回待校对题目对应的原件页面预览。
+ * PDF 只渲染题目记录的页码范围；图片直接使用原图；DOCX 由独立的本地只读渲染器呈现，
+ * 并保留原始文件下载入口。
+ */
+export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride = null } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl) return { ok: false, reason: '原始文件没有保存', kind: '' };
+  if (doc.kind === 'image') {
+    return { ok: true, kind: 'image', name: doc.name, pages: [{ page: 1, image: doc.dataUrl }], pageCount: 1, originalDataUrl: doc.dataUrl };
+  }
+  if (doc.kind === 'pdf') {
+    const bytes = dataUrlToBytes(doc.dataUrl);
+    if (!bytes) return { ok: false, reason: '原始 PDF 文件无法读取', kind: 'pdf', name: doc.name };
+    const { pdfPageCount, renderPdfPage } = await import('../../modules/parser/pdf.js');
+    const docKey = String(d?.sourceDocId || d?.source_file || '');
+    let pageCount = pdfPageCountCache.get(docKey);
+    if (!pageCount) {
+      pageCount = await pdfPageCount(bytes);
+      pdfPageCountCache.set(docKey, pageCount);
+    }
+    const requested = Number(pageOverride);
+    const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+      ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+        ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+        : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+      : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+    const initialPages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
+    const pageNumbers = Number.isInteger(requested) && requested > 0
+      ? [Math.min(pageCount, requested)]
+      : [...new Set(initialPages.map((page) => Math.min(pageCount, page)))];
+    const pages = [];
+    for (const page of pageNumbers) {
+      onProgress?.(`正在呈现原件第 ${page} 页…`);
+      const cacheKey = `${docKey}|${page}|${scale}`;
+      let image = originalPageCache.get(cacheKey) || '';
+      if (!image) {
+        image = await renderPdfPage(bytes, page, { scale }).catch(() => '');
+        if (image) {
+          if (originalPageCache.size >= 24) originalPageCache.delete(originalPageCache.keys().next().value);
+          originalPageCache.set(cacheKey, image);
+        }
+      }
+      if (image) pages.push({ page, image });
+    }
+    return pages.length
+      ? { ok: true, kind: 'pdf', name: doc.name, pages, pageCount, originalDataUrl: doc.dataUrl }
+      : { ok: false, reason: '原始 PDF 页面呈现失败', kind: 'pdf', name: doc.name };
+  }
+  return {
+    ok: true, kind: 'docx', name: doc.name, pages: [],
+    originalDataUrl: doc.dataUrl,
+    reason: '已保存原始 Word 文件；页面预览由 renderDocxOriginal 使用本地渲染组件生成。',
+  };
+}
+
+let docxVendorPromise = null;
+function loadLocalScript(fileName) {
+  const key = `tiku-${fileName}`;
+  const existing = document.querySelector(`script[data-tiku-vendor="${key}"]`);
+  if (existing?.dataset.loaded === '1') return Promise.resolve();
+  if (existing?.dataset.loading === '1') {
+    return new Promise((resolve, reject) => {
+      existing.addEventListener('load', resolve, { once: true });
+      existing.addEventListener('error', reject, { once: true });
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const script = existing || document.createElement('script');
+    script.src = new URL(`../../vendor/${fileName}`, import.meta.url).href;
+    script.dataset.tikuVendor = key;
+    script.dataset.loading = '1';
+    script.onload = () => { script.dataset.loaded = '1'; delete script.dataset.loading; resolve(); };
+    script.onerror = () => { delete script.dataset.loading; reject(new Error(`Word 预览组件加载失败：${fileName}`)); };
+    if (!existing) document.head.append(script);
+  });
+}
+
+/**
+ * 在本机浏览器中只读呈现 DOCX。依赖随产品打包的本地 docx-preview + JSZip，
+ * 不把用户文件上传到第三方；Word 页面是依据原 DOCX 排版信息生成的视觉预览，
+ * 不是声称与 Microsoft Word 像素级完全相同的截图。
+ */
+export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'docx') throw new Error('找不到原始 Word 文件');
+  if (!container) throw new Error('缺少 Word 预览区域');
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) throw new Error('原始 Word 文件无法读取');
+  if (!docxVendorPromise) {
+    docxVendorPromise = (async () => {
+      await loadLocalScript('jszip.min.js');
+      await loadLocalScript('docx-preview.js');
+      if (!window.docx?.renderAsync) throw new Error('Word 预览组件未正确加载');
+      return window.docx;
+    })().catch((error) => { docxVendorPromise = null; throw error; });
+  }
+  const renderer = await docxVendorPromise;
+  container.replaceChildren();
+  await renderer.renderAsync(bytes, container, container, {
+    className: 'docx',
+    inWrapper: true,
+    ignoreWidth: false,
+    ignoreHeight: false,
+    ignoreFonts: false,
+    breakPages: true,
+    ignoreLastRenderedPageBreak: false,
+    renderHeaders: true,
+    renderFooters: true,
+    renderFootnotes: true,
+    renderEndnotes: true,
+    renderComments: false,
+    renderAltChunks: false,
+    useBase64URL: true,
+  });
+  const pages = [...container.querySelectorAll('.docx')];
+  if (!pages.length) throw new Error('Word 预览组件没有生成可查看的页面；请下载原始 DOCX 在 Word 中核对');
+  let selectedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number)
+    : [];
+  const paintPageMarks = () => {
+    pages.forEach((page, index) => {
+      const button = page.querySelector('.pu-docx-page-mark');
+      if (!button) return;
+      const selected = selectedPages.includes(index + 1);
+      button.textContent = selected ? '取消本题原页' : '标记为本题原页';
+      button.classList.toggle('btn-primary', selected);
+    });
+  };
+  pages.forEach((page, index) => {
+    const pageNo = index + 1;
+    page.dataset.tikuOriginalPage = String(pageNo);
+    const mark = document.createElement('button');
+    mark.type = 'button';
+    mark.className = 'btn btn-xs pu-docx-page-mark';
+    mark.title = '人工确认：这道题出现在当前 Word 页面；跨页题可以标记多个页面';
+    mark.addEventListener('click', async () => {
+      const previous = [...selectedPages];
+      selectedPages = selectedPages.includes(pageNo)
+        ? selectedPages.filter((item) => item !== pageNo)
+        : [...selectedPages, pageNo].sort((a, b) => a - b);
+      paintPageMarks();
+      pages.forEach((item) => {
+        const button = item.querySelector('.pu-docx-page-mark');
+        if (button) button.disabled = true;
+      });
+      try {
+        const saved = await onPageSelect?.(pageNo, [...selectedPages]);
+        if (saved === false) selectedPages = previous;
+      } catch {
+        selectedPages = previous;
+      } finally {
+        paintPageMarks();
+        pages.forEach((item) => {
+          const button = item.querySelector('.pu-docx-page-mark');
+          if (button) button.disabled = false;
+        });
+      }
+    });
+    page.prepend(mark);
+  });
+  paintPageMarks();
+  return { name: doc.name, pageCount: pages.length, fidelity: 'layout-preview' };
+}
+
+/**
  * 打开这一题所在的原始页面。
  * 跨页题（一道题排到两页）会一次渲染 [page, pageEnd]，上下拼成一张，
  * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
  */
 export async function openSourcePage(d, { onProgress } = {}) {
-  const { from, to, pages } = pageSpanOf(d);
+  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+  const span = pageSpanOf(d);
+  const pages = mappedPages.length ? mappedPages : span.pages;
+  const from = pages[0] ?? span.from;
+  const to = pages[pages.length - 1] ?? span.to;
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
   if (!doc?.dataUrl) {
     toast('这份材料没有原文凭证（Word 导入没有页面图）；想核对内容可点「双通道互校」看未切题原文');
     return false;
   }
-  const label = pages.length > 1 ? `第 ${from}–${to} 页` : `第 ${from} 页`;
+  const label = pages.length > 1 ? `第 ${pages.join('、')} 页` : `第 ${from} 页`;
   if (doc.kind === 'image') {
     openImageZoom({ title: `${label} · ${doc.name}`, src: doc.dataUrl, width: '1100px', zoomable: true });
     return true;
@@ -252,29 +433,40 @@ export async function cropSourceForDraft(d) {
  * 返回 { image, box, page, sourceName }；老师取消或切不出来返回 null（保留原切图，不动）。
  * 只产图，不写库——写回草稿由调用方负责，仍要人工确认才入库。
  */
-export async function recropSourceForDraft(d) {
-  const info = await canShowSourcePage(d);
-  if (!info.ok) {
+export async function recropSourceForDraft(d, { page: requestedPage = null } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || !['pdf', 'image'].includes(doc.kind)) {
     toast('这道题没有可重裁的原文页（Word 卷没有页面图）');
     return null;
   }
-  const pageSrc = await pageImageOf(d, { scale: 3 });
+  const selectedPage = doc.kind === 'image' ? 1 : (Number(requestedPage) || Number(d?.page) || 1);
+  let pageSrc = doc.dataUrl;
+  if (doc.kind === 'pdf') {
+    const bytes = dataUrlToBytes(doc.dataUrl);
+    if (!bytes) {
+      toast('原始 PDF 文件无法读取，无法重裁');
+      return null;
+    }
+    const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+    pageSrc = await renderPdfPage(bytes, selectedPage, { scale: 3 }).catch(() => '');
+  }
   if (!pageSrc) {
     toast('拿不到这一页的原图，无法重裁');
     return null;
   }
-  const box = normalizeBbox(d?.bbox ?? d?.regions?.[0] ?? null);
+  const samePage = selectedPage === Number(d?.sourceCropPage ?? d?.page);
+  const box = normalizeBbox(samePage ? (d?.bbox ?? d?.regions?.[0] ?? null) : null);
   try {
     const r = await openCropImage(pageSrc, {
-      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题`,
-      hint: '沿用原来的框；拖到合适位置，把这道题完整框进去。只改这张呈现用的切图，题干文字不会被改动。',
+      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题 · 原件第 ${selectedPage} 页`,
+      hint: '请把这道题在原件中的完整范围框选出来。只改呈现用的切图，题干文字不会被改动。',
       initialBox: box,
       returnBox: true,
     });
     if (!r) return null;
     const image = await cleanCrop(r.dataUrl);
     if (!image) return null;
-    return { image, box: r.box ?? box, page: Number(d?.page) || null, sourceName: info.name || '' };
+    return { image, box: r.box ?? box, page: selectedPage, sourceName: doc.name || '' };
   } catch {
     toast('重裁失败，原切图保持不变');
     return null;

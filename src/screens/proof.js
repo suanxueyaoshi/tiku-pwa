@@ -26,6 +26,7 @@ import { openFormulaSourceEditor } from './proof/formula-source-editor.js';
 import { filterDrafts, sortByPaperOrder, sortByRisk, withRiskScores } from '../modules/proof/nav.js';
 import { riskScoreOf } from '../modules/proof/approval.js';
 import { pageSpanOf } from '../modules/proof/cross-page.js';
+import { sourceMappingOf } from '../modules/proof/source-mapping.js';
 import * as data from '../modules/data/index.js';
 import { inferAll } from '../modules/importer/meta.js';
 import * as renderMod from '../modules/render/index.js';
@@ -42,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -653,6 +654,221 @@ export async function render(el) {
     slot.replaceWith(wrap);
   }
 
+  /** 左侧始终先展示导入的原始文件页面；不以切题结果代替原件。 */
+  async function mountOriginalSourcePanel(root, d) {
+    const slot = root.querySelector('[data-source-crop-slot]');
+    if (!slot) return;
+    const stamp = String(d?.id ?? '') + '|' + String(d?.sourceDocId || d?.source_file || '');
+    if (slot.dataset.originalFor === stamp && slot.querySelector('[data-original-source-panel]')) return;
+    slot.dataset.originalFor = stamp;
+    const old = slot.querySelector('[data-original-source-panel]');
+    old?.remove();
+    const panel = document.createElement('section');
+    panel.className = 'pu-original';
+    panel.dataset.originalSourcePanel = '1';
+    panel.innerHTML = '<div class="pu-head"><b>原始文件 · 只读</b><span class="hint">左侧保留导入文件本身；右侧才是可编辑的入库题目</span></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
+    slot.prepend(panel);
+    const body = panel.querySelector('.pu-original-body');
+    try {
+      const result = await originalPagesOf(d, {
+        onProgress: (message) => { if (body.isConnected) body.textContent = message; },
+      });
+      if (!body.isConnected || slot.dataset.originalFor !== stamp) return;
+      const fileLink = result.originalDataUrl
+        ? `<a class="btn btn-xs" href="${esc(result.originalDataUrl)}" download="${esc(result.name || '原始文件')}">下载原始文件</a>`
+        : '';
+      if (!result.ok) {
+        body.innerHTML = `<div class="pu-original-note warn">${esc(result.reason || '原始文件暂不可查看')}</div>`;
+        return;
+      }
+      if (result.kind === 'docx') {
+        body.innerHTML = `
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <span class="badge">Word原件排版预览</span>
+            <span class="badge warn" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
+            <span class="hint">${esc(result.name || '原始 DOCX')}</span>
+            <span class="spacer"></span>${fileLink}
+          </div>
+          <div class="pu-original-note">下面的页面由本机浏览器根据原始 DOCX 的排版信息呈现，原始文件不会被修改，也不会上传到第三方。不同电脑的字体和 Word 版本可能造成细微差异。</div>
+          <div class="pu-docx-preview" data-docx-original-preview><span class="hint">正在呈现 Word 原件页面…</span></div>`;
+        const preview = body.querySelector('[data-docx-original-preview]');
+        try {
+          const rendered = await renderDocxOriginal(d, preview, {
+            onPageSelect: async (page, nextPages) => {
+              try {
+                const next = Array.isArray(nextPages) ? nextPages : [page];
+                await proof.update(d.id, {
+                  sourcePages: next,
+                  sourcePage: next[0] ?? null,
+                  sourceMappingStatus: next.length ? 'teacher-confirmed' : 'pending',
+                });
+                const fresh = await proof.get(d.id);
+                const index = state.list.findIndex((item) => item.id === d.id);
+                if (index >= 0) state.list[index] = fresh;
+                root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                  const mapping = sourceMappingOf(fresh);
+                  badge.textContent = mapping.label;
+                  badge.classList.toggle('ok', mapping.state === 'confirmed');
+                  badge.classList.toggle('bad', mapping.state === 'missing');
+                  badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+                });
+                toast(next.length
+                  ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
+                  : '已取消这道题的 Word 原页定位；原文件没有被修改');
+                return true;
+              } catch (error) { toastError(error); return false; }
+            },
+          });
+          const note = body.querySelector('.pu-original-note');
+          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。`;
+        } catch (error) {
+          preview.innerHTML = `<div class="pu-original-note warn">${esc(humanError(error, 'Word 页面呈现失败'))}。仍可下载原始 DOCX，在 Word 中查看。</div>`;
+        }
+        return;
+      }
+      let selectedPages = new Set(
+        d.sourceMappingStatus === 'teacher-confirmed'
+          ? (Array.isArray(d.sourcePages) && d.sourcePages.length ? d.sourcePages.map(Number)
+            : Number(d.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+          : [],
+      );
+      let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
+      body.innerHTML = `
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
+          <span class="hint">${esc(result.name || '原始文件')}</span>
+          ${result.kind === 'pdf' ? `<label class="hint">查看原件第 <select data-original-page-picker>${Array.from({ length: result.pageCount }, (_, i) => `<option value="${i + 1}" ${i + 1 === currentPage ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> 页（可切换整份 PDF）</label>` : ''}
+          <span class="spacer"></span>
+          ${fileLink}
+        </div>
+        <div class="pu-original-note">${result.kind === 'pdf' ? '页码识别结果只作参考。可切换任意原件页，逐页标记本题所在页；跨页题可标记多个页面。' : '这是导入的原始图片；可确认本题对应这张原图。'}</div>
+        <div class="pu-original-pages" data-original-page-host></div>`;
+      const pageHost = body.querySelector('[data-original-page-host]');
+      const paintPages = (pages) => {
+        pageHost.innerHTML = pages.map((page) => `
+          <figure class="pu-original-page">
+            <figcaption>原件第 ${page.page} 页</figcaption>
+            <img src="${esc(page.image)}" alt="原件第 ${page.page} 页" loading="lazy" data-original-zoom="${page.page}">
+            <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button class="btn btn-xs" data-original-page-mark="${page.page}">${selectedPages.has(page.page) ? '取消本题原页标记' : '标记为本题原页'}</button>
+              <button class="btn btn-xs" data-source-manual-map="${page.page}">框选本页题目位置</button>
+            </div>
+          </figure>`).join('');
+        pageHost.querySelectorAll('[data-original-zoom]').forEach((img) => {
+          img.addEventListener('click', () => openImageZoom({
+            title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
+            src: img.src, width: '1200px', zoomable: true,
+          }));
+        });
+        pageHost.querySelectorAll('[data-original-page-mark]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.originalPageMark);
+            const next = new Set(selectedPages);
+            if (next.has(page)) next.delete(page); else next.add(page);
+            const ordered = [...next].sort((a, b) => a - b);
+            button.disabled = true;
+            try {
+              const cropPage = Number(d.sourceCropPage ?? d.page);
+              const keepCrop = Boolean(d.sourceCrop) && ordered.includes(cropPage);
+              await proof.update(d.id, {
+                sourcePages: ordered,
+                sourcePage: ordered[0] ?? null,
+                sourceMappingStatus: ordered.length ? 'teacher-confirmed' : 'pending',
+                ...(!keepCrop ? { sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null } : {}),
+              });
+              selectedPages = next;
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              if (!keepCrop) {
+                slot.querySelector('.pu-crop')?.remove();
+                root.querySelector('.proof-unified')?.classList.add('no-crop');
+              }
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+              });
+              pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
+                const selected = selectedPages.has(Number(item.dataset.originalPageMark));
+                item.textContent = selected ? '取消本题原页标记' : '标记为本题原页';
+                item.classList.toggle('btn-primary', selected);
+              });
+              toast(ordered.length
+                ? `已确认原件第 ${ordered.join('、')} 页与这道题对应`
+                : '已取消原件页定位；原件仍完整保留');
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) button.disabled = false;
+            }
+          });
+        });
+        pageHost.querySelectorAll('[data-source-manual-map]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.sourceManualMap);
+            button.disabled = true;
+            const oldText = button.textContent;
+            button.textContent = '正在打开框选…';
+            try {
+              const shot = await recropSourceForDraft(d, { page });
+              if (!shot) return;
+              const ordered = [...new Set([...selectedPages, page])].sort((a, b) => a - b);
+              await proof.update(d.id, {
+                sourceCrop: shot.image,
+                sourceCropPage: shot.page ?? page,
+                sourceFileName: shot.sourceName || d.sourceFileName || result.name || '',
+                sourceCropVersion: SOURCE_CROP_VERSION,
+                sourcePage: ordered[0],
+                sourcePages: ordered,
+                sourceMappingStatus: 'teacher-confirmed',
+                bbox: shot.box ?? null,
+              });
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              slot.dataset.cropFor = '';
+              mountSourceCropCard(root, fresh);
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+              });
+              toast(`已保存老师确认的原件第 ${page} 页位置；原始文件没有被修改`);
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) { button.disabled = false; button.textContent = oldText; }
+            }
+          });
+        });
+      };
+      paintPages(result.pages);
+      body.querySelector('[data-original-page-picker]')?.addEventListener('change', async (event) => {
+        const page = Number(event.currentTarget.value);
+        currentPage = page;
+        const picker = event.currentTarget;
+        picker.disabled = true;
+        try {
+          const next = await originalPagesOf(d, { pageOverride: page });
+          if (!next.ok) throw new Error(next.reason || '原件页面呈现失败');
+          paintPages(next.pages);
+        } catch (error) {
+          toastError(error);
+        } finally {
+          if (picker.isConnected) picker.disabled = false;
+        }
+      });
+    } catch (error) {
+      if (body.isConnected) body.innerHTML = `<div class="pu-original-note warn">原始文件读取失败：${esc(humanError(error, '未知原因'))}</div>`;
+    }
+  }
+
   /**
    * 双轨呈现：原页切图 + 来源锚点。
    * 只把原卷那道题物理切下来摆在这里；绝不拿图覆盖文字，左边照旧点字就改。
@@ -665,8 +881,9 @@ export async function render(el) {
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
     if (!d?.sourceCrop) {
       slot.innerHTML = ''; slot.dataset.cropFor = '';
-      slot.hidden = true;
+      slot.hidden = false;
       unified?.classList.add('no-crop');
+      mountOriginalSourcePanel(root, d);
       return;
     }
     slot.hidden = false;
@@ -700,13 +917,14 @@ export async function render(el) {
           <span class="badge">${esc(file)}</span>
           ${page ? `<span class="badge">第 ${page} 页</span>` : ''}
           ${bbox ? `<span class="badge" title="原页坐标 [x1,y1,x2,y2]">${esc(bbox)}</span>` : ''}
-          <span class="badge ok">来源锚点已挂</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}">${sourceMappingOf(d).label}</span>
         </div>
       </div>`;
     const zoom = () => openImageZoom({
       title: `第 ${no || '?'} 题原卷切图 · ${file}`,
       src: d.sourceCrop, width: '1200px', zoomable: true,
     });
+    mountOriginalSourcePanel(root, d);
     slot.querySelector('[data-source-crop-zoom]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-zoom-btn]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-compare]')?.addEventListener('click', () => {
@@ -734,6 +952,7 @@ export async function render(el) {
           sourceCropPage: shot.page ?? d.page ?? null,
           sourceFileName: shot.sourceName || d.sourceFileName || '',
           sourceCropVersion: SOURCE_CROP_VERSION,
+          sourceMappingStatus: 'teacher-confirmed',
           bbox: shot.box ?? d.bbox ?? null,
         });
         const fresh = await proof.get(d.id);
@@ -954,7 +1173,7 @@ export async function render(el) {
         ${d.part ? `<span class="badge">${esc(d.part.includes('非选择') ? '卷二·主观' : '卷一·客观')}</span>` : ''}
         <span class="badge tier-${fc.tier}" title="题干/选项/答案分别打分后的总可信度；高≥${fc.thresholds.high}、中≥${fc.thresholds.low}、低&lt;${fc.thresholds.low}">可信度 ${fc.overall} · ${{ high: '高', mid: '中', low: '低' }[fc.tier]}档</span>
         ${d.source ? `<span class="badge">${esc(d.source)}</span>` : ''}
-        ${d.sourceCrop ? '<span class="badge ok" title="这道题有原页裁图">原页已存</span>' : hasSourceDocument(d) ? '<span class="badge warn" title="原始文件已保存；Word 文件目前不生成逐页截图，PDF 可打开原页">原件已存 · 暂无页图</span>' : '<span class="badge bad" title="没有原件或原页证据，请补传原卷">缺原页</span>'}
+${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" data-source-mapping-badge title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
         ${(d.mergedFrom ?? []).length ? `<span class="badge warn" title="原本是两条（跨页被切开），已合并成一道">合并 ${d.mergedFrom.length} 处</span>` : ''}
         <span data-page-slot></span>
         <span data-cross-slot></span>
@@ -970,9 +1189,14 @@ export async function render(el) {
           const score = Number(x.__riskScore ?? 0);
           const risky = score > 0 || Boolean(x.flagged) || (state.issues.get(x.id) ?? []).length > 0;
           const src = typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:') ? x.sourceCrop : '';
-          const noPageImage = src ? '' : (hasSourceDocument(x) ? '原件已存，但没有页图' : '缺原件');
-          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
-            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${hasSourceDocument(x) ? '无页图' : '缺原件'}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
+          const mapping = sourceMappingOf(x);
+          const noPageImage = src ? '' : (mapping.state === 'missing' ? '缺原件'
+            : mapping.state === 'pending' ? '原件已存，题目位置待定位'
+              : mapping.state === 'confirmed' ? '原件页已定位' : '自动定位待核对');
+          const thumbLabel = mapping.state === 'confirmed' && (x.sourcePage || x.sourcePages?.length)
+            ? 'Word原页已定位' : mapping.state === 'pending' ? '待定位' : mapping.state === 'missing' ? '缺原件' : '无切图';
+          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" data-draft-id="${esc(String(x.id))}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
+            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${thumbLabel}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
       </div>` : ''}
 
@@ -985,13 +1209,13 @@ export async function render(el) {
         // 演示页四项检查清单的真实版本：题干 / 疑点 / 原页凭证 / 答案来源
         const hasStem = Boolean(String(d.stem ?? '').trim());
         const issuesN = (state.issues.get(d.id) ?? []).length;
-        const hasCrop = Boolean(d.sourceCrop) || hasSourceDocument(d);
+        const hasOriginal = hasSourceDocument(d);
         const hasAnswer = Boolean(String(d.answer ?? '').trim());
         const cell = (ok, label) => `<span class="dm-check ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '!'} ${label}</span>`;
         return `<div class="dm-checklist">
           ${cell(hasStem, '题干')}
           ${cell(!issuesN, issuesN ? `疑点 ${issuesN}` : '公式/疑点')}
-          ${cell(hasCrop, hasCrop ? '原页凭证' : '缺原页')}
+          ${cell(hasOriginal, hasOriginal ? '原件已存' : '缺原件')}
           ${cell(hasAnswer, hasAnswer ? '答案' : '答案待补')}
         </div>`;
       })()}

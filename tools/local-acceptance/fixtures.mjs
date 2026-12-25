@@ -62,19 +62,42 @@ function zipStored(entries) {
 const xml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function makeDocx() {
-  const lines = [
-    '一、合成 DOCX 导入验收',
-    '1. LOCAL_DOCX_ACCEPTANCE_TOKEN 已知 x=2，求 x 的值。',
-    'A. 1', 'B. 2', 'C. 3', 'D. 4', '答案：B', '解析：代入可得 x=2。',
-  ];
-  const paragraphs = lines.map((line) => '<w:p><w:r><w:t xml:space="preserve">' + xml(line) + '</w:t></w:r></w:p>').join('');
+  const p = (line) => '<w:p><w:r><w:t xml:space="preserve">' + xml(line) + '</w:t></w:r></w:p>';
+  const table = '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>' +
+    '<w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/>' +
+    '<w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/>' +
+    '<w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/>' +
+    '</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2500"/><w:gridCol w:w="2500"/></w:tblGrid>' +
+    '<w:tr><w:tc>' + p('表格：项目') + '</w:tc><w:tc>' + p('数值') + '</w:tc></w:tr>' +
+    '<w:tr><w:tc>' + p('LOCAL_DOCX_TABLE_TOKEN') + '</w:tc><w:tc>' + p('2') + '</w:tc></w:tr></w:tbl>';
+  const image = '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+    '<wp:extent cx="457200" cy="457200"/><wp:docPr id="1" name="synthetic-blue-square"/>' +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="image1.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="rIdImage"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="457200" cy="457200"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
+    '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+  const formula = '<w:p><m:oMath><m:r><m:t>x+1=3</m:t></m:r></m:oMath></w:p>';
+  const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  const document = [
+    p('一、原件双栏校对自动验收'),
+    p('91. LOCAL_DOCX_ACCEPTANCE_TOKEN 已知 x=2，求 x 的值。'),
+    formula, table, image,
+    pageBreak,
+    p('LOCAL_DOCX_CROSS_PAGE_TOKEN 本题第二页的补充条件。'),
+    p('A. 1'), p('B. 2'), p('C. 3'), p('D. 4'),
+    p('答案：B'), p('解析：代入可得 x=2。'),
+  ].join('');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGMQSbnzHx9mGBkKAFFclMFUzEiKAAAAAElFTkSuQmCC', 'base64');
   return zipStored({
-    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
     '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-    'word/document.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + paragraphs + '<w:sectPr/></w:body></w:document>',
+    'word/_rels/document.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+    'word/document.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>' + document + '<w:sectPr/></w:body></w:document>',
+    'word/media/image1.png': png,
   });
 }
-
 function makeXlsx() {
   const values = ['题号', '题干', 'A', 'B', 'C', 'D', '答案', '解析',
     '1', 'LOCAL_XLSX_ACCEPTANCE_TOKEN 求 x+1 的值。', '1', '2', '3', '4', 'B', '代入得到 2。'];
