@@ -54,7 +54,7 @@ export async function handleAdmin(req, res, url) {
     if (!b.name || !b.username) return json(res, 400, { ok: false, error: 'missing_fields' });
     const username = normalizeUsername(b.username);
     if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
-    const pass = String(b.password || initialPassword());
+    const pass = b.password == null || b.password === '' ? initialPassword() : b.password;
     if (!validPassword(pass)) return json(res, 400, { ok: false, error: 'weak_password' });
     if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
     const u = users.add({

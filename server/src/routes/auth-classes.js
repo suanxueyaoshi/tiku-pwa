@@ -68,7 +68,7 @@ export async function handleAuthClasses(req, res, url) {
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
     const username = normalizeUsername(b.username);
     if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
-    if (!validPassword(String(b.password))) return json(res, 400, { ok: false, error: 'weak_password' });
+    if (!validPassword(b.password)) return json(res, 400, { ok: false, error: 'weak_password' });
     if (!sameSecret(b.code, ADMIN_BOOTSTRAP_CODE)) return json(res, 403, { ok: false, error: 'invalid_bootstrap_code' });
     if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
     const admin = users.add({
@@ -85,7 +85,7 @@ export async function handleAuthClasses(req, res, url) {
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
     const username = normalizeUsername(b.username);
     if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
-    if (!validPassword(String(b.password))) return json(res, 400, { ok: false, error: 'weak_password' });
+    if (!validPassword(b.password)) return json(res, 400, { ok: false, error: 'weak_password' });
     // 老师注册默认不再完全开放：部署方设置邀请码；生产环境没有邀请码时只允许首个老师完成初始化。
     if (INVITE_CODE) {
       if (!sameSecret(b.inviteCode, INVITE_CODE)) return json(res, 403, { ok: false, error: 'invalid_invite' });
