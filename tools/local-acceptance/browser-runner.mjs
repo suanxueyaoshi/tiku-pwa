@@ -109,7 +109,7 @@ async function ensureTeacherSession() {
   if (!ok) throw new Error('temporary teacher/admin session is not active');
 }
 async function pendingDrafts() {
-  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
+  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, no:d.no, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
 }
 async function offlineDraftRows() {
   return cdp.evaluate("(async () => { const db=await new Promise((resolve,reject)=>{ const r=indexedDB.open('tiku'); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); }); try { return await new Promise((resolve,reject)=>{ const tx=db.transaction(['draft'],'readonly'); const q=tx.objectStore('draft').getAll(); q.onsuccess=()=>resolve(q.result.map(d=>({stem:d.stem,status:d.status}))); q.onerror=()=>reject(q.error); }); } finally { db.close(); } })()");
@@ -209,6 +209,35 @@ try {
   if (!docxDraft || !docxDraft.sourceDocId) throw new Error('DOCX import did not create a source-linked draft');
   pass('synthetic DOCX file upload, local parse and source-linked draft');
 
+  // Original DOCX: verify two rendered pages, formula, table, image, and persisted multi-page mapping.
+  stage = 'DOCX original-source dual-pane preview';
+  await navigate('#proof');
+  rows = await pendingDrafts();
+  const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
+  if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
+  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
+  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,tables:r.querySelectorAll('table').length,math:r.querySelectorAll('math').length}; })()"),
+    'rich DOCX original page preview');
+  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.tables < 1 || richDocx.math < 1) {
+    throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
+  }
+  const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
+  if (docxMarks !== 2) throw new Error('DOCX preview did not expose both original page markers');
+  await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[0]?.click(); })()");
+  const docxMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(docxDraft.id)}); return {pages:d.sourcePages || [],status:d.sourceMappingStatus}; })()`;
+  await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1)), 'first DOCX page mapping save');
+  await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[1]?.click(); })()");
+  await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1) && v.pages.includes(2)), 'cross-page DOCX mapping save');
+  await cdp.send('Page.reload');
+  await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'DOCX original preview after reload');
+  const restoredDocx = await cdp.evaluate(docxMapping);
+  const restoredMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
+  if (restoredDocx.status !== 'teacher-confirmed' || restoredDocx.pages.join(',') !== '1,2'
+      || restoredMarks.some((label) => !label.includes('取消本题原页'))) {
+    throw new Error('DOCX original-page mapping did not survive reload: ' + JSON.stringify({ restoredDocx, restoredMarks }));
+  }
+  pass('DOCX original preview: two pages, formula, table, image, multi-page mark and reload persistence');
+
   // XLSX: open the actual Excel import dialog and use its file picker + column mapper + import action.
   stage = 'XLSX import dialog';
   await navigate('#import');
@@ -235,6 +264,26 @@ try {
   }
   pass('synthetic two-page PDF: vector box detection and browser canvas crop');
 
+  // PDF original source: store the repository's synthetic two-page PDF as a disposable source record.
+  stage = 'PDF original-source page navigation';
+  const pdfDraftId = await cdp.evaluate("(async () => { const data=await import('/src/modules/data/index.js'); const p=await import('/src/modules/proof/index.js'); const b64=" + JSON.stringify(pdfBase64) + "; const bytes=atob(b64); const source=await data.put('sourceDoc',{kind:'pdf',name:'LOCAL_PDF_SOURCE_NAV.pdf',dataUrl:'data:application/pdf;base64,'+b64,size:bytes.length}); const made=await p.addDrafts([{no:'92',stem:'LOCAL_PDF_SOURCE_NAV_TOKEN 原件页导航验收题。',subject:'math',page:1,pageEnd:1,sourceDocId:source.id}]); return made.ids[0]; })()");
+  if (!pdfDraftId) throw new Error('synthetic PDF source-linked draft was not created');
+  await navigate('#proof');
+  rows = await pendingDrafts();
+  const pdfIndex = rows.findIndex((d) => d.id === pdfDraftId);
+  if (pdfIndex < 0) throw new Error('synthetic PDF draft is missing from review queue');
+  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(pdfIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
+  const pageOptions = await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.options.length || 0"), 'PDF original page selector');
+  if (pageOptions !== 2) throw new Error('PDF original page selector did not expose all pages: ' + pageOptions);
+  await cdp.evaluate("(() => { const s=document.querySelector('[data-original-page-picker]'); s.value='2'; s.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.isConnected"), 'PDF page 2 original render');
+  await click('[data-original-page-mark="2"]');
+  const pdfMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(pdfDraftId)}); return {pages:d.sourcePages || [],page:d.sourcePage,status:d.sourceMappingStatus}; })()`;
+  await waitFor(() => cdp.evaluate(pdfMapping).then((v) => v.status === 'teacher-confirmed' && v.page === 2 && v.pages.includes(2)), 'PDF page 2 mapping save');
+  await cdp.send('Page.reload');
+  await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.value === '2'"), 'PDF confirmed page after reload');
+  pass('PDF original source: all-page navigation, manual page confirmation and reload persistence');
+
   // Save/reopen: verify every synthetic route survived a full browser page reload.
   stage = 'save and reopen';
   await navigate('#proof');
@@ -242,7 +291,7 @@ try {
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'reopened review screen', 45000);
   rows = await pendingDrafts();
-  for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN']) {
+  for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_DOCX_CROSS_PAGE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN', 'LOCAL_PDF_SOURCE_NAV_TOKEN']) {
     if (!rows.some((d) => String(d.stem).includes(token))) throw new Error('draft did not survive reload: ' + token);
   }
   pass('IndexedDB draft persistence across page reload');
