@@ -369,7 +369,7 @@ function fail(code, message) {
     requireInternal('account', capability);
     if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能修改账号');
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail('E_VALIDATION', '账号修改内容无效');
-    const allowed = new Set(['role', 'status', 'quota', 'name', 'classIds', 'studentNo']);
+    const allowed = new Set(['role', 'status', 'quota', 'name', 'studentNo']);
     if (Object.keys(patch).some((key) => !allowed.has(key))) throw fail('E_FORBIDDEN', '账号字段不允许通过此入口修改');
     if (patch.role !== undefined && !['admin', 'teacher', 'student'].includes(patch.role)) throw fail('E_VALIDATION', '账号角色无效');
     if (patch.status !== undefined && !['active', 'disabled'].includes(patch.status)) throw fail('E_VALIDATION', '账号状态无效');

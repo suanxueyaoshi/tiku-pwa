@@ -84,6 +84,8 @@ await test('最后管理员保护不能被角色修改、通用写入、硬删�
   await assert.rejects(() => data.hardDelete('audit', 'any-audit'), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardPut('class', { id: 'any-class', ownerId: adminId }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.hardPut('audit', { id: 'any-audit', ownerId: adminId }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('attempt', { id: 'student-attempt', ownerId: 'student-x' }), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => data.hardPut('assignmentSubmission', { id: 'student-submission', ownerId: 'student-x' }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.restorePut('user', { id: adminId, role: 'teacher', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
   await assert.rejects(() => data.restorePut('user', { id: 'forged-admin', role: 'admin', status: 'active' }), (e) => e.code === 'E_FORBIDDEN');
   const rawUsers = await data.exportRowsRaw('user');
