@@ -15,3 +15,53 @@ export function sourceMappingOf(d = {}) {
   if (hasCrop) return { state: 'automatic', label: '自动定位 · 请核对' };
   return { state: 'pending', label: '原件已存 · 待定位' };
 }
+
+
+/**
+ * 合并两道草稿的原件定位。只有两边都能证明来自同一份原件，才合并页码/裁切图；
+ * 来源身份缺失也视为无法证明相同，宁可要求老师重新定位，不猜测。
+ */
+export function mergeSourceMapping(a = {}, b = {}) {
+  const sourceA = String(a.sourceDocId || a.source_file || '').trim();
+  const sourceB = String(b.sourceDocId || b.source_file || '').trim();
+  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  const pagesOf = (d) => [
+    ...(Array.isArray(d.sourcePages) ? d.sourcePages : []),
+    ...(d.sourcePage ? [d.sourcePage] : []),
+  ].map(Number).filter((page) => Number.isInteger(page) && page > 0);
+  const sourcePages = sameSource
+    ? [...new Set([...pagesOf(a), ...pagesOf(b)])].sort((x, y) => x - y)
+    : [];
+  const mapped = (d) => d.sourceMappingStatus === 'teacher-confirmed'
+    || (d.sourceMappingStatus !== 'pending' && Boolean(d.sourceCrop));
+  const sourceMappingStatus = sameSource
+    && a.sourceMappingStatus === 'teacher-confirmed'
+    && b.sourceMappingStatus === 'teacher-confirmed'
+    && (sourcePages.length > 0 || a.sourceCrop || b.sourceCrop)
+      ? 'teacher-confirmed'
+      : sameSource && mapped(a) && mapped(b) ? 'automatic' : 'pending';
+  const sourceCrop = sameSource ? (a.sourceCrop || b.sourceCrop || '') : '';
+  return {
+    sourceDocId: sameSource ? (a.sourceDocId || b.sourceDocId || '') : (a.sourceDocId || ''),
+    source_file: sameSource ? (a.source_file || b.source_file || '') : (a.source_file || ''),
+    sourcePage: sourcePages[0] ?? null,
+    sourcePages,
+    sourceMappingStatus,
+    sourceCrop,
+    sourceCropPage: sourceCrop ? (a.sourceCrop ? a.sourceCropPage : b.sourceCropPage) ?? null : null,
+    // 不同来源合并后，旧框选只代表其中一半，不能继续展示成整道题的定位。
+    bbox: sameSource ? (a.bbox ?? b.bbox ?? null) : null,
+  };
+}
+
+/** 拆题会改变题目覆盖的文字范围；原定位不再能证明对应任一新题，双方都退回待定位。 */
+export function splitSourceMapping() {
+  return {
+    sourcePage: null,
+    sourcePages: [],
+    sourceMappingStatus: 'pending',
+    sourceCrop: '',
+    sourceCropPage: null,
+    bbox: null,
+  };
+}
