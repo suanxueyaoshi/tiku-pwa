@@ -56,18 +56,7 @@ export async function get(classId) {
 
 /** 学生输班级码进来时用：只回名单，绝不含成绩 */
 export async function resolveByCode(code) {
-  const c = normalizeCode(code);
-  if (!isCodeValid(c)) throw fail('E_AUTH', MSG.codeInvalid);
-  await data.open();
-  // 登录前专用解析：返回本班名单，但只限进班流程内部使用，不含成绩。
-  const cls = await data.resolveClassByJoinCode(c);
-  if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
-  return {
-    id: cls.id,
-    name: cls.name,
-    grade: cls.grade,
-    members: (cls.members ?? []).map((m) => ({ studentId: m.studentId, name: m.name, studentNo: m.studentNo })),
-  };
+  return auth.resolveStudentRoster(code);
 }
 
 /* ---------------- 写 ---------------- */

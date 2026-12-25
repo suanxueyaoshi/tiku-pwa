@@ -169,6 +169,30 @@ export async function loginTeacher({ account, password }) {
   return { user: { id: user.id, name: user.name, role: user.role }, session: await startSession(user) };
 }
 
+/* ---------------- 登录前的最少名单查询 ---------------- */
+
+/**
+ * 学生登录页只需要班级名称和可供点选的学生名单。
+ * 通过认证模块内部授权读取，绝不把通用 class 表或邀请码交给页面。
+ */
+export async function resolveStudentRoster(joinCode) {
+  await data.open();
+  const code = normalizeCode(joinCode);
+  if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
+  const cls = await data.resolveClassByJoinCode(code, INTERNAL_AUTH);
+  if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
+  return {
+    id: cls.id,
+    name: cls.name,
+    grade: cls.grade ?? '',
+    members: (cls.members ?? []).map((m) => ({
+      studentId: m.studentId,
+      name: m.name,
+      studentNo: m.studentNo ?? '',
+    })),
+  };
+}
+
 /* ---------------- 学生进班（班级码 + 名单点自己） ---------------- */
 
 export async function loginStudent({ joinCode, studentId }) {

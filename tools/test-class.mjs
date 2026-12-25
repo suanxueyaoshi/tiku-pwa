@@ -42,6 +42,9 @@ await test('resolveByCode：只回名单，不含成绩字段', async () => {
   const out = await klass.resolveByCode(c.joinCode);
   assert.equal(out.members.length, 3);
   assert.equal(JSON.stringify(out).includes('score'), false);
+  assert.equal(out.joinCode, undefined, '名单查询不能返回邀请码');
+  assert.equal(out.teacherIds, undefined, '名单查询不能返回教师内部归属');
+  assert.deepEqual(Object.keys(out.members[0]).sort(), ['name', 'studentId', 'studentNo']);
 });
 
 await test('班级码归一化：带横杠、小写、空格都能用', async () => {
