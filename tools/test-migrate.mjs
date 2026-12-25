@@ -26,6 +26,17 @@ await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 console.log('\nmigrate 模块测试\n');
 
 let backup;
+const extraBackupRows = {
+  template: { id: 'backup-template', title: '备份模板', marker: 'from-backup' },
+  practice: { id: 'backup-practice', title: '备份练习', marker: 'from-backup' },
+  draft: { id: 'backup-draft', title: '备份草稿', marker: 'from-backup' },
+  sourceDoc: { id: 'backup-source', name: '备份原文档', dataUrl: 'data:text/plain;base64,QQ==', marker: 'from-backup' },
+  textbook: { id: 'backup-textbook', name: '备份课本', dataUrl: 'data:text/plain;base64,Qg==', marker: 'from-backup' },
+  paperVersion: { id: 'backup-paper-version', paperId: 'paper-archive-source', version: 1, marker: 'from-backup' },
+  boardNote: { id: 'backup-board-note', title: '备份板书', marker: 'from-backup' },
+  paperArchive: { id: 'backup-paper-archive', title: '备份整卷', items: [], marker: 'from-backup' },
+  settings: { id: 'cart', ids: ['backup-question'], marker: 'from-backup' },
+};
 
 await test('准备：建 3 道题 + 1 张卷', async () => {
   for (const s of ['集合运算', '函数单调性', '导数综合']) {
@@ -73,6 +84,10 @@ await test('回收站永久删除：题目物理删除时同步清除检索索�
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
 
+await test('准备：扩展资料表也必须进入备份', async () => {
+  for (const [table, row] of Object.entries(extraBackupRows)) await data.put(table, row);
+});
+
 await test('导出：返回 zip 字节 + 清单', async () => {
   backup = await migrate.exportBackup({ label: '第一次备份' });
   assert.ok(backup.bytes.length > 1000);
@@ -80,6 +95,9 @@ await test('导出：返回 zip 字节 + 清单', async () => {
   assert.equal(backup.manifest.counts.question, 3);
   assert.equal(backup.manifest.counts.paper, 1);
   assert.equal(backup.manifest.counts.assignment, 1, '作业要进备份清单');
+  for (const table of Object.keys(extraBackupRows)) {
+    assert.ok(backup.manifest.counts[table] >= 1, `${table} 必须进入完整备份清单`);
+  }
   assert.ok(backup.manifest.checksum);
 });
 
@@ -166,6 +184,10 @@ await test('拒绝缺失校验码的旧式/伪造备份', async () => {
 });
 
 await test('恢复：抹掉全部数据后能从备份还原', async () => {
+  // 模拟备份后这些扩展资料又被修改；恢复必须还原备份时的原始版本。
+  for (const [table, row] of Object.entries(extraBackupRows)) {
+    await data.put(table, { id: row.id, marker: 'changed-after-export' });
+  }
   // 模拟"清缓存"
   for (const t of ['paper', 'question']) {
     const rows = (await data.list(t, { limit: 1000, includeDeleted: true })).rows;
@@ -178,6 +200,10 @@ await test('恢复：抹掉全部数据后能从备份还原', async () => {
   assert.equal(r.ok, true);
   assert.equal(r.restored.question, 3);
   assert.equal(r.restored.paper, 1);
+  for (const [table, row] of Object.entries(extraBackupRows)) {
+    const restoredRow = await data.get(table, row.id);
+    assert.equal(restoredRow?.marker, 'from-backup', `${table} 必须恢复到备份时的内容`);
+  }
   const restoredQuestions = (await data.list('question', { limit: 1000 })).rows;
   for (const q of restoredQuestions) {
     const doc = await data.get('searchDoc', q.id);
