@@ -326,7 +326,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     optionImages: mergeOptionImages(a.optionImages, b.optionImages),
     formulaImages: [...(a.formulaImages ?? []), ...(b.formulaImages ?? [])],
     tables: [...(a.tables ?? []), ...(b.tables ?? [])],
-    page: a.page ?? b.page ?? null,
+    page: Math.min(...[a.page, b.page].map(Number).filter((n) => Number.isInteger(n) && n > 0)) || a.page || b.page || null,
+    pageEnd: Math.max(...[a.pageEnd ?? a.page, b.pageEnd ?? b.page].map(Number).filter((n) => Number.isInteger(n) && n > 0)) || a.pageEnd || b.pageEnd || a.page || b.page || null,
     confidence: Math.min(Number(a.confidence ?? 100) || 100, Number(b.confidence ?? 100) || 100),
     flagNote: reason ? `已合并第 ${b.page ?? '?'} 页的续写：${reason}` : (a.flagNote ?? ''),
     mergedFrom: [...(a.mergedFrom ?? []), {
