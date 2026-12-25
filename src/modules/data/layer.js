@@ -950,7 +950,12 @@ function fail(code, message) {
     }
     const base = await need().get('user', id);
     if (!base) throw fail('E_NOT_FOUND', '没有这个账号');
-    await need().put('user', { ...base, ...patch, id });
+    const credentialChanged = Object.prototype.hasOwnProperty.call(patch, 'passwordHash');
+    await need().put('user', {
+      ...base, ...patch, id,
+      credentialEpoch: (Number(base.credentialEpoch) || 0) + (credentialChanged ? 1 : 0),
+      updatedAt: Date.now(),
+    });
     return true;
   }
   

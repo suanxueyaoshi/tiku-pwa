@@ -133,6 +133,7 @@ async function startSession(user) {
     id: KEY, v: 1,
     userId: user.id, role: user.role, name: user.name,
     mustChangePassword: Boolean(user.mustChangePassword),
+    credentialEpoch: Number(user.credentialEpoch) || 0,
     expiresAt: Date.now() + SESSION_DAYS * DAY,
     createdAt: Date.now(),
   };
@@ -215,6 +216,7 @@ export async function loginStudent({ joinCode, studentId }) {
     session = {
       id: KEY, v: 1, userId: studentId, role: 'student', name: member.name,
       mustChangePassword: false,
+      credentialEpoch: 0,
       expiresAt: Date.now() + SESSION_DAYS * DAY,
       createdAt: Date.now(),
     };
@@ -224,6 +226,7 @@ export async function loginStudent({ joinCode, studentId }) {
     };
     data.setActor(INTERNAL_AUTH, { id: studentId, role: 'student', name: member.name });
     setCurrentSession(liteStudentSession);
+    announceAuthSessionChanged();
   } else {
     session = await startSession(
       { id: studentId, role: 'student', name: member.name, mustChangePassword: false },
@@ -250,6 +253,7 @@ export function exitLocalStudent() {
   };
   data.setActor(INTERNAL_AUTH, { id: out.user.id, role: 'teacher', name: out.user.name });
   setCurrentSession(out);
+  announceAuthSessionChanged();
   return out;
 }
 
@@ -279,7 +283,7 @@ export async function session() {
   const user = await data.getUserAuth(s.userId, INTERNAL_AUTH);
   if (!user || user.status !== 'active') { await logout(); return null; }
   // 改角色 / 改密码后，旧会话里存的 role 会与用户表不一致 → 立即失效
-  if (user.role !== s.role) { await logout(); return null; }
+  if (user.role !== s.role || Number(user.credentialEpoch || 0) !== Number(s.credentialEpoch || 0)) { await logout(); return null; }
 
   data.setActor(INTERNAL_AUTH, { id: user.id, role: user.role, name: user.name });
   const out = { user: { id: user.id, name: user.name, role: user.role, classIds: user.classIds ?? [] }, role: user.role, expiresAt: s.expiresAt, mustChangePassword: Boolean(user.mustChangePassword) };
@@ -313,6 +317,8 @@ export async function changePassword(oldPassword, newPassword) {
     passwordHash: await hashPassword(newPassword, salt),
     mustChangePassword: false,
   }, INTERNAL_AUTH);
+  // 改密后要求重新登录；清除共享会话并通知其他标签页立即撤销旧身份。
+  await logout();
   return { ok: true };
 }
 
@@ -332,6 +338,7 @@ export async function adminResetPassword(userId) {
     failedCount: 0,
     lockedUntil: 0,
   }, INTERNAL_AUTH);
+  announceAuthSessionChanged();
   return { initialPassword };
 }
 
