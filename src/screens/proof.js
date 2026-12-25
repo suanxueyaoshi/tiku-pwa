@@ -762,10 +762,13 @@ export async function render(el) {
             const ordered = [...next].sort((a, b) => a - b);
             button.disabled = true;
             try {
+              const cropPage = Number(d.sourceCropPage ?? d.page);
+              const keepCrop = Boolean(d.sourceCrop) && ordered.includes(cropPage);
               await proof.update(d.id, {
                 sourcePages: ordered,
                 sourcePage: ordered[0] ?? null,
                 sourceMappingStatus: ordered.length ? 'teacher-confirmed' : 'pending',
+                ...(!keepCrop ? { sourceCrop: '', sourceCropPage: null, bbox: null } : {}),
               });
               selectedPages = next;
               const fresh = await proof.get(d.id);
