@@ -696,13 +696,27 @@ export async function render(el) {
           const rendered = await renderDocxOriginal(d, preview, {
             onPageSelect: async (page) => {
               try {
-                await proof.update(d.id, { sourcePage: page, sourceMappingStatus: 'teacher-confirmed' });
+                const selected = (Array.isArray(d.sourcePages) ? d.sourcePages : (d.sourcePage ? [d.sourcePage] : [])).map(Number);
+                const next = selected.includes(page) ? selected.filter((item) => item !== page) : [...selected, page].sort((a, b) => a - b);
+                await proof.update(d.id, {
+                  sourcePages: next,
+                  sourcePage: next[0] ?? null,
+                  sourceMappingStatus: next.length ? 'teacher-confirmed' : 'pending',
+                });
                 const fresh = await proof.get(d.id);
                 const index = state.list.findIndex((item) => item.id === d.id);
                 if (index >= 0) state.list[index] = fresh;
                 const badge = body.querySelector('[data-source-mapping-badge]');
-                if (badge) badge.textContent = `老师已确认第 ${page} 页`;
-                toast(`已把 Word 第 ${page} 页标记为这道题的原件位置；原文件没有被修改`);
+                if (badge) badge.textContent = sourceMappingOf(fresh).label;
+                const buttons = preview.querySelectorAll('.pu-docx-page-mark');
+                buttons.forEach((button, index) => {
+                  const selectedNow = next.includes(index + 1);
+                  button.textContent = selectedNow ? '取消本题原页' : '标记为本题原页';
+                  button.classList.toggle('btn-primary', selectedNow);
+                });
+                toast(next.length
+                  ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
+                  : '已取消这道题的 Word 原页定位；原文件没有被修改');
               } catch (error) { toastError(error); }
             },
           });
