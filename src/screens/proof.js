@@ -705,8 +705,12 @@ export async function render(el) {
                 const fresh = await proof.get(d.id);
                 const index = state.list.findIndex((item) => item.id === d.id);
                 if (index >= 0) state.list[index] = fresh;
-                document.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
-                  badge.textContent = sourceMappingOf(fresh).label;
+                main.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                  const mapping = sourceMappingOf(fresh);
+                  badge.textContent = mapping.label;
+                  badge.classList.toggle('ok', mapping.state === 'confirmed');
+                  badge.classList.toggle('bad', mapping.state === 'missing');
+                  badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
                 });
                 toast(next.length
                   ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
@@ -781,8 +785,12 @@ export async function render(el) {
                 slot.querySelector('.pu-crop')?.remove();
                 root.querySelector('.proof-unified')?.classList.add('no-crop');
               }
-              document.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
-                badge.textContent = sourceMappingOf(fresh).label;
+              main.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
               });
               pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
                 const selected = selectedPages.has(Number(item.dataset.originalPageMark));
@@ -1158,7 +1166,7 @@ export async function render(el) {
         ${d.part ? `<span class="badge">${esc(d.part.includes('非选择') ? '卷二·主观' : '卷一·客观')}</span>` : ''}
         <span class="badge tier-${fc.tier}" title="题干/选项/答案分别打分后的总可信度；高≥${fc.thresholds.high}、中≥${fc.thresholds.low}、低&lt;${fc.thresholds.low}">可信度 ${fc.overall} · ${{ high: '高', mid: '中', low: '低' }[fc.tier]}档</span>
         ${d.source ? `<span class="badge">${esc(d.source)}</span>` : ''}
-${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
+${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" data-source-mapping-badge title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
         ${(d.mergedFrom ?? []).length ? `<span class="badge warn" title="原本是两条（跨页被切开），已合并成一道">合并 ${d.mergedFrom.length} 处</span>` : ''}
         <span data-page-slot></span>
         <span data-cross-slot></span>
