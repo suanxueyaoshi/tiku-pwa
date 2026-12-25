@@ -186,7 +186,7 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
   if (!docxVendorPromise) {
     docxVendorPromise = (async () => {
       await loadLocalScript('jszip.min.js');
-      await loadLocalScript('docx-preview.min.js');
+      await loadLocalScript('docx-preview.js');
       const cssUrl = new URL('../../vendor/docx-preview.css', import.meta.url).href;
       if (!document.querySelector('link[data-tiku-docx-css]')) {
         const link = document.createElement('link');
