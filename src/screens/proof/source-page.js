@@ -301,7 +301,7 @@ export async function openSourcePage(d, { onProgress } = {}) {
     toast('这份材料没有原文凭证（Word 导入没有页面图）；想核对内容可点「双通道互校」看未切题原文');
     return false;
   }
-  const label = pages.length > 1 ? `第 ${from}–${to} 页` : `第 ${from} 页`;
+  const label = pages.length > 1 ? `第 ${pages.join('、')} 页` : `第 ${from} 页`;
   if (doc.kind === 'image') {
     openImageZoom({ title: `${label} · ${doc.name}`, src: doc.dataUrl, width: '1100px', zoomable: true });
     return true;
