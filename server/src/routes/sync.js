@@ -3,9 +3,15 @@ import { json, readBody, auth, DATA_DIR } from './shared.js';
 import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync, unlinkSync, copyFileSync, rmSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { createHash } from 'node:crypto';
 import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit, classes, members } from '../store.js';
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
+async function sha256File(path) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
 const fileUploadLocks = new Map();
 const INCOMPLETE_UPLOAD_TTL_MS = process.env.NODE_ENV === 'test' && Number(process.env.FILE_UPLOAD_TTL_MS) > 0
   ? Number(process.env.FILE_UPLOAD_TTL_MS) : 24 * 60 * 60 * 1000;
@@ -207,7 +213,7 @@ export async function handleSync(req, res, url) {
         if (actual !== Number(row.size)) throw new Error('backup_attachment_size_mismatch');
         copyFileSync(source, join(attachmentDir, row.id));
         attachmentBytes += actual;
-        clean.files.push({ ...row, storageKey: 'files/' + row.id });
+        clean.files.push({ ...row, storageKey: 'files/' + row.id, backupSha256: await sha256File(source) });
       }
       const data = JSON.stringify(clean, null, 2);
       writeFileSync(file, data, { encoding: 'utf8', mode: 0o600 });
@@ -292,9 +298,13 @@ export async function handleSync(req, res, url) {
         const source = join(attachmentDir, row.id);
         const actual = statSync(source).size;
         if (actual !== Number(row.size)) return json(res, 400, { ok: false, error: 'bad_backup_attachment_size' });
+        if (!/^[0-9a-f]{64}$/i.test(String(row.backupSha256 || '')) || await sha256File(source) !== row.backupSha256) {
+          return json(res, 400, { ok: false, error: 'bad_backup_attachment_checksum' });
+        }
         const destination = join(filesRoot, row.id);
         copyFileSync(source, destination);
         row.storageKey = destination;
+        delete row.backupSha256;
       }
     } catch {
       return json(res, 400, { ok: false, error: 'backup_attachment_missing' });
