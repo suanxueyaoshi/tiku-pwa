@@ -118,6 +118,39 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
 }
 
 /**
+ * 返回待校对题目对应的原件页面预览。
+ * PDF 只渲染题目记录的页码范围；图片直接使用原图；DOCX 保留原文件并明确标记
+ * 当前浏览器没有可用的 Word 排版引擎，不能把抽取文本冒充原件页面。
+ */
+export async function originalPagesOf(d, { scale = 1.5, onProgress } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl) return { ok: false, reason: '原始文件没有保存', kind: '' };
+  if (doc.kind === 'image') {
+    return { ok: true, kind: 'image', name: doc.name, pages: [{ page: 1, image: doc.dataUrl }], originalDataUrl: doc.dataUrl };
+  }
+  if (doc.kind === 'pdf') {
+    const bytes = dataUrlToBytes(doc.dataUrl);
+    if (!bytes) return { ok: false, reason: '原始 PDF 文件无法读取', kind: 'pdf', name: doc.name };
+    const { pages: pageNumbers } = pageSpanOf(d);
+    const { renderPdfPage } = await import('../../modules/parser/pdf.js');
+    const pages = [];
+    for (const page of pageNumbers) {
+      onProgress?.(`正在呈现原件第 ${page} 页…`);
+      const image = await renderPdfPage(bytes, page, { scale }).catch(() => '');
+      if (image) pages.push({ page, image });
+    }
+    return pages.length
+      ? { ok: true, kind: 'pdf', name: doc.name, pages, originalDataUrl: doc.dataUrl }
+      : { ok: false, reason: '原始 PDF 页面呈现失败', kind: 'pdf', name: doc.name };
+  }
+  return {
+    ok: true, kind: 'docx', name: doc.name, pages: [],
+    originalDataUrl: doc.dataUrl,
+    reason: '已保存原始 Word 文件；当前浏览器尚无 Word 排版引擎，不能生成忠于原排版的页面图。',
+  };
+}
+
+/**
  * 打开这一题所在的原始页面。
  * 跨页题（一道题排到两页）会一次渲染 [page, pageEnd]，上下拼成一张，
  * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
