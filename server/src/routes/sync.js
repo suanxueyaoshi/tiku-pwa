@@ -1,6 +1,6 @@
 // 同步域路由：题目 push/pull、在线状态、文件分片上传、备份与恢复。
 import { json, readBody, auth, DATA_DIR } from './shared.js';
-import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync, unlinkSync } from 'node:fs';
+import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync, unlinkSync, copyFileSync, rmSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, validSnapshot, audit, classes, members } from '../store.js';
@@ -186,14 +186,40 @@ export async function handleSync(req, res, url) {
     const id = uid(); const dir = join(DATA_DIR, 'backups'); mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { chmodSync(dir, 0o700); } catch { /* Windows 上尽力而为 */ }
     const file = join(dir, id + '.json');
-    // 备份只用于恢复题库/班级，不带能直接冒充用户的会话与在线态。
+    const attachmentDir = join(dir, id + '.files');
+    // 备份只保留已完成附件；未完成上传本身不属于可恢复资料。
+    // 每个附件单独保存原始字节，不把大文件转成 base64 塞进 JSON。
     const clean = { ...snapshot() };
     delete clean.sessions;
     delete clean.presence;
-    const data = JSON.stringify(clean, null, 2);
-    writeFileSync(file, data, { encoding: 'utf8', mode: 0o600 });
-    try { chmodSync(file, 0o600); } catch { /* Windows 上尽力而为 */ }
-    const b = backups.add({ id, file, size: Buffer.byteLength(data), createdAt: now(), by: u.id });
+    clean.files = [];
+    let attachmentBytes = 0;
+    try {
+      const filesRoot = resolve(DATA_DIR, 'files');
+      mkdirSync(attachmentDir, { recursive: true, mode: 0o700 });
+      for (const row of (snapshot().files ?? [])) {
+        if (row.status !== 'ready') continue;
+        if (!row.id || basename(String(row.id)) !== String(row.id)) throw new Error('backup_attachment_bad_id');
+        const source = resolve(String(row.storageKey || ''));
+        if (!source.startsWith(filesRoot + sep)) throw new Error('backup_attachment_bad_path');
+        const actual = statSync(source).size;
+        if (actual !== Number(row.size)) throw new Error('backup_attachment_size_mismatch');
+        copyFileSync(source, join(attachmentDir, row.id));
+        attachmentBytes += actual;
+        clean.files.push({ ...row, storageKey: 'files/' + row.id });
+      }
+      const data = JSON.stringify(clean, null, 2);
+      writeFileSync(file, data, { encoding: 'utf8', mode: 0o600 });
+      try { chmodSync(file, 0o600); } catch { /* Windows 上尽力而为 */ }
+      const b = backups.add({ id, file, size: Buffer.byteLength(data) + attachmentBytes, attachmentBytes, createdAt: now(), by: u.id });
+      audit.add({ action: 'admin.backup.create', actorId: u.id, targetId: b.id });
+      return json(res, 201, { ok: true, id: b.id, size: b.size, attachmentBytes });
+    } catch (error) {
+      try { rmSync(attachmentDir, { recursive: true, force: true }); } catch {}
+      try { unlinkSync(file); } catch {}
+      const code = String(error?.message || '');
+      return json(res, 409, { ok: false, error: code.startsWith('backup_attachment_') ? code : 'backup_attachment_unavailable' });
+    }
     audit.add({ action: 'admin.backup.create', actorId: u.id, targetId: b.id });
     return json(res, 201, { ok: true, id: b.id, size: b.size });
   }
@@ -223,6 +249,26 @@ export async function handleSync(req, res, url) {
     restored.sessions = [];
     restored.presence = [];
     if (!validSnapshot(restored)) return json(res, 400, { ok: false, error: 'bad_backup_structure' });
+    // 附件字节与 JSON 备份同目录保存。恢复时逐个核对 ID、实际字节数，再把路径
+    // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
+    const attachmentDir = join(dir, b.id + '.files');
+    const filesRoot = join(DATA_DIR, 'files');
+    try {
+      mkdirSync(filesRoot, { recursive: true });
+      for (const row of restored.files) {
+        if (!row || typeof row.id !== 'string' || !row.id || basename(row.id) !== row.id || row.status !== 'ready') {
+          return json(res, 400, { ok: false, error: 'bad_backup_file_record' });
+        }
+        const source = join(attachmentDir, row.id);
+        const actual = statSync(source).size;
+        if (actual !== Number(row.size)) return json(res, 400, { ok: false, error: 'bad_backup_attachment_size' });
+        const destination = join(filesRoot, row.id);
+        copyFileSync(source, destination);
+        row.storageKey = destination;
+      }
+    } catch {
+      return json(res, 400, { ok: false, error: 'backup_attachment_missing' });
+    }
     const currentUsers = snapshot().users || [];
     const currentAdmins = currentUsers.filter((x) => x?.role === 'admin');
     const currentAdmin = currentAdmins.find((x) => x.id === u.id && x.status !== 'disabled');
