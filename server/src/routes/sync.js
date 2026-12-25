@@ -269,12 +269,13 @@ export async function handleSync(req, res, url) {
       ...currentAdmins,
     ];
     // 旧备份索引只保存相对来源机器的文件路径；恢复到当前 DATA_DIR 时重新定位。
-    restored.backups = (restored.backups ?? []).map((item) => {
-      if (!item || typeof item.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.id)) {
-        throw new Error('bad_backup_index');
-      }
-      return { ...item, file: join(dir, item.id + '.json') };
-    });
+    if ((restored.backups ?? []).some((item) => !item || typeof item.id !== 'string'
+        || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.id))) {
+      return json(res, 400, { ok: false, error: 'bad_backup_index' });
+    }
+    restored.backups = (restored.backups ?? []).map((item) => ({
+      ...item, file: join(dir, item.id + '.json'),
+    }));
     // 附件字节与 JSON 备份同目录保存。恢复时逐个核对 ID、实际字节数，再把路径
     // 改写到当前 DATA_DIR；不能把旧服务器的绝对路径带到新机器。
     const attachmentDir = join(dir, b.id + '.files');
