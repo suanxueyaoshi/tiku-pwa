@@ -98,7 +98,7 @@ assert.equal(retainedKnown.sourceDocId, 'known-doc');
 assert.equal(retainedKnown.sourceFileName, 'known.pdf');
 assert.equal(retainedKnown.sourceMappingStatus, 'pending');
 
-console.log('✓ source mapping states, merges, splits and approval metadata');
+
 
 assert.deepEqual(mergeSourceMapping(
   { sourceDocId: 'same-doc', regions: [{ page: 1, bbox: [1, 2, 3, 4] }] },
@@ -108,3 +108,17 @@ assert.deepEqual(mergeSourceMapping(
   { sourceDocId: 'doc-a', regions: [{ page: 1, bbox: [1, 2, 3, 4] }] },
   { sourceDocId: 'doc-b', regions: [{ page: 9, bbox: [5, 6, 7, 8] }] },
 ).regions, [{ page: 1, bbox: [1, 2, 3, 4] }]);
+
+assert.deepEqual(mergeSourceMapping(
+  { sourceDocId: 'same-doc', regions: { invalid: true }, bbox: ['bad'], sourceCrop: 'data:image/png;base64,AA==', sourceCropPage: 'bad' },
+  { sourceDocId: 'same-doc', regions: null, bbox: [1, 2, 3, 4], sourceCrop: '' },
+).regions, []);
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'same-doc', sourceCrop: 'data:image/png;base64,AA==', sourceCropPage: 'bad', sourceCropVersion: '2.5' },
+  { sourceDocId: 'same-doc' },
+).sourceCropPage, null);
+assert.equal(sourceMappingForApproval({
+  sourceDocId: 'pdf-doc', sourceCrop: 'data:image/png;base64,AA==', sourceCropPage: 'bad',
+}).sourceCropPage, null);
+
+console.log('✓ source mapping states, merges, splits and approval metadata');
