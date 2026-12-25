@@ -324,6 +324,11 @@ export function pullChanges(user, cursor = 0) {
       const owner = state.users.find((x) => x.id === ownerId);
       return owner?.role === 'teacher';
     }
+    // 学生始终可以在新设备取回自己的历史作答/提交，即使已转班或退班；
+    // 但绝不能借此读取同学记录。作业/班级等其他实体仍要求当前成员关系。
+    if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
+      return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
+    }
     // 无班级归属的私有记录只允许原提交者同步；有班级归属的记录，
     // 每次 pull 都必须重新验证当前成员关系，不能因曾经由本人提交就绕过退班/移除。
     const ids = classIdsOf(c);
@@ -344,10 +349,7 @@ export function pullChanges(user, cursor = 0) {
       const studentId = c.payload?.ownerId ?? c.payload?.studentId;
       if (!studentId || !ids.some((cid) => members.isMember(cid, studentId))) return false;
     }
-    // 同班教师可看班级学情；学生只能拉取自己的作答和提交，不能把同学成绩下载到本机。
-    if (user.role === 'student' && STUDENT_WRITABLE.has(c.entity)) {
-      return (c.payload?.ownerId ?? c.payload?.studentId) === user.id;
-    }
+    // 经过上述班级与学生归属检查后，教师可接收当前班级学情。
     return true;
   });
   return { changes: rows, cursor: state.seq };
