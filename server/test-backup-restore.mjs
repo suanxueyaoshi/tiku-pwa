@@ -36,6 +36,15 @@ try {
     code: 'backup-test-bootstrap', username: 'backup_admin', password: 'admin-pass-123', name: '备份管理员',
   } });
   assert.equal(boot.status, 201, '首次管理员初始化应成功');
+  const beforeBackupTeacher = await call('/api/teacher/register', { method: 'POST', body: {
+    username: 'before_backup_teacher', password: 'teacher-pass-123', name: '备份前老师',
+  } });
+  assert.equal(beforeBackupTeacher.status, 201, '备份前创建老师应成功');
+  const beforeBackupClass = await call('/api/classes', {
+    method: 'POST', token: beforeBackupTeacher.data.token, body: { name: '备份时已有班级' },
+  });
+  assert.equal(beforeBackupClass.status, 201, '备份前创建班级应成功');
+
   const backup = await call('/api/backup', { method: 'POST', token: boot.data.token, body: {} });
   assert.equal(backup.status, 201, '管理员应能创建备份');
 
@@ -43,6 +52,10 @@ try {
     username: 'after_backup_teacher', password: 'teacher-pass-123', name: '备份后新增老师',
   } });
   assert.equal(teacher.status, 201, '备份后新增老师应成功');
+  const afterBackupClass = await call('/api/classes', {
+    method: 'POST', token: teacher.data.token, body: { name: '备份后新增班级' },
+  });
+  assert.equal(afterBackupClass.status, 201, '备份后新增班级应成功');
 
   const restored = await call(`/api/restore/${backup.data.id}`, { method: 'POST', token: boot.data.token, body: {} });
   assert.equal(restored.status, 200, '合法备份必须能够恢复');
@@ -54,9 +67,24 @@ try {
   assert.equal(relogin.status, 200, '恢复后的管理员应能重新登录');
   const users = await call('/api/admin/users', { token: relogin.data.token });
   assert.equal(users.status, 200);
-  assert.deepEqual(users.data.users.map((u) => u.username), ['backup_admin'], '恢复应回到备份时账号状态');
+  assert.deepEqual(
+    users.data.users.map((u) => u.username).sort(),
+    ['backup_admin', 'before_backup_teacher'].sort(),
+    '恢复应回到备份时账号状态',
+  );
+  const restoredClasses = await call('/api/admin/classes', { token: relogin.data.token });
+  assert.equal(restoredClasses.status, 200, '管理员应能读取恢复后的班级列表');
+  assert.deepEqual(
+    restoredClasses.data.classes.map((c) => c.name),
+    ['备份时已有班级'],
+    '恢复后的班级列表必须与备份时一致，备份后新增班级应消失',
+  );
 
-  console.log(JSON.stringify({ ok: true, backupCreated: 201, restore: 200, oldSessionAfterRestore: 401, adminRelogin: 200, restoredUsernames: ['backup_admin'] }, null, 2));
+  console.log(JSON.stringify({
+    ok: true, backupCreated: 201, restore: 200, oldSessionAfterRestore: 401,
+    adminRelogin: 200, restoredUsernames: ['backup_admin', 'before_backup_teacher'],
+    restoredClasses: ['备份时已有班级'],
+  }, null, 2));
 } finally {
   child.kill();
   await sleep(300);

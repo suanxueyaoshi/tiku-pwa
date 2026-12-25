@@ -1,6 +1,7 @@
 // 花名册移除学生：必须同步撤销成员关系、登录会话和学生设备密钥。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,13 +16,31 @@ const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')],
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function call(path, { method = 'GET', body, token } = {}) {
-  const r = await fetch(base + path, {
-    method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body == null ? undefined : JSON.stringify(body),
+async function call(path, { method = 'GET', body, token, localAddress } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body == null ? null : JSON.stringify(body);
+    const req = httpRequest(base + path, {
+      method,
+      ...(localAddress ? { localAddress } : {}),
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(payload ? { 'content-length': Buffer.byteLength(payload) } : {}),
+      },
+    }, (res) => {
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { raw += chunk; });
+      res.on('end', () => {
+        let data = {};
+        try { data = raw ? JSON.parse(raw) : {}; } catch {}
+        resolve({ status: res.statusCode, data });
+      });
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
   });
-  return { status: r.status, data: await r.json().catch(() => ({})) };
 }
 async function waitUp() {
   for (let i = 0; i < 50; i++) {
@@ -93,8 +112,11 @@ try {
     method: 'POST', body: { code: cls.data.class.code, studentKey: bob.data.studentKey },
   });
   assert.equal(bobOldKey.status, 401, '清空名单后旧 studentKey 不能重新加入');
+  // 使用第二个本机回环地址，避免前面五次正常加入/恢复请求触发同 IP 限流；
+  // 这样本断言真正进入花名册权限判断，而不是只测到 429 限流。
   const stranger = await call('/api/student/join', {
     method: 'POST', body: { code: cls.data.class.code, name: '陌生人', studentNo: '999' },
+    localAddress: '127.0.0.2',
   });
   assert.equal(stranger.status, 401, '曾设置过花名册的班级，清空后也不能只凭班级码加入');
 
@@ -102,6 +124,7 @@ try {
   const openClass = await call('/api/classes', { method: 'POST', token: teacher.data.token, body: { name: '未设置花名册的新班' } });
   const openJoin = await call('/api/student/join', {
     method: 'POST', body: { code: openClass.data.class.code, name: '自由加入学生', studentNo: '100' },
+    localAddress: '127.0.0.2',
   });
   assert.equal(openJoin.status, 200, '从未设置花名册的新班级仍可按原方式加入');
 
