@@ -9,7 +9,7 @@ import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files
 const fileUploadLocks = new Map();
 function safeMime(value) {
   const mime = typeof value === 'string' ? value.trim() : '';
-  return /^[a-z0-9][a-z0-9!#const fileUploadLocks = new Map();^_.+-]*\/[a-z0-9][a-z0-9!#const fileUploadLocks = new Map();^_.+-]*$/i.test(mime)
+  return /^[a-z0-9][a-z0-9.+_-]*\/[a-z0-9][a-z0-9.+_-]*$/i.test(mime)
     ? mime.toLowerCase()
     : 'application/octet-stream';
 }

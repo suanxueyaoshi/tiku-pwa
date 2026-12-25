@@ -37,7 +37,7 @@ try {
     assert.equal(bad.status, 400, `非法文件大小 ${size} 必须拒绝`);
   }
 
-  const unsafeMimeInit = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'mime.pdf', size: 1, mime: 'application/pdf\\r\\nX-Injected: yes' } });
+  const unsafeMimeInit = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'mime.pdf', size: 1, mime: 'application/pdf\r\nX-Injected: yes' } });
   assert.equal(unsafeMimeInit.status, 201, '异常 MIME 不应破坏上传流程');
   const unsafeMimeFile = await unsafeMimeInit.json();
   const mimeChunk = await request(`/api/files/${unsafeMimeFile.id}/chunk?offset=0`, { method: 'PUT', token: teacher.token, body: Buffer.from([7]), raw: true });
