@@ -216,9 +216,9 @@ try {
   const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
   if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
   await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
-  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,tables:r.querySelectorAll('table').length,math:r.querySelectorAll('math').length,crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
+  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,loadedImages:[...r.querySelectorAll('img')].filter(i=>i.complete&&i.naturalWidth>0).length,tables:r.querySelectorAll('table').length,tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
     'rich DOCX original page preview');
-  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.tables < 1 || richDocx.math < 1 || !richDocx.crossPageText) {
+  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.loadedImages < 1 || richDocx.tables < 1 || !richDocx.tableText || richDocx.math < 1 || !richDocx.formulaText || !richDocx.crossPageText) {
     throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
   }
   const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
