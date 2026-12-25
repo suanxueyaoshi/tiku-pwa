@@ -255,7 +255,15 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
   assert.ok((await data.scan('attempt', { limit: 100 })).some((r) => r.id === 'attempt_class_guard'));
   assert.ok((await data.byIndex('attempt', 'classId', testClassId, 100)).some((r) => r.id === 'attempt_class_guard'));
 
-  // 学生从原班移除后，原班教师不能继续读取其历史成绩；学生本人仍可读取自己的记录。
+  // 先以学生本人建立一条提交，再由教师移除学生，验证两类学情都立即收回。
+  await asStuA();
+  await data.put('assignmentSubmission', {
+    id: 'submission_class_guard', ownerId: studentAId, studentId: studentAId,
+    classId: testClassId, classIds: [testClassId], assignmentId: 'assignment_not_present',
+    score: 8, visibility: 'private',
+  });
+  assert.equal((await data.get('assignmentSubmission', 'submission_class_guard')).score, 8, '学生本人可读取自己的提交');
+  await asZ();
   await klass.removeMember(testClassId, studentAId);
   await assert.rejects(
     () => data.get('attempt', 'attempt_class_guard'),
@@ -263,8 +271,8 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
     '学生退出/被移出班级后，原班教师不能继续查看其历史作答',
   );
   assert.equal((await data.list('attempt', { limit: 100 })).rows.some((r) => r.id === 'attempt_class_guard'), false);
-  await asStuA();
-  assert.equal((await data.get('attempt', 'attempt_class_guard')).gotScore, 8, '学生本人仍能查看自己的历史作答');
+  assert.equal((await data.list('assignmentSubmission', { limit: 100 })).rows.some((r) => r.id === 'submission_class_guard'), false,
+    '学生退出班级后，原班教师不能继续读取其提交');
 
   await asStuA();
   await data.put('assignmentSubmission', {
