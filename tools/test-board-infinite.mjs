@@ -117,6 +117,14 @@ await test('底图导出：没有浏览器清洗器时必须拒绝嵌入原始 H
   assert.ok(!svg.includes('危险底图'));
 });
 
+await test('图片底图尺寸必须有限且在安全范围内', () => {
+  const dataUrl = 'data:image/png;base64,AAAA';
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: Infinity, height: 100 }), (e) => e.code === 'E_VALIDATION');
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: 20001, height: 100 }), (e) => e.code === 'E_VALIDATION');
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: 100, height: 0 }), (e) => e.code === 'E_VALIDATION');
+  assert.deepEqual(board.normalizeBackground({ dataUrl, width: 100, height: 200 }).width, 100);
+});
+
 await test('导出：viewBox 跟着内容走，写到 5000px 外也不裁', () => {
   const svg = board.toSvg([stroke([{ x: 5000, y: 3000 }, { x: 5200, y: 3100 }])]);
   const viewBox = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);

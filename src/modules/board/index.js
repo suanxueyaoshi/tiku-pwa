@@ -173,9 +173,14 @@ const MAX_BG_BYTES = 8 * 1024 * 1024;
 /** 底图：{ dataUrl, width, height, name } */
 export function normalizeBackground(bg) {
   if (!bg?.dataUrl) return null;
-  const width = Math.max(1, Math.round(Number(bg.width) || 0));
-  const height = Math.max(1, Math.round(Number(bg.height) || 0));
-  if (!width || !height) return null;
+  const rawWidth = Number(bg.width);
+  const rawHeight = Number(bg.height);
+  if (!Number.isSafeInteger(rawWidth) || !Number.isSafeInteger(rawHeight)
+      || rawWidth < 1 || rawHeight < 1 || rawWidth > 20000 || rawHeight > 20000) {
+    throw fail('E_VALIDATION', '底图宽高必须是 1 到 20000 之间的有效整数');
+  }
+  const width = rawWidth;
+  const height = rawHeight;
   if (!/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(String(bg.dataUrl))) throw fail('E_VALIDATION', '底图必须是有效的 PNG/JPEG/GIF/WEBP 图片');
   if (String(bg.dataUrl).length > MAX_BG_BYTES) {
     const e = new Error('底图太大了（超过 8MB），换一张小一点的');
