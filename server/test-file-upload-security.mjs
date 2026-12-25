@@ -1,0 +1,69 @@
+// 文件上传边界与同 offset 并发回归测试。
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const port = 8817;
+const base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), 'tiku-file-security-'));
+const root = join(import.meta.dirname, '..');
+const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
+  cwd: root,
+  env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitUp() {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/health')).ok) return; } catch {} await sleep(100); }
+  throw new Error('server did not start');
+}
+async function request(path, { method = 'GET', body, token, raw = false } = {}) {
+  return fetch(base + path, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(raw ? { 'content-type': 'application/octet-stream' } : { 'content-type': 'application/json' }) },
+    body: body == null ? undefined : raw ? body : JSON.stringify(body),
+  });
+}
+try {
+  await waitUp();
+  const suffix = Date.now().toString(36);
+  const reg = await request('/api/teacher/register', { method: 'POST', body: { name: '上传安全测试', username: 'upload_' + suffix, password: 'Pass12345' } });
+  assert.equal(reg.status, 201, '测试教师注册成功');
+  const teacher = await reg.json();
+  for (const size of [-1, 0, 1.5, 2.25, 300 * 1024 * 1024 + 1]) {
+    const bad = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'bad.pdf', size } });
+    assert.equal(bad.status, 400, `非法文件大小 ${size} 必须拒绝`);
+  }
+
+  const init = await request('/api/files/init', { method: 'POST', token: teacher.token, body: { name: 'race.pdf', size: 8 } });
+  assert.equal(init.status, 201);
+  const { id } = await init.json();
+  const first = Buffer.from([1, 2, 3, 4]);
+  const second = Buffer.from([5, 6, 7, 8]);
+  const sameOffset = await Promise.all([
+    request(`/api/files/${id}/chunk?offset=0`, { method: 'PUT', token: teacher.token, body: first, raw: true }),
+    request(`/api/files/${id}/chunk?offset=0`, { method: 'PUT', token: teacher.token, body: second, raw: true }),
+  ]);
+  const statuses = sameOffset.map((r) => r.status).sort();
+  assert.deepEqual(statuses, [200, 409], '相同 offset 并发上传只能一个成功，另一个必须收到冲突');
+  const accepted = sameOffset.find((r) => r.status === 200);
+  const acceptedBody = await accepted.json();
+  assert.equal(acceptedBody.received, 4);
+  const tail = await request(`/api/files/${id}/chunk?offset=4`, { method: 'PUT', token: teacher.token, body: Buffer.from([9, 10, 11, 12]), raw: true });
+  assert.equal(tail.status, 200);
+  const complete = await request(`/api/files/${id}/complete`, { method: 'POST', token: teacher.token, body: {} });
+  assert.equal(complete.status, 200);
+  const download = await request(`/api/files/${id}`, { token: teacher.token });
+  assert.equal(download.status, 200);
+  const actual = Buffer.from(await download.arrayBuffer());
+  assert.equal(actual.length, 8);
+  assert.deepEqual([...actual.slice(4)], [9, 10, 11, 12], '并发写入不能把第二个请求的数据混入文件尾部');
+
+  console.log(JSON.stringify({ ok: true, invalidSizes: 'PASS (5 cases)', sameOffsetRace: 'PASS (one 200, one 409)', finalSizeAndDownload: 'PASS' }, null, 2));
+} finally {
+  child.kill();
+  await new Promise((r) => setTimeout(r, 250));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

@@ -5,6 +5,21 @@ import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, audit } from '../store.js';
 
+// 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
+const fileUploadLocks = new Map();
+async function withFileUploadLock(id, task) {
+  const previous = fileUploadLocks.get(id) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  fileUploadLocks.set(id, current);
+  await previous;
+  try { return await task(); }
+  finally {
+    release();
+    if (fileUploadLocks.get(id) === current) fileUploadLocks.delete(id);
+  }
+}
+
 export async function handleSync(req, res, url) {
   const { pathname } = url;
 
@@ -61,7 +76,7 @@ export async function handleSync(req, res, url) {
     const b = await readBody(req);
     const size = Number(b.size || 0);
     const name = String(b.name || '');
-    if (!name || !size || size > 300 * 1024 * 1024) return json(res, 400, { ok: false, error: 'bad_file_or_over_300mb' });
+    if (!name || !Number.isSafeInteger(size) || size < 1 || size > 300 * 1024 * 1024) return json(res, 400, { ok: false, error: 'bad_file_or_over_300mb' });
     const ext = name.split('.').pop().toLowerCase();
     if (!['pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'webp'].includes(ext)) return json(res, 400, { ok: false, error: 'bad_file_type' });
     const used = (snapshot().files ?? []).filter((x) => x.ownerId === u.id).reduce((n, x) => n + Number(x.size || 0), 0);
@@ -75,18 +90,25 @@ export async function handleSync(req, res, url) {
   if (req.method === 'PUT' && /^\/api\/files\/[^/]+\/chunk$/.test(pathname)) {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
     const id = pathname.split('/')[3];
-    const f = files.get(id);
-    if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
-    const offset = Number(url.searchParams.get('offset') || 0);
-    let current = 0; try { current = statSync(f.storageKey).size; } catch { /* new */ }
-    if (offset !== current) return json(res, 409, { ok: false, error: 'bad_offset', expected: current });
-    let received = 0;
-    req.on('data', (c) => { received += c.length; if (received > 8 * 1024 * 1024 || current + received > f.size) req.destroy(); });
-    try { await pipeline(req, createWriteStream(f.storageKey, { flags: 'a' })); } catch { return json(res, 413, { ok: false, error: 'too_large' }); }
-    const size = statSync(f.storageKey).size;
-    if (size > f.size) return json(res, 413, { ok: false, error: 'too_large' });
-    files.update(id, { status: size >= f.size ? 'ready' : 'uploading' });
-    return json(res, 200, { ok: true, received: size, ready: size >= f.size });
+    const result = await withFileUploadLock(id, async () => {
+      const f = files.get(id);
+      if (!f || f.ownerId !== u.id) return { status: 404, body: { ok: false, error: 'file_not_found' } };
+      if (f.status !== 'uploading') return { status: 409, body: { ok: false, error: 'file_not_uploading' } };
+      const rawOffset = url.searchParams.get('offset');
+      const offset = rawOffset == null || rawOffset === '' ? 0 : Number(rawOffset);
+      if (!Number.isSafeInteger(offset) || offset < 0) return { status: 400, body: { ok: false, error: 'bad_offset' } };
+      let current = 0; try { current = statSync(f.storageKey).size; } catch { /* new */ }
+      if (offset !== current) return { status: 409, body: { ok: false, error: 'bad_offset', expected: current } };
+      let received = 0;
+      req.on('data', (chunk) => { received += chunk.length; if (received > 8 * 1024 * 1024 || current + received > f.size) req.destroy(); });
+      try { await pipeline(req, createWriteStream(f.storageKey, { flags: 'a' })); }
+      catch { return { status: 413, body: { ok: false, error: 'too_large' } }; }
+      const size = statSync(f.storageKey).size;
+      if (size > f.size) return { status: 413, body: { ok: false, error: 'too_large' } };
+      files.update(id, { status: size === f.size ? 'ready' : 'uploading' });
+      return { status: 200, body: { ok: true, received: size, ready: size === f.size } };
+    });
+    return json(res, result.status, result.body);
   }
 
   if (req.method === 'POST' && /^\/api\/files\/[^/]+\/complete$/.test(pathname)) {

@@ -30,7 +30,7 @@ let fileId = null;
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '大文件老师', username: 'big_' + suffix, password: 'pass123' } });
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '大文件老师', username: 'big_' + suffix, password: 'Pass12345' } });
   const size = 300 * 1024 * 1024;
   const init = await call('/api/files/init', { method: 'POST', token: t.token, body: { name: '300mb.pdf', size, mime: 'application/octet-stream' } });
   fileId = init.id;
