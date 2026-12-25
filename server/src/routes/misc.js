@@ -11,7 +11,7 @@ export function safeImageUrl(raw) {
   try {
     const u = new URL(String(raw || ''));
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
-    if (!IMAGE_HOST_ALLOW.test(u.hostname)) return '';
+    if (u.username || u.password || !IMAGE_HOST_ALLOW.test(u.hostname)) return '';
     return u.toString();
   } catch { return ''; }
 }
@@ -62,7 +62,7 @@ export async function fetchAllowedImage(raw, {
     if (REDIRECT_CODES.has(resp.status)) {
       const location = resp.headers.get('location');
       if (!location || hop === maxRedirects) throw new Error('图片重定向次数过多或缺少目标地址');
-      target = safeImageUrl(new URL(location, target).toString());
+      await resp.body?.cancel().catch(() => {});\n      target = safeImageUrl(new URL(location, target).toString());
       if (!target) throw new Error('图片重定向目标不在允许的图片域名范围内');
       continue;
     }

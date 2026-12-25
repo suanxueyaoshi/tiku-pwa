@@ -75,6 +75,8 @@ export async function importPaper(bytes) {
       const row = { ...q, source: `${q.source ?? ''}（分享）`.trim(), visibility: 'private', license: 'private' };
       delete row.id;
       delete row.ownerId; // 所有权由本机数据层按当前登录人重新写入
+      delete row.deleted; delete row.deletedAt; delete row.rev;
+      delete row.createdAt; delete row.updatedAt;
       const result = await data.put('question', row);
       idMap.set(q.id, result.id);
       createdQuestions.push(result.id);
@@ -83,6 +85,8 @@ export async function importPaper(bytes) {
     const paper = { ...pkg.paper, title: `${String(pkg.paper.title || '分享试卷').slice(0, 120)}（导入）`, items };
     delete paper.id;
     delete paper.ownerId;
+    delete paper.deleted; delete paper.deletedAt; delete paper.rev;
+    delete paper.createdAt; delete paper.updatedAt;
     const created = await data.put('paper', paper);
     paperId = created.id;
     await data.put('audit', {
