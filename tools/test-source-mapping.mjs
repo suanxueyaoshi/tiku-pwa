@@ -19,6 +19,9 @@ assert.deepEqual(sourceMappingOf({
 assert.deepEqual(sourceMappingOf({
   sourceDocId: 'word-1', sourcePage: 3, sourceMappingStatus: 'teacher-confirmed',
 }), { state: 'confirmed', label: '老师已确认位置' });
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'word-pending', sourcePages: [2, 3], sourceMappingStatus: 'pending',
+}), { state: 'pending', label: '原件已存 · 待定位' });
 
 assert.deepEqual(sourceMappingOf({
   sourceDocId: 'word-2', sourcePages: [2, 3], sourceMappingStatus: 'teacher-confirmed',
