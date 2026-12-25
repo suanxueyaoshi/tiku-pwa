@@ -38,7 +38,7 @@ const sameSourceB = {
 };
 assert.deepEqual(mergeSourceMapping(sameSourceA, sameSourceB), {
   sourceDocId: 'same-doc', source_file: '', sourceFileName: '', sourcePage: 2, sourcePages: [2, 3],
-  sourceMappingStatus: 'teacher-confirmed', sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null,
+  sourceMappingStatus: 'teacher-confirmed', sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null, regions: [],
 });
 assert.equal(mergeSourceMapping(
   { sourceDocId: 'doc-a', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'teacher-confirmed' },
