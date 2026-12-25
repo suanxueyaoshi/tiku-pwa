@@ -108,9 +108,11 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
   if (doc.kind !== 'pdf') return '';
   const bytes = dataUrlToBytes(doc.dataUrl);
   if (!bytes) return '';
-  const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
-    ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-    : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
   const pages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
   const { renderPdfPage } = await import('../../modules/parser/pdf.js');
   const shots = [];
@@ -144,9 +146,11 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
       pdfPageCountCache.set(docKey, pageCount);
     }
     const requested = Number(pageOverride);
-    const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
-      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+    const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+      ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+        ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+        : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+      : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
     const initialPages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
     const pageNumbers = Number.isInteger(requested) && requested > 0
       ? [Math.min(pageCount, requested)]
@@ -236,8 +240,10 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     useBase64URL: true,
   });
   const pages = [...container.querySelectorAll('.docx')];
-  let selectedPages = (Array.isArray(d?.sourcePages) && d.sourcePages.length
-    ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number);
+  let selectedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number)
+    : [];
   const paintPageMarks = () => {
     pages.forEach((page, index) => {
       const button = page.querySelector('.pu-docx-page-mark');
@@ -289,9 +295,11 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
  * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
  */
 export async function openSourcePage(d, { onProgress } = {}) {
-  const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
-    ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-    : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
+    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
   const span = pageSpanOf(d);
   const pages = mappedPages.length ? mappedPages : span.pages;
   const from = pages[0] ?? span.from;
