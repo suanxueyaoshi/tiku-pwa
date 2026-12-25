@@ -165,6 +165,28 @@ export async function handleSync(req, res, url) {
     // 备份刻意不保存会话与在线状态；恢复时补为空数组，确保旧令牌全部失效，
     // 同时满足快照结构校验，避免合法备份因缺少这两项而无法恢复。
     const restored = JSON.parse(readFileSync(file, 'utf8'));
+    if (!Array.isArray(restored.users)) return json(res, 400, { ok: false, error: 'bad_backup_users' });
+    const currentUsers = snapshot().users || [];
+    const currentAdmins = currentUsers.filter((x) => x?.role === 'admin');
+    const currentAdmin = currentAdmins.find((x) => x.id === u.id && x.status !== 'disabled');
+    if (!currentAdmin) return json(res, 403, { ok: false, error: 'restore_admin_changed' });
+    const knownAdminIds = new Set(currentAdmins.map((x) => x.id));
+    const incomingIds = new Set();
+    for (const user of restored.users) {
+      if (!user || typeof user !== 'object' || typeof user.id !== 'string' || !user.id.trim()
+          || !['admin', 'teacher', 'student'].includes(user.role) || incomingIds.has(user.id)) {
+        return json(res, 400, { ok: false, error: 'bad_backup_user_record' });
+      }
+      incomingIds.add(user.id);
+      if (user.role === 'admin' && !knownAdminIds.has(user.id)) {
+        return json(res, 400, { ok: false, error: 'backup_cannot_add_admin' });
+      }
+    }
+    // 当前管理员记录以正在运行的服务端数据为准，防止旧备份回滚密码或角色。
+    restored.users = [
+      ...restored.users.filter((x) => !knownAdminIds.has(x.id)),
+      ...currentAdmins,
+    ];
     restored.sessions = [];
     restored.presence = [];
     restoreState(restored);

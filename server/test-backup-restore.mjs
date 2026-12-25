@@ -1,7 +1,7 @@
 // 备份恢复回归：备份不含会话/在线状态，恢复时应正常补空并撤销旧令牌。
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tiku-backup-restore-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json'), ADMIN_BOOTSTRAP_CODE: 'backup-test-bootstrap' },
+  env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db'), ADMIN_BOOTSTRAP_CODE: 'backup-test-bootstrap' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,6 +48,15 @@ try {
   const backup = await call('/api/backup', { method: 'POST', token: boot.data.token, body: {} });
   assert.equal(backup.status, 201, '管理员应能创建备份');
 
+  // 模拟备份文件被篡改：当前管理员的密码哈希和角色不能被旧备份覆盖。
+  const backupFile = join(dir, 'data', 'backups', backup.data.id + '.json');
+  const tampered = JSON.parse(readFileSync(backupFile, 'utf8'));
+  const adminRow = tampered.users.find((x) => x.id === boot.data.user.id);
+  assert.ok(adminRow, '备份中应包含管理员记录');
+  adminRow.passwordHash = 'tampered-password-hash';
+  adminRow.role = 'teacher';
+  writeFileSync(backupFile, JSON.stringify(tampered), 'utf8');
+
   // 复用备份前的同一位老师新增班级，避免触发生产环境“多教师时禁止恢复”的保护规则。
   // 这样仍能验证班级列表回滚，同时不改变或绕过恢复保护。
   const afterBackupClass = await call('/api/classes', {
@@ -58,6 +67,16 @@ try {
   const restored = await call(`/api/restore/${backup.data.id}`, { method: 'POST', token: boot.data.token, body: {} });
   assert.equal(restored.status, 200, '合法备份必须能够恢复');
   assert.equal((await call('/api/me', { token: boot.data.token })).status, 401, '恢复后旧会话必须失效');
+
+  // 重新登录后，再试图通过备份新增管理员，必须拒绝且不能改动当前数据。
+  const currentLogin = await call('/api/teacher/login', { method: 'POST', body: { username: 'backup_admin', password: 'admin-pass-123' } });
+  assert.equal(currentLogin.status, 200, '恢复后当前管理员原密码必须仍可登录');
+  const forged = JSON.parse(readFileSync(backupFile, 'utf8'));
+  forged.users.push({ id: 'forged-admin', username: 'forged', role: 'admin', passwordHash: 'x', status: 'active' });
+  writeFileSync(backupFile, JSON.stringify(forged), 'utf8');
+  const rejectedForgedAdmin = await call(`/api/restore/${backup.data.id}`, { method: 'POST', token: currentLogin.data.token, body: {} });
+  assert.equal(rejectedForgedAdmin.status, 400, '备份不能新增管理员');
+  assert.equal((await call('/api/me', { token: currentLogin.data.token })).status, 200, '拒绝伪造管理员后当前会话仍有效');
 
   const relogin = await call('/api/teacher/login', { method: 'POST', body: {
     username: 'backup_admin', password: 'admin-pass-123',
