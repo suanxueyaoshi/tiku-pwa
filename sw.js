@@ -33,7 +33,6 @@ const SHELL = [
   // Word 原件只读预览：离线导入 DOCX 时也要能加载本地渲染器。
   './src/vendor/jszip.min.js',
   './src/vendor/docx-preview.js',
-  './src/vendor/docx-preview.css',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
