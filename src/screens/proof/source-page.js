@@ -150,7 +150,7 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
     const initialPages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
     const pageNumbers = Number.isInteger(requested) && requested > 0
       ? [Math.min(pageCount, requested)]
-      : initialPages.map((page) => Math.min(pageCount, page));
+      : [...new Set(initialPages.map((page) => Math.min(pageCount, page)))];
     const pages = [];
     for (const page of pageNumbers) {
       onProgress?.(`正在呈现原件第 ${page} 页…`);
