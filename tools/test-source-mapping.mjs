@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { sourceMappingOf } from '../src/modules/proof/source-mapping.js';
+
+assert.deepEqual(sourceMappingOf({}), { state: 'missing', label: '缺少原始文件' });
+assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1' }), { state: 'pending', label: '原件已存 · 待定位' });
+assert.deepEqual(sourceMappingOf({ sourceDocId: 'doc-1', sourceCrop: 'data:image/png;base64,AA==' }), {
+  state: 'automatic', label: '自动定位 · 请核对',
+});
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'doc-1', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'teacher-confirmed',
+}), { state: 'confirmed', label: '老师已确认位置' });
+assert.deepEqual(sourceMappingOf({
+  sourceRef: { present: true },
+}), { state: 'pending', label: '原件已存 · 待定位' });
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'mixed-source', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'pending',
+}), { state: 'pending', label: '原件已存 · 待定位' });
+
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'word-1', sourcePage: 3, sourceMappingStatus: 'teacher-confirmed',
+}), { state: 'confirmed', label: '老师已确认位置' });
+
+assert.deepEqual(sourceMappingOf({
+  sourceDocId: 'word-2', sourcePages: [2, 3], sourceMappingStatus: 'teacher-confirmed',
+}), { state: 'confirmed', label: '老师已确认位置' });
+
+console.log('✓ source mapping states: missing / pending / automatic / confirmed');
+
+
+const sameSourceA = {
+  sourceDocId: 'same-doc', sourcePage: 2, sourcePages: [2],
+  sourceMappingStatus: 'teacher-confirmed',
+};
+const sameSourceB = {
+  sourceDocId: 'same-doc', sourcePage: 3, sourcePages: [3],
+  sourceMappingStatus: 'teacher-confirmed',
+};
+assert.deepEqual(mergeSourceMapping(sameSourceA, sameSourceB), {
+  sourceDocId: 'same-doc', source_file: '', sourcePage: 2, sourcePages: [2, 3],
+  sourceMappingStatus: 'teacher-confirmed', sourceCrop: '', sourceCropPage: null, bbox: null,
+});
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'doc-a', sourceCrop: 'data:image/png;base64,AA==', sourceMappingStatus: 'teacher-confirmed' },
+  { sourceDocId: 'doc-b', sourceCrop: 'data:image/png;base64,BB==', sourceMappingStatus: 'teacher-confirmed' },
+).sourceCrop, '');
+assert.equal(mergeSourceMapping(
+  { sourceDocId: 'doc-a', sourcePage: 1, sourceMappingStatus: 'teacher-confirmed' },
+  { sourceDocId: 'doc-a', sourcePage: 2, sourceMappingStatus: 'pending' },
+).sourceMappingStatus, 'pending');
+assert.equal(mergeSourceMapping(
+  { sourcePage: 1, sourceMappingStatus: 'teacher-confirmed' },
+  { sourcePage: 2, sourceMappingStatus: 'teacher-confirmed' },
+).sourceMappingStatus, 'pending');
+assert.deepEqual(splitSourceMapping(), {
+  sourcePage: null, sourcePages: [], sourceMappingStatus: 'pending',
+  sourceCrop: '', sourceCropPage: null, bbox: null,
+});
