@@ -42,7 +42,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '老师', username: 't_' + suffix, password: 'pass123' } });
+  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '老师', username: 't_' + suffix, password: 'Pass12345' } });
   const c = await call('/api/classes', { method: 'POST', token: teacher.token, body: { name: '测试班' } });
   const roster = await call(`/api/classes/${c.class.id}/roster`, { method: 'POST', token: teacher.token, body: { students: [{ name: '学生A', studentNo: 'A1' }, { name: '学生B', studentNo: 'B1' }] } });
   const codeOf = (n) => roster.roster.find((x) => x.name === n)?.joinCode;

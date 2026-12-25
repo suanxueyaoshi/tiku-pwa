@@ -21,7 +21,7 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await sleep(100); }
   const sfx = Date.now().toString(36);
-  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '多班老师', username: 'mc_' + sfx, password: 'pass123' } });
+  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '多班老师', username: 'mc_' + sfx, password: 'Pass12345' } });
   assert(teacher.data.token, '老师注册应拿到 token');
 
   const mkClass = async (name, studentNo) => {

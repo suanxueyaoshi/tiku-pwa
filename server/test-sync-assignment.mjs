@@ -23,7 +23,7 @@ try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await sleep(100); }
   const sfx = Date.now().toString(36);
 
-  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '作业老师', username: 'asg_' + sfx, password: 'pass123' } });
+  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '作业老师', username: 'asg_' + sfx, password: 'Pass12345' } });
   assert(teacher.data.token, '老师注册应拿到 token');
   const cls = await call('/api/classes', { method: 'POST', token: teacher.data.token, body: { name: '作业班' } });
   const classId = cls.data.class.id;

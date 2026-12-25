@@ -32,10 +32,10 @@ function browser(url, profile) {
 try {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await sleep(100); }
   const sfx = Date.now().toString(36);
-  const t = await api('/api/teacher/register', { method: 'POST', body: { name: 'E2E老师', username: 'e2e_' + sfx, password: 'pass123' } });
+  const t = await api('/api/teacher/register', { method: 'POST', body: { name: 'E2E老师', username: 'e2e_' + sfx, password: 'Pass12345' } });
   const c = await api('/api/classes', { method: 'POST', token: t.token, body: { name: 'E2E班' } });
   const qid = 'e2e-' + sfx;
-  const q = `role=teacher&u=e2e_${sfx}&p=pass123&classId=${c.class.id}&qid=${qid}&server=${encodeURIComponent(base)}`;
+  const q = `role=teacher&u=e2e_${sfx}&p=Pass12345&classId=${c.class.id}&qid=${qid}&server=${encodeURIComponent(base)}`;
   const r1 = browser(`${pwa}?${q}&device=T1&action=push`, join(dir, 'p1'));
   const r2 = browser(`${pwa}?${q}&device=T2&action=update&stem=E2E改`, join(dir, 'p2'));
   const r3 = browser(`${pwa}?${q}&device=T3&action=conflict&baseRev=1`, join(dir, 'p3'));

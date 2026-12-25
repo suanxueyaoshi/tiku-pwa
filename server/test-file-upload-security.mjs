@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'tiku-file-security-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
+  env: { ...process.env, PORT: String(port), NODE_ENV: 'test', FILE_UPLOAD_TTL_MS: '500', DATA_DIR: join(dir, 'data'), STATE_FILE: join(dir, 'state.json'), DB_FILE: join(dir, 'state.db') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -89,7 +89,21 @@ try {
   assert.equal(actual.length, 8);
   assert.deepEqual([...actual.slice(4)], [9, 10, 11, 12], '并发写入不能把第二个请求的数据混入文件尾部');
 
-  console.log(JSON.stringify({ ok: true, invalidSizes: 'PASS (5 cases)', sameOffsetRace: 'PASS (one 200, one 409)', finalSizeAndDownload: 'PASS' }, null, 2));
+  // 未完成上传会计入配额；超过 TTL 后，下次上传触发清理并释放记录与磁盘空间。
+  for (let i = 0; i < 3; i++) {
+    const abandoned = await request('/api/files/init', { method: 'POST', token: teacher.token,
+      body: { name: `abandoned-${i}.pdf`, size: 300 * 1024 * 1024 } });
+    assert.equal(abandoned.status, 201, '未完成上传记录应可创建');
+  }
+  const quotaFull = await request('/api/files/init', { method: 'POST', token: teacher.token,
+    body: { name: 'quota-full.pdf', size: 200 * 1024 * 1024 } });
+  assert.equal(quotaFull.status, 413, '未完成上传应暂时计入配额');
+  await sleep(650);
+  const afterExpiry = await request('/api/files/init', { method: 'POST', token: teacher.token,
+    body: { name: 'after-expiry.pdf', size: 300 * 1024 * 1024 } });
+  assert.equal(afterExpiry.status, 201, '超过 TTL 后应清理未完成上传并释放配额');
+
+  console.log(JSON.stringify({ ok: true, invalidSizes: 'PASS (5 cases)', sameOffsetRace: 'PASS (one 200, one 409)', finalSizeAndDownload: 'PASS', abandonedUploadExpiry: 'PASS' }, null, 2));
 } finally {
   child.kill();
   await new Promise((r) => setTimeout(r, 250));

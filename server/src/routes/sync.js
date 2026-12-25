@@ -7,7 +7,8 @@ import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files
 
 // 同一进程内同一文件的分片串行写入，避免相同 offset 的并发请求交错 append。
 const fileUploadLocks = new Map();
-const INCOMPLETE_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+const INCOMPLETE_UPLOAD_TTL_MS = process.env.NODE_ENV === 'test' && Number(process.env.FILE_UPLOAD_TTL_MS) > 0
+  ? Number(process.env.FILE_UPLOAD_TTL_MS) : 24 * 60 * 60 * 1000;
 function safeMime(value) {
   const mime = typeof value === 'string' ? value.trim() : '';
   return /^[a-z0-9][a-z0-9.+_-]*\/[a-z0-9][a-z0-9.+_-]*$/i.test(mime)
