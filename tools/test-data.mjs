@@ -265,12 +265,15 @@ await test('云端题目删除回放只允许题目所有者或管理员安全�
   await asZ();
   const { id } = await data.put('question', { stem: '同步删除回放测试', visibility: 'private', type: 'fill', parts: [] });
   const q = await data.get('question', id);
+  await asLi();
+  await assert.rejects(
+    () => data.syncApplyQuestionDelete({ ...q, rev: (q.rev || 0) + 1, deletedAt: Date.now() }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '其他教师不能替别人题目回放删除',
+  );
+  await asZ();
   await data.syncApplyQuestionDelete({ ...q, rev: (q.rev || 0) + 1, deletedAt: Date.now() });
   await assert.equal(await data.get('question', id), null, '删除回放后题目应不可见');
-  await assert.rejects(
-    () => data.syncApplyQuestionDelete({ ...q, rev: (q.rev || 0) + 2 }),
-    (e) => e.code === 'E_NOT_FOUND' || e.code === 'E_FORBIDDEN',
-  );
 });
 
 await test('学生不能读取其他学生的校本作业提交成绩', async () => {
