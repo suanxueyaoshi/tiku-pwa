@@ -358,9 +358,24 @@ export function englishSolutionHtml(solution) {
 }
 
 /** 知识点表格（分布列之类）→ HTML 表格；公式/文字都过一遍 mathStr */
+function safeTableImageSrc(value) {
+  const src = String(value ?? '').trim();
+  if (/^https?:\/\//i.test(src)) {
+    try { const u = new URL(src); return u.protocol === 'https:' || u.protocol === 'http:' ? src : ''; } catch { return ''; }
+  }
+  if (/^blob:/i.test(src)) return src;
+  if (/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(src)) return src;
+  if (/^\/img\/[a-zA-Z0-9._/-]+$/.test(src) && !src.split('/').includes('..')) return src;
+  return '';
+}
+function safeTableColor(value) {
+  const color = String(value ?? '').trim();
+  return /^(#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,%\s+-]+\)|transparent|white|black|red|blue|green|yellow|gray|grey)$/i.test(color) ? color : '';
+}
+
 export function tableHtml(rows, { className = '', spans = [], cellImages = [], cellLatex = [], headerRows = 0, colWidths = [], cellStyles = [] } = {}) {
   if (!Array.isArray(rows) || !rows.length) return '';
-  const escSrc = (s) => String(s ?? '').replace(/"/g, '&quot;');
+  const safeClass = String(className ?? '').split(/\s+/).filter((x) => /^[a-zA-Z0-9_-]{1,40}$/.test(x)).join(' ');
   const cols = Math.max(...rows.map((r) => (r ?? []).length), 0);
   const widths = Array.from({ length: cols }, (_, i) => Number(colWidths?.[i]) || 100 / Math.max(1, cols));
   const colgroup = `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
@@ -374,15 +389,17 @@ export function tableHtml(rows, { className = '', spans = [], cellImages = [], c
     const latex = String(cellLatex?.[ri]?.[ci] ?? '').trim();
     const content = latex ? mathStr(`$${latex}$`) : mathStr(String(c ?? ''));
     const imgs = latex ? '' : (cellImages?.[ri]?.[ci] ?? [])
-      .map((src) => `<div><img src="${escSrc(src)}" alt="表格图" loading="lazy" style="max-width:100%;max-height:140px;object-fit:contain"></div>`)
+      .map((src) => safeTableImageSrc(src)).filter(Boolean)
+      .map((src) => `<div><img src="${escape(src)}" alt="表格图" loading="lazy" style="max-width:100%;max-height:140px;object-fit:contain"></div>`)
       .join('');
     const st = cellStyles?.[ri]?.[ci] ?? {};
-    const bg = st.bg ? `background:${escSrc(st.bg)};` : '';
+    const color = safeTableColor(st.bg);
+    const bg = color ? `background:${color};` : '';
     const align = st.align === 'left' || st.align === 'right' ? st.align : 'center';
     return `<td${attrs} style="border:1px solid var(--line);padding:5px 10px;text-align:${align};white-space:pre-wrap;${bg}">${content}${imgs}</td>`;
   }).join('')}</tr>`;
   const headCount = Math.max(0, Math.min(Number(headerRows) || 0, rows.length));
   const head = headCount ? `<thead style="display:table-header-group">${rows.slice(0, headCount).map((r, i) => renderRow(r, i)).join('')}</thead>` : '';
   const body = rows.slice(headCount).map((r, i) => renderRow(r, i + headCount)).join('');
-  return `<table class="math-table ${className}" style="border-collapse:collapse;margin:8px 0;${colWidths.length ? 'table-layout:fixed;width:100%' : ''}">${colgroup}${head}<tbody>${body}</tbody></table>`;
+  return `<table class="math-table ${safeClass}" style="border-collapse:collapse;margin:8px 0;${colWidths.length ? 'table-layout:fixed;width:100%' : ''}">${colgroup}${head}<tbody>${body}</tbody></table>`;
 }

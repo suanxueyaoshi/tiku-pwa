@@ -75,7 +75,8 @@ export function normalizeStroke(stroke) {
     .map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }));
   return {
     tool,
-    color: String(stroke?.color ?? COLORS[0]),
+    // 颜色来自备份/同步数据时也必须限制为产品内置色，不能把任意字符串塞进 SVG 属性。
+    color: COLORS.includes(String(stroke?.color ?? '')) ? String(stroke.color) : COLORS[0],
     width: Math.min(40, Math.max(1, Number(stroke?.width ?? 3))),
     points,
   };
@@ -173,6 +174,7 @@ export function normalizeBackground(bg) {
   const width = Math.max(1, Math.round(Number(bg.width) || 0));
   const height = Math.max(1, Math.round(Number(bg.height) || 0));
   if (!width || !height) return null;
+  if (!/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(String(bg.dataUrl))) throw fail('E_VALIDATION', '底图必须是有效的 PNG/JPEG/GIF/WEBP 图片');
   if (String(bg.dataUrl).length > MAX_BG_BYTES) {
     const e = new Error('底图太大了（超过 8MB），换一张小一点的');
     e.code = 'E_TOO_LARGE';
@@ -341,7 +343,13 @@ export async function clearBackgroundHtml(boardId) {
 
 /** 导出成 SVG（矢量，可贴到讲义/Word）。尺寸跟着内容走，写到屏幕外的笔迹也不会被裁。 */
 export function toSvg(strokes, { width = 1600, height = 900, background = '#ffffff', bgImage = null, bgHtml = null, pad = 24 } = {}) {
-  const paths = (strokes ?? []).map((s) => {
+  const safeStrokes = (strokes ?? []).map(normalizeStroke);
+  const safeBackground = COLORS.includes(background) || background === '#ffffff' ? background : '#ffffff';
+  let safeImage = null;
+  try { safeImage = bgImage ? normalizeBackground(bgImage) : null; } catch { safeImage = null; }
+  // 导出是最终安全边界：不信任从备份/同步直接恢复的旧 HTML。没有 DOM 清洗器时宁可不嵌入。
+  const safeHtml = bgHtml?.html && typeof globalThis.DOMParser === 'function' ? normalizeBackgroundHtml(bgHtml) : null;
+  const paths = safeStrokes.map((s) => {
     const pts = s.points ?? [];
     if (!pts.length) return '';
     const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ');
@@ -352,19 +360,19 @@ export function toSvg(strokes, { width = 1600, height = 900, background = '#ffff
 
   // viewBox 用内容包围盒：以前固定 0 0 1600 900，往右/往上写多了导出就被裁掉
   // 题目可能来自图片底图（已栅格化）或 DOM 底图（降级），contentBox 两种都认。
-  const box = contentBox(strokes, { bg: bgImage, bgHtml: bgImage ? null : bgHtml, pad }) ?? { x: 0, y: 0, width, height };
+  const box = contentBox(safeStrokes, { bg: safeImage, bgHtml: safeImage ? null : safeHtml, pad }) ?? { x: 0, y: 0, width, height };
   const w = Math.max(1, Math.round(box.width));
   const h = Math.max(1, Math.round(box.height));
-  const bgW = Math.max(1, Math.round(Number(bgImage?.width) || 0));
-  const bgH = Math.max(1, Math.round(Number(bgImage?.height) || 0));
+  const bgW = Math.max(1, Math.round(Number(safeImage?.width) || 0));
+  const bgH = Math.max(1, Math.round(Number(safeImage?.height) || 0));
   // 双保险：图片底图走 <image>；万一是 DOM 底图（栅格化两次都失败），用 foreignObject 把题塞进去。
-  const htmlBg = !bgImage && bgHtml?.html
-    ? `<foreignObject x="0" y="0" width="${Math.max(1, Math.round(Number(bgHtml.width) || width))}" height="${Math.max(1, Math.round(Number(bgHtml.height) || height))}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;padding:32px;background:#fff">${String(bgHtml.html)}</div></foreignObject>`
+  const htmlBg = !safeImage && safeHtml?.html
+    ? `<foreignObject x="0" y="0" width="${Math.max(1, Math.round(Number(safeHtml.width) || width))}" height="${Math.max(1, Math.round(Number(safeHtml.height) || height))}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;padding:32px;background:#fff">${safeHtml.html}</div></foreignObject>`
     : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${box.x} ${box.y} ${w} ${h}">
-<rect x="${box.x}" y="${box.y}" width="${w}" height="${h}" fill="${background}"/>
-${bgImage?.dataUrl && bgW && bgH ? `<image href="${bgImage.dataUrl}" x="0" y="0" width="${bgW}" height="${bgH}" preserveAspectRatio="xMidYMid meet"/>` : ''}
+<rect x="${box.x}" y="${box.y}" width="${w}" height="${h}" fill="${safeBackground}"/>
+${safeImage?.dataUrl && bgW && bgH ? `<image href="${safeImage.dataUrl}" x="0" y="0" width="${bgW}" height="${bgH}" preserveAspectRatio="xMidYMid meet"/>` : ''}
 ${htmlBg}
 ${paths}
 </svg>`;
