@@ -253,7 +253,18 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
   await asZ();
   assert.equal((await data.get('attempt', 'attempt_class_guard')).gotScore, 8, '本班教师仍可查看学生作答');
   assert.ok((await data.scan('attempt', { limit: 100 })).some((r) => r.id === 'attempt_class_guard'));
-  assert.ok((await data.byIndex('attempt', 'classId', (await klass.resolveByCode(joinCode)).id, 100)).some((r) => r.id === 'attempt_class_guard'));
+  assert.ok((await data.byIndex('attempt', 'classId', testClassId, 100)).some((r) => r.id === 'attempt_class_guard'));
+
+  // 学生从原班移除后，原班教师不能继续读取其历史成绩；学生本人仍可读取自己的记录。
+  await klass.removeMember(testClassId, studentAId);
+  await assert.rejects(
+    () => data.get('attempt', 'attempt_class_guard'),
+    (e) => e.code === 'E_NOT_FOUND',
+    '学生退出/被移出班级后，原班教师不能继续查看其历史作答',
+  );
+  assert.equal((await data.list('attempt', { limit: 100 })).rows.some((r) => r.id === 'attempt_class_guard'), false);
+  await asStuA();
+  assert.equal((await data.get('attempt', 'attempt_class_guard')).gotScore, 8, '学生本人仍能查看自己的历史作答');
 });
 
 await test('教师不能通过删除或恢复入口操作其他班级的作答记录', async () => {

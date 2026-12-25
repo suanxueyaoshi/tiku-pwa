@@ -250,9 +250,15 @@ function fail(code, message) {
     // 必须仍是该作答所属班级的当前任课教师（下方按当前班级名单核验）。
     const ids = normalizeLocalClassIds(row.classIds ?? (row.classId ? [row.classId] : []));
     if (!ids.length) return false;
+    const studentId = String(row.studentId ?? row.ownerId ?? '');
+    if (!studentId) return false;
     for (const id of ids) {
       const cls = await need().get('class', id).catch(() => null);
-      if (cls && !cls.deleted && (cls.teacherIds ?? []).includes(actor.id)) return true;
+      // 教师和学生都必须仍属于这条历史作答对应的班级。
+      // 学生转班/退班/被移出后，旧班教师不能继续查看其个人成绩。
+      const teacherStillAssigned = cls && !cls.deleted && (cls.teacherIds ?? []).includes(actor.id);
+      const studentStillEnrolled = cls && (cls.members ?? []).some((m) => String(m.studentId) === studentId);
+      if (teacherStillAssigned && studentStillEnrolled) return true;
     }
     return false;
   }
