@@ -34,7 +34,7 @@ test('所有 pdf.js 入口都用了复制后的字节', () => {
   for (const block of blocks) {
     assert.ok(block.slice(0, 240).includes('data: copyPdfBytes(bytes)'), '有 PDF 入口没有复制输入字节');
   }
-  assert.ok(!/\\bdata: bytes\\b/.test(src), '不能再直接把调用方的 bytes 交给 pdf.js');
+  assert.ok(!/\bdata: bytes\b/.test(src), '不能再直接把调用方的 bytes 交给 pdf.js');
 });
 
 console.log(`\n通过 ${passed} 项\n`);
