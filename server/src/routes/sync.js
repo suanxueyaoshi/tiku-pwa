@@ -113,12 +113,20 @@ export async function handleSync(req, res, url) {
 
   if (req.method === 'POST' && /^\/api\/files\/[^/]+\/complete$/.test(pathname)) {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
-    const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
-    let actualSize = 0;
-    try { actualSize = statSync(f.storageKey).size; } catch { /* 尚未收到文件内容 */ }
-    if (actualSize !== f.size) return json(res, 409, { ok: false, error: 'file_incomplete', expected: f.size, received: actualSize });
-    files.update(f.id, { status: 'ready' });
-    return json(res, 200, { ok: true, file: { id: f.id, name: f.name, size: f.size } });
+    const id = pathname.split('/')[3];
+    // complete 与分片写入使用同一把锁，避免“检查大小”和“标记 ready”之间
+    // 插入另一个分片请求，造成状态判断与磁盘内容不一致。
+    const result = await withFileUploadLock(id, async () => {
+      const f = files.get(id);
+      if (!f || f.ownerId !== u.id) return { status: 404, body: { ok: false, error: 'file_not_found' } };
+      if (f.status !== 'uploading' && f.status !== 'ready') return { status: 409, body: { ok: false, error: 'file_not_uploading' } };
+      let actualSize = 0;
+      try { actualSize = statSync(f.storageKey).size; } catch { /* 尚未收到文件内容 */ }
+      if (actualSize !== f.size) return { status: 409, body: { ok: false, error: 'file_incomplete', expected: f.size, received: actualSize } };
+      files.update(f.id, { status: 'ready' });
+      return { status: 200, body: { ok: true, file: { id: f.id, name: f.name, size: f.size } } };
+    });
+    return json(res, result.status, result.body);
   }
 
   if (req.method === 'GET' && /^\/api\/files\/[^/]+$/.test(pathname)) {
