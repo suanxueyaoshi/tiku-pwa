@@ -376,15 +376,20 @@ function safeTableColor(value) {
 export function tableHtml(rows, { className = '', spans = [], cellImages = [], cellLatex = [], headerRows = 0, colWidths = [], cellStyles = [] } = {}) {
   if (!Array.isArray(rows) || !rows.length) return '';
   const safeClass = String(className ?? '').split(/\s+/).filter((x) => /^[a-zA-Z0-9_-]{1,40}$/.test(x)).join(' ');
-  const cols = Math.max(...rows.map((r) => (r ?? []).length), 0);
-  const widths = Array.from({ length: cols }, (_, i) => Number(colWidths?.[i]) || 100 / Math.max(1, cols));
+  const cols = Math.max(...rows.map((r) => (Array.isArray(r) ? r.length : 0)), 0);
+  const widths = Array.from({ length: cols }, (_, i) => {
+    const value = Number(colWidths?.[i]);
+    return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, value)) : 100 / Math.max(1, cols);
+  });
   const colgroup = `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
   const renderRow = (r, ri) => `<tr>${(r ?? []).map((c, ci) => {
     const s = spans?.[ri]?.[ci] ?? {};
     if (s.skip) return '';
+    const colspan = Number(s.colspan);
+    const rowspan = Number(s.rowspan);
     const attrs = [
-      s.colspan > 1 ? ` colspan="${Number(s.colspan)}"` : '',
-      s.rowspan > 1 ? ` rowspan="${Number(s.rowspan)}"` : '',
+      Number.isSafeInteger(colspan) && colspan > 1 && colspan <= 100 ? ` colspan="${colspan}"` : '',
+      Number.isSafeInteger(rowspan) && rowspan > 1 && rowspan <= 100 ? ` rowspan="${rowspan}"` : '',
     ].join('');
     const latex = String(cellLatex?.[ri]?.[ci] ?? '').trim();
     const content = latex ? mathStr(`$${latex}$`) : mathStr(String(c ?? ''));

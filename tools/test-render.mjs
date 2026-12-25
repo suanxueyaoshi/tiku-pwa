@@ -58,3 +58,13 @@ await test('黑板 SVG 导出：笔迹颜色、底图类型和背景色不能注
   assert.doesNotMatch(svg, /onload|alert\(1\)/);
   assert.match(svg, /fill="#ffffff"/);
 });
+
+await test('表格尺寸：无效列宽和跨度不能生成异常布局值', () => {
+  const html = render.tableHtml([['A', 'B']], {
+    colWidths: [Infinity, -50],
+    spans: [[{ colspan: 1e9, rowspan: Infinity }, {}]],
+  });
+  assert.doesNotMatch(html, /Infinity|NaN|1e\+9/);
+  assert.match(html, /width:50%/);
+  assert.doesNotMatch(html, /colspan=|rowspan=/);
+});
