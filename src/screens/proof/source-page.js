@@ -141,9 +141,13 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
       pdfPageCountCache.set(docKey, pageCount);
     }
     const requested = Number(pageOverride);
+    const mappedPages = Array.isArray(d?.sourcePages) && d.sourcePages.length
+      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
+      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [];
+    const initialPages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
     const pageNumbers = Number.isInteger(requested) && requested > 0
       ? [Math.min(pageCount, requested)]
-      : pageSpanOf(d).pages.map((page) => Math.min(pageCount, page));
+      : initialPages.map((page) => Math.min(pageCount, page));
     const pages = [];
     for (const page of pageNumbers) {
       onProgress?.(`正在呈现原件第 ${page} 页…`);
