@@ -9,6 +9,7 @@ import { IS_LITE, EDITION } from '../../edition.js';
 import { TERM, MSG } from '../../ui/copy.js';
 import { humanError } from '../../ui/errors.js';
 import { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from '../cloud-client/events.js';
+import { AUTH_SESSION_CHANGED } from '../auth/events.js';
 import { pickLanding, pickPopstate, storePending, readPending, clearPending } from './landing.js';
 
 const screens = new Map();

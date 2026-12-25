@@ -6,6 +6,7 @@ import * as data from '../data/index.js';
 import { normalizeCode, isCodeValid } from '../class/code.js';
 import { MSG } from '../../ui/copy.js';
 import { IS_LITE } from '../../edition.js';
+import { announceAuthSessionChanged } from './events.js';
 
 export const id = 'auth';
 export const label = '门卫（账号）';
@@ -138,6 +139,7 @@ async function startSession(user) {
   await data.saveSessionSetting(INTERNAL_AUTH, session);
   data.setActor(INTERNAL_AUTH, { id: user.id, role: user.role, name: user.name });
   setCurrentSession({ user: { id: user.id, name: user.name, role: user.role }, role: user.role });
+  announceAuthSessionChanged();
   return session;
 }
 
@@ -262,6 +264,7 @@ export async function logout() {
   currentSession = null;
   if (IS_LITE) { exitLocalStudent(); return; } // 单机版退出回到本机老师，不留 guest 真空
   data.setActor(INTERNAL_AUTH, { id: null, role: 'guest', name: '未登录' });
+  announceAuthSessionChanged();
 }
 
 /* ---------------- 改密 / 重置 ---------------- */

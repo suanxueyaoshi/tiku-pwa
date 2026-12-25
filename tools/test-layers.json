@@ -1909,6 +1909,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "分享包题目引用、所有权重置、失败前置校验与正常导入的纯逻辑回归"
+    },
+    {
+      "id": "test-auth-cross-tab.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "账号会话变更跨标签页广播机制的隔离单元测试；真实 Edge 验收另行执行"
     }
   ]
 }
