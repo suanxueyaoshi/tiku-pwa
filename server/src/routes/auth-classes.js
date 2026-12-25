@@ -11,10 +11,10 @@ function normalizeUsername(value) {
   return String(value ?? '').normalize('NFKC').trim();
 }
 function validUsername(value) {
-  return value.length > 0 && value.length <= 60 && !/[\\u0000-\\u001f\\u007f]/.test(value);
+  return value.length > 0 && value.length <= 60 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 function validPassword(value) {
-  return typeof value === 'string' && value.length >= 8 && !/^\\d+$/.test(value);
+  return typeof value === 'string' && value.length >= 8 && !/^\d+$/.test(value);
 }
 
 function adminCount() {
