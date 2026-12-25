@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dir = mkdtempSync(join(tmpdir(), 'tiku-ai-image-'));
+process.env.DATA_DIR = dir;
+process.env.NODE_ENV = 'test';
+
+try {
+  const { safeImageUrl, fetchAllowedImage, imageMime } = await import('./src/routes/misc.js');
+  assert.equal(safeImageUrl('https://cdn.bcebos.com/a.png'), 'https://cdn.bcebos.com/a.png');
+  assert.equal(safeImageUrl('https://evil.example/a.png'), '');
+  assert.equal(safeImageUrl('file:///etc/passwd'), '');
+
+  const publicLookup = async () => [{ address: '8.8.8.8', family: 4 }];
+  let calls = 0;
+  const bytes = await fetchAllowedImage('https://cdn.bcebos.com/a.png', {
+    lookupImpl: publicLookup,
+    fetchImpl: async () => {
+      calls++;
+      return new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+        status: 200, headers: { 'content-length': '8' },
+      });
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(imageMime(bytes), 'image/png');
+
+  await assert.rejects(() => fetchAllowedImage('https://cdn.bcebos.com/a.png', {
+    lookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
+    fetchImpl: async () => { throw new Error('private address should be rejected before fetch'); },
+  }), /非公网 IP/);
+
+  let redirectCalls = 0;
+  await assert.rejects(() => fetchAllowedImage('https://cdn.bcebos.com/a.png', {
+    lookupImpl: publicLookup,
+    fetchImpl: async () => {
+      redirectCalls++;
+      return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin' } });
+    },
+  }), /重定向目标/);
+  assert.equal(redirectCalls, 1, '拒绝跳转后不能继续请求目标地址');
+
+  await assert.rejects(() => fetchAllowedImage('https://cdn.bcebos.com/a.png', {
+    lookupImpl: publicLookup, maxBytes: 3,
+    fetchImpl: async () => new Response(Buffer.from([1, 2, 3, 4]), { status: 200 }),
+  }), (e) => e.status === 413);
+
+  console.log(JSON.stringify({ ok: true, allowlist: 'PASS', privateIp: 'PASS', redirect: 'PASS', streamedSizeLimit: 'PASS' }, null, 2));
+} finally {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

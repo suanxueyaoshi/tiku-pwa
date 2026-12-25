@@ -151,4 +151,46 @@ await test('校验码被改动 → 校验不过', async () => {
   assert.ok(r.errors.some((e) => e.includes('校验码')));
 });
 
+
+await test('管理员恢复保护：备份不能替换当前管理员凭据或新增管理员', async () => {
+  const { makeZip } = await import('../src/modules/compose/zip.js');
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const current = await data.exportRowsRaw('user', { includeDeleted: true });
+  const session = await auth.session();
+  const currentAdmin = current.find((u) => u.id === session.user.id && u.role === 'admin');
+  assert.ok(currentAdmin);
+  const originalHash = currentAdmin.passwordHash;
+  const backup = await migrate.exportBackup({ label: '管理员保护测试' });
+  const zip = readZip(backup.bytes);
+  const manifest = JSON.parse(await zip.text('manifest.json'));
+  const db = JSON.parse(await zip.text('db.json'));
+  const adminRow = db.tables.user.find((u) => u.id === currentAdmin.id);
+  assert.ok(adminRow);
+  adminRow.passwordHash = 'attacker-controlled-hash';
+  const checksum = (str) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  };
+  const make = (m, d) => makeZip([
+    { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(m)) },
+    { name: 'db.json', data: new TextEncoder().encode(d) },
+  ]);
+  let dbText = JSON.stringify(db);
+  manifest.checksum = checksum(dbText);
+  await migrate.restoreBackup(make(manifest, dbText));
+  let after = await data.exportRowsRaw('user', { includeDeleted: true });
+  assert.equal(after.find((u) => u.id === currentAdmin.id).passwordHash, originalHash,
+    '当前管理员密码哈希必须保持不变');
+
+  const forged = JSON.parse(dbText);
+  forged.tables.user.push({ id: 'forged-admin', role: 'admin', name: '伪造管理员', passwordHash: 'x' });
+  dbText = JSON.stringify(forged);
+  manifest.checksum = checksum(dbText);
+  await assert.rejects(() => migrate.restoreBackup(make(manifest, dbText)),
+    (e) => e.code === 'E_BAD_BACKUP' && /新增管理员/.test(e.message));
+  after = await data.exportRowsRaw('user', { includeDeleted: true });
+  assert.equal(after.some((u) => u.id === 'forged-admin'), false);
+});
+
 console.log(`\n通过 ${passed} 项\n`);

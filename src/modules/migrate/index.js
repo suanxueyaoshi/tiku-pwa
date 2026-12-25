@@ -173,7 +173,22 @@ export async function validateBackup(bytes) {
 
   const errors = [];
   if (manifest.app !== 'tiku-pwa') errors.push('不是提库的备份包');
-  if (!db.tables) errors.push('db.json 里没有 tables');
+  if (!db.tables || typeof db.tables !== 'object' || Array.isArray(db.tables)) errors.push('db.json 里没有有效的 tables');
+  else {
+    for (const [table, rows] of Object.entries(db.tables)) {
+      if (!TABLES.includes(table)) errors.push(`备份包含不支持的数据表：${table}`);
+      if (!Array.isArray(rows)) { errors.push(`数据表 ${table} 不是有效列表`); continue; }
+      const ids = new Set();
+      for (const row of rows) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id.trim()) {
+          errors.push(`数据表 ${table} 存在缺少有效 ID 的记录`);
+          continue;
+        }
+        if (ids.has(row.id)) errors.push(`数据表 ${table} 存在重复记录 ID：${row.id}`);
+        ids.add(row.id);
+      }
+    }
+  }
   if (typeof manifest.checksum !== 'string' || !/^[0-9a-f]{8}$/i.test(manifest.checksum)) errors.push('备份缺少有效校验码');
   else if (manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
   if (manifest.schemaVersion > SCHEMA_VERSION) errors.push(`备份是更高版本（v${manifest.schemaVersion}），当前程序读不了`);
@@ -196,6 +211,29 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
 
   const { db, manifest } = check;
   const restored = {};
+
+  // 恢复前先验证当前管理员身份仍然存在，并保护所有现有管理员账号。
+  // 备份可以恢复教师/学生资料，但不能凭一份可重新计算校验码的 ZIP
+  // 新增管理员、替换当前管理员密码，或把现有管理员降级。
+  const currentUsers = await data.exportRowsRaw('user', { includeDeleted: true });
+  const currentAdmins = currentUsers.filter((u) => u?.role === 'admin');
+  const currentActor = currentAdmins.find((u) => u.id === s.user.id && !u.deleted && u.status !== 'disabled');
+  if (!currentActor) throw fail('E_FORBIDDEN', '当前管理员账号状态已变化，拒绝恢复备份');
+  if (Object.prototype.hasOwnProperty.call(db.tables, 'user')) {
+    const incomingUsers = db.tables.user;
+    const knownAdminIds = new Set(currentAdmins.map((u) => u.id));
+    for (const user of incomingUsers) {
+      if (!['admin', 'teacher', 'student'].includes(user.role)) {
+        throw fail('E_BAD_BACKUP', `备份中存在无效账号角色：${user.id}`);
+      }
+      if (user.role === 'admin' && !knownAdminIds.has(user.id)) {
+        throw fail('E_BAD_BACKUP', `备份试图新增管理员账号：${user.id}`);
+      }
+    }
+    const nonAdminRows = incomingUsers.filter((u) => !knownAdminIds.has(u.id));
+    // 当前所有管理员记录都以本机现存值为准，不接受备份覆盖认证字段或角色。
+    db.tables.user = [...nonAdminRows, ...currentAdmins];
+  }
 
   for (const t of TABLES) {
     // 只处理备份包里真实存在的表：老师同步包不含账号/流水，管理员恢复时不能把它清空。
