@@ -76,6 +76,25 @@ await test('审计记录只允许本人或管理员读取，且不能伪造/覆�
   );
 });
 
+await test('检索索引继承题目归属：私有题索引不能被其他账号读取', async () => {
+  await asZ();
+  await data.put('searchDoc', {
+    id: 'idx_private_zhang', ownerId: zhangId, visibility: 'private',
+    terms: ['张老师私有关键词'], fields: { stem: '张老师私有关键词' },
+  });
+  await data.put('searchDoc', {
+    id: 'idx_school_zhang', ownerId: zhangId, visibility: 'school',
+    terms: ['校本共享关键词'], fields: { stem: '校本共享关键词' },
+  });
+  await asLi();
+  const rows = await data.list('searchDoc', { limit: 100 });
+  assert.equal(rows.rows.some((r) => r.id === 'idx_private_zhang'), false, '其他老师不能读取私有题的索引词和答案摘要');
+  assert.equal(rows.rows.some((r) => r.id === 'idx_school_zhang'), true, '校本共享题的索引仍可见');
+  await asAdmin();
+  const adminRows = await data.list('searchDoc', { limit: 100 });
+  assert.equal(adminRows.rows.some((r) => r.id === 'idx_private_zhang'), false, '管理员默认也不能看教师私有题索引');
+});
+
 await test('新建题目：归属被写死为当前身份（伪造 ownerId 无效）', async () => {
   await asZ();
   const { id } = await data.put('question', {

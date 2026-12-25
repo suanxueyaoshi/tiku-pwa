@@ -94,8 +94,7 @@ function fail(code, message) {
   
   /** 系统表：没有"归谁"，由地基服务读写（登录前也要能查 user/class） */
   const SYSTEM_TABLES = new Set([
-    'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback',
-    'searchDoc',   // 本地派生的检索索引，不归属任何人、不进云同步
+    'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback'
   ]);
   
   /** 管理员「全库视图」：打开后能看所有老师的私有内容。开关动作由 account 写审计（D58）。 */
