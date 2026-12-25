@@ -774,6 +774,10 @@ export async function render(el) {
               const fresh = await proof.get(d.id);
               const index = state.list.findIndex((item) => item.id === d.id);
               if (index >= 0) state.list[index] = fresh;
+              if (!keepCrop) {
+                slot.querySelector('.pu-crop')?.remove();
+                root.querySelector('.proof-unified')?.classList.add('no-crop');
+              }
               const badge = body.querySelector('[data-source-mapping-badge]');
               if (badge) badge.textContent = sourceMappingOf(fresh).label;
               pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
