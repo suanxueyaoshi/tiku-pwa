@@ -309,6 +309,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   const sourceMappingStatus = sameSource && a.sourceMappingStatus === 'teacher-confirmed'
     && b.sourceMappingStatus === 'teacher-confirmed' ? 'teacher-confirmed'
     : sameSource && aMapped && bMapped ? 'automatic' : 'pending';
+  const mergedCrop = a.sourceCrop || (sameSource ? b.sourceCrop : '');
+  const mergedCropPage = a.sourceCrop ? a.sourceCropPage : (sameSource ? b.sourceCropPage : null);
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
@@ -321,8 +323,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     sourcePage: sameSource ? (sourcePages[0] ?? a.sourcePage ?? b.sourcePage ?? null) : null,
     sourcePages: sameSource ? sourcePages : [],
     sourceMappingStatus,
-    ...(a.sourceCrop || b.sourceCrop ? { sourceCrop: a.sourceCrop || b.sourceCrop } : {}),
-    ...(a.sourceCropPage || b.sourceCropPage ? { sourceCropPage: a.sourceCropPage || b.sourceCropPage } : {}),
+    ...(mergedCrop ? { sourceCrop: mergedCrop } : {}),
+    ...(mergedCropPage ? { sourceCropPage: mergedCropPage } : {}),
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
