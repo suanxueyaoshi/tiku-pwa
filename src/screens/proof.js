@@ -985,13 +985,13 @@ export async function render(el) {
         // 演示页四项检查清单的真实版本：题干 / 疑点 / 原页凭证 / 答案来源
         const hasStem = Boolean(String(d.stem ?? '').trim());
         const issuesN = (state.issues.get(d.id) ?? []).length;
-        const hasCrop = Boolean(d.sourceCrop) || hasSourceDocument(d);
+        const hasOriginal = hasSourceDocument(d);
         const hasAnswer = Boolean(String(d.answer ?? '').trim());
         const cell = (ok, label) => `<span class="dm-check ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '!'} ${label}</span>`;
         return `<div class="dm-checklist">
           ${cell(hasStem, '题干')}
           ${cell(!issuesN, issuesN ? `疑点 ${issuesN}` : '公式/疑点')}
-          ${cell(hasCrop, hasCrop ? '原页凭证' : '缺原页')}
+          ${cell(hasOriginal, hasOriginal ? '原件已存' : '缺原件')}
           ${cell(hasAnswer, hasAnswer ? '答案' : '答案待补')}
         </div>`;
       })()}
