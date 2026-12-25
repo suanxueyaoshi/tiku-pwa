@@ -705,7 +705,7 @@ export async function render(el) {
                 const fresh = await proof.get(d.id);
                 const index = state.list.findIndex((item) => item.id === d.id);
                 if (index >= 0) state.list[index] = fresh;
-                main.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
                   const mapping = sourceMappingOf(fresh);
                   badge.textContent = mapping.label;
                   badge.classList.toggle('ok', mapping.state === 'confirmed');
@@ -785,7 +785,7 @@ export async function render(el) {
                 slot.querySelector('.pu-crop')?.remove();
                 root.querySelector('.proof-unified')?.classList.add('no-crop');
               }
-              main.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
                 const mapping = sourceMappingOf(fresh);
                 badge.textContent = mapping.label;
                 badge.classList.toggle('ok', mapping.state === 'confirmed');
