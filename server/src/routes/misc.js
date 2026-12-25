@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { now } from '../store.js';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 
 /** 图片固化只代理 Paddle 自家的 BOS 域名，杜绝拿服务端当任意 URL 的跳板（SSRF）。 */
 const IMAGE_HOST_ALLOW = /(^|\.)(bcebos\.com|baidu\.com|paddlepaddle\.com|paddleocr\.com)$/i;
@@ -47,19 +49,69 @@ async function assertPublicHost(hostname, lookupImpl = dnsLookup) {
   if (!records.length || records.some((r) => !isPublicAddress(r.address))) {
     throw new Error('图片地址解析到非公网 IP，已拒绝访问');
   }
+  // 返回本次已检查的地址；后续 TCP 连接必须使用这些地址，不能再次解析 hostname。
+  return records;
 }
 
-/** 手动逐跳跟随重定向：每一跳重新检查域名和公网地址，并在读取时限制实际字节数。 */
+/** 使用已验证 IP 建连，同时保留原域名作 Host、SNI 与 HTTPS 证书校验名。 */
+function requestPinnedImage(target, records, { maxBytes, signal }) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(target);
+    const transport = parsed.protocol === 'https:' ? httpsRequest : httpRequest;
+    let total = 0;
+    const chunks = [];
+    const request = transport({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || undefined,
+      path: parsed.pathname + parsed.search,
+      method: 'GET',
+      agent: false,
+      signal,
+      timeout: 10000,
+      ...(parsed.protocol === 'https:' ? { servername: parsed.hostname, rejectUnauthorized: true } : {}),
+      lookup(_hostname, options, callback) {
+        if (options?.all) return callback(null, records);
+        const selected = records[0];
+        return callback(null, selected.address, isIP(selected.address));
+      },
+    }, (response) => {
+      response.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          request.destroy(Object.assign(new Error('image_too_large'), { status: 413 }));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => resolve({
+        status: response.statusCode || 0,
+        headers: { get: (name) => response.headers[String(name).toLowerCase()] ?? null },
+        buffer: Buffer.concat(chunks, total),
+      }));
+      response.on('error', reject);
+    });
+    request.on('timeout', () => request.destroy(new Error('image_request_timeout')));
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+/** 手动逐跳跟随重定向：每一跳重新解析、验证并固定 IP，读取时限制实际字节数。 */
 export async function fetchAllowedImage(raw, {
-  fetchImpl = fetch, lookupImpl = dnsLookup, maxBytes = MAX_IMAGE_BYTES, maxRedirects = 3,
+  fetchImpl = null, lookupImpl = dnsLookup, maxBytes = MAX_IMAGE_BYTES, maxRedirects = 3, signal,
 } = {}) {
   let target = safeImageUrl(raw);
   if (!target) throw Object.assign(new Error('invalid_image_url'), { status: 400 });
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const parsed = new URL(target);
-    await assertPublicHost(parsed.hostname, lookupImpl);
-    const resp = await fetchImpl(target, { redirect: 'manual' });
-    if (REDIRECT_CODES.has(resp.status)) {
+    const records = await assertPublicHost(parsed.hostname, lookupImpl);
+    // 生产路径使用原生 http(s).request 并固定 lookup；fetchImpl 仅保留给单元测试注入。
+    const resp = fetchImpl
+      ? await fetchImpl(target, { redirect: 'manual', signal })
+      : await requestPinnedImage(target, records, { maxBytes, signal });
+    const status = resp.status ?? resp.statusCode;
+    if (REDIRECT_CODES.has(status)) {
       const location = resp.headers.get('location');
       if (!location || hop === maxRedirects) throw new Error('图片重定向次数过多或缺少目标地址');
       await resp.body?.cancel().catch(() => {});
@@ -67,12 +119,13 @@ export async function fetchAllowedImage(raw, {
       if (!target) throw new Error('图片重定向目标不在允许的图片域名范围内');
       continue;
     }
-    if (!resp.ok) throw Object.assign(new Error('upstream'), { status: 502, upstream: resp.status });
+    if (status < 200 || status >= 300) throw Object.assign(new Error('upstream'), { status: 502, upstream: status });
     const declared = Number(resp.headers.get('content-length') || 0);
     if (declared > maxBytes) {
       await resp.body?.cancel().catch(() => {});
       throw Object.assign(new Error('image_too_large'), { status: 413 });
     }
+    if (Buffer.isBuffer(resp.buffer)) return resp.buffer;
     if (!resp.body?.getReader) throw new Error('图片响应没有可读取的数据流');
     const reader = resp.body.getReader();
     const chunks = [];
@@ -119,9 +172,7 @@ export async function handleMisc(req, res, url) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
-      const buf = await fetchAllowedImage(target, {
-        fetchImpl: (input, options) => fetch(input, { ...options, signal: ctrl.signal }),
-      });
+      const buf = await fetchAllowedImage(target, { signal: ctrl.signal });
       const mime = imageMime(buf);
       if (!mime) return json(res, 415, { ok: false, error: 'not_image' });
       return json(res, 200, { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` });
