@@ -20,8 +20,8 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await sleep(100); }
   const sfx = Date.now().toString(36);
-  const reg = await call('/api/teacher/register', { method: 'POST', body: { name: '双端老师', username: 'sync_' + sfx, password: 'pass123' } });
-  const login2 = await call('/api/teacher/login', { method: 'POST', body: { username: 'sync_' + sfx, password: 'pass123' } });
+  const reg = await call('/api/teacher/register', { method: 'POST', body: { name: '双端老师', username: 'sync_' + sfx, password: 'Pass12345' } });
+  const login2 = await call('/api/teacher/login', { method: 'POST', body: { username: 'sync_' + sfx, password: 'Pass12345' } });
   const cls = await call('/api/classes', { method: 'POST', token: reg.data.token, body: { name: '双端班' } });
   const qid = 'sync-' + sfx;
   const q = { id: qid, stem: '原题', subject: 'math', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
