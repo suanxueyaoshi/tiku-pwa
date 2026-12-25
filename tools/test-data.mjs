@@ -249,6 +249,30 @@ await test('教师读取作答记录必须属于自己管理的班级或自己�
   assert.ok((await data.byIndex('attempt', 'classId', (await klass.resolveByCode(joinCode)).id, 100)).some((r) => r.id === 'attempt_class_guard'));
 });
 
+await test('教师不能通过删除或恢复入口操作其他班级的作答记录', async () => {
+  await asStuA();
+  await data.put('attempt', {
+    id: 'attempt_delete_guard', ownerId: studentAId, studentId: studentAId,
+    classId: (await klass.resolveByCode(joinCode)).id,
+    assignmentId: 'assignment_not_present', gotScore: 6, totalScore: 10,
+  });
+  await asLi();
+  await assert.rejects(() => data.remove('attempt', 'attempt_delete_guard'), (e) => e.code === 'E_NOT_FOUND');
+  await assert.rejects(() => data.restore('attempt', 'attempt_delete_guard'), (e) => e.code === 'E_NOT_FOUND');
+});
+
+await test('云端题目删除回放只允许题目所有者或管理员安全落墓碑', async () => {
+  await asZ();
+  const { id } = await data.put('question', { stem: '同步删除回放测试', visibility: 'private', type: 'fill', parts: [] });
+  const q = await data.get('question', id);
+  await data.syncApplyQuestionDelete({ ...q, rev: (q.rev || 0) + 1, deletedAt: Date.now() });
+  await assert.equal(await data.get('question', id), null, '删除回放后题目应不可见');
+  await assert.rejects(
+    () => data.syncApplyQuestionDelete({ ...q, rev: (q.rev || 0) + 2 }),
+    (e) => e.code === 'E_NOT_FOUND' || e.code === 'E_FORBIDDEN',
+  );
+});
+
 await test('学生不能读取其他学生的校本作业提交成绩', async () => {
   await asStuA();
   await data.put('assignmentSubmission', { id: 'sub_zhang', studentId: studentAId, assignmentId: 'a1', score: 9, visibility: 'school' });
