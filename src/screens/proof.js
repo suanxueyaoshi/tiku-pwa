@@ -710,7 +710,8 @@ export async function render(el) {
                 toast(next.length
                   ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
                   : '已取消这道题的 Word 原页定位；原文件没有被修改');
-              } catch (error) { toastError(error); }
+                return true;
+              } catch (error) { toastError(error); return false; }
             },
           });
           const note = body.querySelector('.pu-original-note');
