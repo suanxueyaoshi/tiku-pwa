@@ -244,7 +244,12 @@ export async function session() {
   }
   await data.open();
   const s = await data.getSessionSetting(INTERNAL_AUTH).catch(() => null);
-  if (!s || !s.userId) return null;
+  if (!s || !s.userId) {
+    // 其他标签页可能刚刚退出；会话消失时必须同时清除本标签页内存中的旧 actor。
+    data.setActor(INTERNAL_AUTH, { id: null, role: 'guest', name: '未登录' });
+    setCurrentSession(null);
+    return null;
+  }
   if (s.expiresAt < Date.now()) { await logout(); return null; }
 
   const user = await data.getUserAuth(s.userId, INTERNAL_AUTH);
