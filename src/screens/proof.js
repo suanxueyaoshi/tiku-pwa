@@ -654,7 +654,7 @@ export async function render(el) {
     slot.replaceWith(wrap);
   }
 
-  /** 左侧始终先展示导入的原始文件页面；不以切题结果代替原件。 */
+  /** 原件页面按需展开；校对主界面始终优先显示当前题自己的切图，不常驻整份原卷。 */
   async function mountOriginalSourcePanel(root, d) {
     const slot = root.querySelector('[data-source-crop-slot]');
     if (!slot) return;
@@ -666,8 +666,12 @@ export async function render(el) {
     const panel = document.createElement('section');
     panel.className = 'pu-original';
     panel.dataset.originalSourcePanel = '1';
-    panel.innerHTML = '<div class="pu-head"><b>原始文件 · 只读</b><span class="hint">左侧保留导入文件本身；右侧才是可编辑的入库题目</span></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
+    panel.innerHTML = '<div class="pu-head"><b>本题原件页面 · 只读</b><span class="hint">只显示本题对应页；完整文件可下载</span><button class="btn btn-xs" data-close-original-source>收起原件</button></div><div class="pu-original-body"><span class="hint">正在读取本题原件页面…</span></div>';
     slot.prepend(panel);
+    panel.querySelector('[data-close-original-source]')?.addEventListener('click', () => {
+      panel.remove();
+      if (slot.dataset.originalFor === stamp) slot.dataset.originalFor = '';
+    });
     const body = panel.querySelector('.pu-original-body');
     try {
       const result = await originalPagesOf(d, {
@@ -880,10 +884,24 @@ export async function render(el) {
     const unified = root.querySelector('.proof-unified');
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
     if (!d?.sourceCrop) {
-      slot.innerHTML = ''; slot.dataset.cropFor = '';
+      slot.innerHTML = '';
+      slot.dataset.cropFor = '';
       slot.hidden = false;
       unified?.classList.add('no-crop');
-      mountOriginalSourcePanel(root, d);
+      const mapping = sourceMappingOf(d);
+      const hasOriginal = hasSourceDocument(d);
+      const pageText = mapping.state === 'confirmed' && (d.sourcePages?.length || d.sourcePage || d.page)
+        ? `已确认对应原件第 ${(d.sourcePages?.length ? d.sourcePages : [d.sourcePage || d.page]).join('、')} 页。`
+        : hasOriginal ? '这道题的原件已经保存，但还没有确认具体位置。' : '这道题没有保存原始文件，不能显示原卷照片。';
+      slot.innerHTML = `
+        <section class="pu-source-empty">
+          <div class="pu-head"><b>本题原卷对照</b><span class="hint">${hasOriginal ? '原件只读，不会被修改' : '缺少原始文件'}</span></div>
+          <div class="pu-original-note">${esc(pageText)}</div>
+          ${hasOriginal ? '<button class="btn btn-xs" data-open-original-source>查看本题原件页面 / 定位</button>' : ''}
+        </section>`;
+      slot.querySelector('[data-open-original-source]')?.addEventListener('click', () => {
+        mountOriginalSourcePanel(root, d);
+      });
       return;
     }
     slot.hidden = false;
@@ -911,6 +929,7 @@ export async function render(el) {
           <button class="btn btn-xs" data-source-crop-zoom-btn>放大看细节</button>
           <button class="btn btn-xs" data-source-crop-compare>切图对照</button>
           <button class="btn btn-xs" data-source-crop-page>看原卷这块</button>
+          <button class="btn btn-xs" data-open-original-source>打开本题原件页面</button>
         </div>
         <div class="pu-link-hint" data-link-hint>悬停右侧疑点或候选，这里会提示对照这张原卷切图</div>
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -924,8 +943,10 @@ export async function render(el) {
       title: `第 ${no || '?'} 题原卷切图 · ${file}`,
       src: d.sourceCrop, width: '1200px', zoomable: true,
     });
-    mountOriginalSourcePanel(root, d);
     slot.querySelector('[data-source-crop-zoom]')?.addEventListener('click', zoom);
+    slot.querySelector('[data-open-original-source]')?.addEventListener('click', () => {
+      mountOriginalSourcePanel(root, d);
+    });
     slot.querySelector('[data-source-crop-zoom-btn]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-compare]')?.addEventListener('click', () => {
       openCropCompare({

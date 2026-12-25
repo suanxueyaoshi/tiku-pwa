@@ -219,15 +219,13 @@ export async function render(el) {
     <details class="card intake-more" data-more>
       <summary>
         <b>更多 · 低频功能</b>
-        <span class="hint" style="margin:0">批量导入 · 表格 / 备份文件（含只补答案）· JSON 题卡 / PaddleOCR 结果 · 手动新建题目</span>
+        <span class="hint" style="margin:0">批量导入 · 表格 / 备份文件 · JSON / OCR 结果 · 使用统计</span>
       </summary>
 
       <div class="intake-chips">
-        <button class="btn btn-xs" data-intake="paste">粘贴文字</button>
         <button class="btn btn-xs" data-intake="batch">批量导入</button>
         <button class="btn btn-xs" data-intake="table">表格 / 备份文件</button>
         <button class="btn btn-xs" data-intake="json">JSON / OCR 结果</button>
-        <button class="btn btn-xs" data-intake="new">手动新建题目</button>
         <button class="btn btn-xs" data-entry-stats title="看各入口用了多少次（只存本机，不联网）">使用统计</button>
       </div>
       <div data-entry-stats-out></div>
