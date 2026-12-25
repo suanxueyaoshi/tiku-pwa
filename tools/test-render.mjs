@@ -32,7 +32,7 @@ console.log(`\n通过 ${passed} 项\n`);
 
 await test('表格渲染：拒绝危险图片协议、CSS 颜色和 class 属性注入', () => {
   const html = render.tableHtml([['内容']], {
-    className: 'ok" onmouseover="alert(1) <script>',
+    className: 'ok onmouseover="alert(1) <script>',
     cellImages: [[['javascript:alert(1)', 'https://example.com/a.png']]],
     cellStyles: [[{ bg: 'red;position:fixed' }]],
   });
