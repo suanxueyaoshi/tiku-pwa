@@ -54,7 +54,7 @@ assert.equal(mergeSourceMapping(
 ).sourceMappingStatus, 'pending');
 assert.deepEqual(splitSourceMapping(), {
   sourcePage: null, sourcePages: [], sourceMappingStatus: 'pending',
-  sourceCrop: '', sourceCropPage: null, bbox: null,
+  sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null, regions: [],
 });
 
 assert.equal(mergeSourceMapping(
