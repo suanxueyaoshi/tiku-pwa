@@ -134,7 +134,12 @@ export async function handleSync(req, res, url) {
     const dir = resolve(DATA_DIR, 'backups');
     const file = resolve(dir, basename(b.file));
     if (!file.startsWith(dir + sep)) return json(res, 400, { ok: false, error: 'bad_backup_path' });
-    restoreState(JSON.parse(readFileSync(file, 'utf8')));
+    // 备份刻意不保存会话与在线状态；恢复时补为空数组，确保旧令牌全部失效，
+    // 同时满足快照结构校验，避免合法备份因缺少这两项而无法恢复。
+    const restored = JSON.parse(readFileSync(file, 'utf8'));
+    restored.sessions = [];
+    restored.presence = [];
+    restoreState(restored);
     audit.add({ action: 'admin.backup.restore', actorId: u.id, targetId: b.id });
     return json(res, 200, { ok: true, restored: b.id });
   }
