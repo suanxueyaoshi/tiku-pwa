@@ -62,7 +62,8 @@ export async function fetchAllowedImage(raw, {
     if (REDIRECT_CODES.has(resp.status)) {
       const location = resp.headers.get('location');
       if (!location || hop === maxRedirects) throw new Error('图片重定向次数过多或缺少目标地址');
-      await resp.body?.cancel().catch(() => {});\n      target = safeImageUrl(new URL(location, target).toString());
+      await resp.body?.cancel().catch(() => {});
+      target = safeImageUrl(new URL(location, target).toString());
       if (!target) throw new Error('图片重定向目标不在允许的图片域名范围内');
       continue;
     }
