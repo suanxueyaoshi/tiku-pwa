@@ -119,6 +119,16 @@ await test('不可信笔迹颜色不能注入 SVG 属性或脚本', () => {
   assert.ok(!svg.includes('<script>'));
 });
 
+await test('不可信笔迹颜色不能注入 SVG 属性或脚本', () => {
+  const malicious = '" onload="alert(1)" <script>alert(2)</script>';
+  const normalized = board.normalizeStroke({ tool: 'pen', color: malicious, width: 3, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] });
+  assert.equal(normalized.color, '#111827', '未知颜色必须回退到固定色板');
+  const svg = board.toSvg([{ tool: 'pen', color: malicious, width: 3, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }]);
+  assert.ok(svg.includes('stroke="#111827"'));
+  assert.ok(!svg.includes('onload='));
+  assert.ok(!svg.includes('<script>'));
+});
+
 await test('底图导出：没有浏览器清洗器时必须拒绝嵌入原始 HTML', () => {
   if (typeof globalThis.DOMParser === 'function') return;
   const svg = board.toSvg([], { bgHtml: { html: '<img src="data:image/svg+xml;base64,PHN2Zz4="><div style="background-image:url(https://evil.example/pixel)">危险底图</div>', width: 900, height: 1200 } });
