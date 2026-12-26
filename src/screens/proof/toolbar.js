@@ -14,9 +14,16 @@ export function proofToolbar() {
     <div class="card">
       <div class="row">
         <button class="btn btn-primary" data-bulk>批量快速过</button>
-        <button class="btn" data-clear>清理已处理</button>
-        <button class="btn" data-wipe>清空待校对</button>
       </div>
+      <details class="proof-danger-tools" style="margin-top:8px">
+        <summary>危险操作（会丢弃待校对内容或永久删除历史）</summary>
+        <p class="hint" style="margin:8px 0">“清空待校对”会把待校对草稿批量标记为拒绝；“清理已处理”涉及永久删除历史记录。已经正式入库的题目不应受影响。</p>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap">
+          <button class="btn btn-xs" data-wipe>清空待校对</button>
+          <button class="btn btn-xs" data-clear disabled title="当前存在500条读取上限，避免误删不完整的历史列表；待修复完整读取后再开放">永久删除已处理草稿历史（暂不可用）</button>
+          <button class="btn btn-xs" data-drop-old hidden title="只处理更早批次的待校对草稿，不影响最近批次和已入库题目">清掉更早导入的 <span data-old-count></span></button>
+        </div>
+      </details>
       <details class="proof-advanced-tools" style="margin-top:8px">
         <summary>更多工具（低频操作）</summary>
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
@@ -32,7 +39,6 @@ export function proofToolbar() {
         <span class="badge" data-audit></span>
         <span class="badge" data-batch-progress title="按最近导入批次统计草稿状态"></span>
         <button class="btn btn-xs" data-cross-page hidden title="上一页末尾没写完、下一页接着写：合成一道（可撤销）">跨页合并 <span data-cross-count></span></button>
-        <button class="btn btn-xs" data-drop-old hidden title="队列里除了最近一次导入，还堆着更早批次没确认的草稿（多半是同一份卷导了两次）。这里只删更早的，不动本批、不动已入库的题">清掉更早导入的 <span data-old-count></span></button>
       </div>
       <div class="row" style="margin-top:8px;gap:6px" data-type-row>
         <span class="hint">题型</span>
