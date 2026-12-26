@@ -102,6 +102,47 @@ const draftAfter = await proof.get(actualDraftId);
 assert.equal(draftAfter.status, 'approved');
 assert.equal(draftAfter.questionId, saved.id);
 
+// 通过正式“合并为材料题”流程建立 lead/child，并分别入库回读。
+const materialDrafts = await proof.addDrafts([
+  {
+    no: 'R-04', stem: '材料题导入测试：阅读下面材料。',
+    type: 'fill', subject: 'math', source: '粘贴导入',
+  },
+  {
+    no: 'R-05', stem: '根据材料，求 6+7 的值。',
+    type: 'fill', subject: 'math', source: '粘贴导入', answer: '13',
+  },
+]);
+assert.equal(materialDrafts.created, 2);
+const materialGroup = await proof.groupAsMaterial(materialDrafts.ids[0], {
+  count: 2,
+  body: '测试材料正文：这是供两道小题共同使用的材料。',
+  title: '回读测试材料',
+});
+const materialRecord = await data.get('material', materialGroup.materialId);
+assert.equal(materialRecord.body, '测试材料正文：这是供两道小题共同使用的材料。');
+const groupedDrafts = await Promise.all(materialDrafts.ids.map((id) => proof.get(id)));
+assert.deepEqual(groupedDrafts.map((row) => row.materialRole), ['lead', 'child']);
+assert.deepEqual(groupedDrafts.map((row) => row.blankNo), [1, 2]);
+for (let i = 0; i < materialDrafts.ids.length; i++) {
+  let result;
+  try {
+    result = await proof.approve(materialDrafts.ids[i], {}, { force: true });
+  } catch (error) {
+    if (error.code !== 'E_APPROVAL_CONFIRM') throw error;
+    result = await proof.approve(materialDrafts.ids[i], {}, {
+      force: true,
+      approval: { ...error.approval, confirmed: true, forced: false, reason: '' },
+    });
+  }
+  const question = await bank.get(result.questionId);
+  assert.equal(question.materialId, materialGroup.materialId);
+  assert.equal(question.materialRole, i === 0 ? 'lead' : 'child');
+  assert.equal(question.blankNo, i + 1);
+}
+assert.equal((await data.get('material', materialGroup.materialId)).body, materialRecord.body,
+  '两道小题入库后，共享材料记录仍应存在');
+
 // 重导同一道题但来源文件变了：旧文件的人工定位不能跟到新文件上。
 const oldSourceQuestion = {
   no: 'R-02',
