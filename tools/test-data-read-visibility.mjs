@@ -46,19 +46,23 @@ await data.remove('lecture', 'deleted-lecture');
 await data.put('paperArchive', { id: 'own-archive', questionIds: ['private-a', 'private-a', 'school-q'] });
 await data.put('board', { id: 'own-board', context: { questionId: 'private-a' } });
 await data.put('boardNote', { id: 'bank:-:private-a', questionId: 'private-a', source: 'bank', strokes: [{ points: [{ x: 1, y: 1 }] }] });
+// 作业保存的是发出时的题目快照，不再实时读取题库原题，不应阻止原题清理。
+await data.put('assignment', { id: 'assignment-snapshot', items: [{ questionId: 'private-a', stem: '发作业时保存的题目快照' }] });
 const removal = await data.remove('question', 'private-a');
 assert.deepEqual(removal.references, [
   { table: 'lecture', id: 'own-lecture', count: 2 },
   { table: 'paperArchive', id: 'own-archive', count: 2 },
   { table: 'board', id: 'own-board', count: 1 },
   { table: 'boardNote', id: 'bank:-:private-a', count: 1 },
-], '统计本人可见的讲义、试卷档案、黑板和按题板书；不统计文字块、已删除记录或其他教师私有引用');
+], '统计本人可见的讲义、试卷档案、黑板和按题板书；不统计作业历史快照、文字块、已删除记录或其他教师私有引用');
 data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
 await assert.rejects(() => data.restore('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能恢复教师甲的私有题');
 await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能永久删除教师甲的私有题');
 data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
 assert.equal((await data.restore('question', 'private-a')).ok, true, '最高权限管理员可恢复教师私有题');
 assert.equal((await data.get('question', 'private-a')).deleted, false);
+await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_REFERENCED' }, '仍被有效讲义/档案/板书引用的题目不能永久删除');
+assert.equal((await data.get('question', 'private-a')).id, 'private-a', '永久删除被拦截后原题仍保留');
 
 console.log('✓ 普通教师私有数据隔离');
 console.log('✓ 学生不能读取教师私有题及其搜索索引');
@@ -67,3 +71,4 @@ console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
 console.log('✓ 删除提示覆盖讲义、试卷档案、黑板和按题板书，且不泄露他人引用');
+console.log('✓ 作业历史快照不误算实时引用；仍被引用的题目不能永久删除');
