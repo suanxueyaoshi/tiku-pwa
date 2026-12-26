@@ -34,6 +34,8 @@ const REFERENCES = {
     // 黑板上下文和按题板书都用 questionId 关联原题。
     { table: 'board', field: 'context.questionId' },
     { table: 'boardNote', field: 'questionId' },
+    // 旧题标记了 supersededBy 时，新题仍是它的有效替代目标。
+    { table: 'question', field: 'supersededBy' },
   ],
 };
 
