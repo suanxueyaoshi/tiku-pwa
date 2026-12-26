@@ -25,6 +25,8 @@ jobs:
       - run: node tools/test-legacy-import-errors.mjs
       - run: node tools/test-pdf-vector-boxes.mjs
       - run: node tools/test-source-mapping.mjs
+      - run: node tools/test-approval-gate.mjs
+      - run: node tools/test-proof-unified-crop.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
