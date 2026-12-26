@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
-import { canShowSourcePage } from '../src/screens/proof/source-page.js';
+import { canShowSourcePage, sourceMappedPagesOf } from '../src/screens/proof/source-page.js';
 
 await data.open({ adapter: createMemoryAdapter() });
 data.setActor({ id: 'test-teacher', role: 'teacher', name: '测试教师' });
@@ -12,6 +12,28 @@ await data.put('sourceDoc', {
   name: '原件.pdf',
   dataUrl: 'data:application/pdf;base64,JVBERi0=',
 });
+
+// 已确认的跨页列表只接受正整数；列表全无效时回退到单页锚点。
+assert.deepEqual(sourceMappedPagesOf({
+  sourceMappingStatus: 'teacher-confirmed',
+  sourcePages: [0, 3, -1, '4', 3],
+  sourcePage: 5,
+}), [3, 4]);
+assert.deepEqual(sourceMappedPagesOf({
+  sourceMappingStatus: 'teacher-confirmed',
+  sourcePages: [0, -2, '无效'],
+  sourcePage: 5,
+}), [5]);
+assert.deepEqual(sourceMappedPagesOf({
+  sourceMappingStatus: 'teacher-confirmed',
+  sourcePages: [0],
+  sourcePage: 0,
+}), []);
+assert.deepEqual(sourceMappedPagesOf({
+  sourceMappingStatus: 'automatic',
+  sourcePages: [8],
+  sourceCropPage: 6,
+}), [6]);
 
 const sourceDocId = 'source-page-availability-pdf';
 assert.deepEqual(await canShowSourcePage({ sourceDocId }), {
