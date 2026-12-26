@@ -70,4 +70,10 @@ const recropAt = sourcePageModule.indexOf('export async function recropSourceFor
 assert.ok(openSourceAt >= 0 && sourcePageModule.slice(openSourceAt).includes('sourceMappedPagesOf(d)'));
 assert.ok(cropQuestionAt >= 0 && sourcePageModule.slice(cropQuestionAt).includes('sourceMappedPagesOf(d)'));
 assert.ok(recropAt >= 0 && sourcePageModule.slice(recropAt).includes('Number(requestedPage) || mappedPages[0]'));
+// Word 预览只能用老师确认的页码筛选；自动定位不能让页面首次打开就隐藏整份原件。
+const proofSourcePageModule = await (await import('node:fs/promises')).readFile(
+  new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8',
+);
+assert.match(proofSourcePageModule, /let selectedPages = d\?\.sourceMappingStatus === 'teacher-confirmed' \? sourceMappedPagesOf\(d\) : \[\]/,
+  'Word 原件未人工确认时必须显示全文，不能把自动定位当作老师确认');
 console.log('✓ PDF 原页查看、切图识别、重裁与 Word 页标记共用统一页码规则');
