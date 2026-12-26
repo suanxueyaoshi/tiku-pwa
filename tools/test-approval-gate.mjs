@@ -122,7 +122,7 @@ const locationPending = evaluateApproval({
   sourceMappingStatus: 'pending', stem: '一道有原件但尚未定位的测试题。', no: '12',
 });
 assert.ok(locationPending.warnings.some((w) => w.code === 'SOURCE_LOCATION_PENDING'));
-assert.equal(locationPending.sourceMappingState, 'pending');
+assert.equal(locationPending.approval.sourceMappingState, 'pending');
 assert.equal(locationPending.blockers.length, 0, '原件存在但未定位应提醒，不应误报缺原件硬阻断');
 const locationConfirmed = evaluateApproval({
   source: 'Word 导入 · 原卷.docx', sourceDocId: 'doc-word-1',
@@ -130,13 +130,13 @@ const locationConfirmed = evaluateApproval({
   stem: '一道已经人工定位的测试题。', no: '13',
 });
 assert.ok(!locationConfirmed.warnings.some((w) => w.code === 'SOURCE_LOCATION_PENDING'));
-assert.equal(locationConfirmed.sourceMappingState, 'confirmed');
+assert.equal(locationConfirmed.approval.sourceMappingState, 'confirmed');
 const locationAutomatic = evaluateApproval({
   source: 'PDF 导入 · 原卷.pdf', sourceDocId: 'doc-pdf-1',
   sourceCrop: 'data:image/png;base64,AA==', stem: '一道自动切图但未人工确认的测试题。', no: '14',
 });
 assert.ok(locationAutomatic.warnings.some((w) => w.code === 'SOURCE_LOCATION_REVIEW'));
-assert.equal(locationAutomatic.sourceMappingState, 'automatic');
+assert.equal(locationAutomatic.approval.sourceMappingState, 'automatic');
 ok('原件已存但待定位、自动定位待核对、老师已确认 → 审批提醒分别处理');
 
 // ---- 强制入库必须填原因 ----
