@@ -157,12 +157,17 @@ export async function getMany(table, ids = []) {
 
 export async function byIndex(table, name, value, limit = 10000) {
   const a = need();
+  let rows;
   if (typeof a.byIndex === 'function') {
     const r = await a.byIndex(table, name, value, limit);
-    if (r !== null) return r;
+    if (r !== null) rows = r;
   }
-  const all = await a.all(table);
-  return all.filter((row) => (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value)).slice(0, limit);
+  if (!rows) {
+    const all = await a.all(table);
+    rows = all.filter((row) => (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value));
+  }
+  // 索引查询也必须遵守 get()/list() 的可见性规则，不能泄露其他老师的私有记录。
+  return rows.filter((row) => row && !row.deleted && canSee(row, table)).slice(0, limit);
 }
 
 export async function scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
