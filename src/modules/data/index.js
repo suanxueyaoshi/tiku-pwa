@@ -246,9 +246,8 @@ export async function put(table, obj) {
   return { id: row.id, rev: row.rev };
 }
 
-/** 软删；被引用时返回 references（不拦，只提示） */
-export async function remove(table, id_) {
-  const row = await get(table, id_);
+/** 找出当前用户有权查看的有效引用；历史快照不登记为实时引用。 */
+async function referencesOf(table, id_) {
   const refs = [];
   for (const rule of REFERENCES[table] ?? []) {
     const all = await need().all(rule.table);
@@ -256,8 +255,7 @@ export async function remove(table, id_) {
       if (other.deleted || !canSee(other, rule.table)) continue;
       let count = 0;
       if (rule.list) {
-        const list_ = other[rule.list] ?? [];
-        count = list_.filter((x) => x?.[rule.key] === id_).length;
+        count = (other[rule.list] ?? []).filter((x) => String(x?.[rule.key] ?? '') === String(id_)).length;
       } else if (rule.array) {
         count = (other[rule.array] ?? []).filter((value) => String(value) === String(id_)).length;
       } else if (rule.field) {
@@ -267,6 +265,18 @@ export async function remove(table, id_) {
       if (count) refs.push({ table: rule.table, id: other.id, count });
     }
   }
+  return refs;
+}
+
+export async function references(table, id_) {
+  await get(table, id_);
+  return referencesOf(table, id_);
+}
+
+/** 软删；被引用时返回 references 提醒，保留现有题目引用数据。 */
+export async function remove(table, id_) {
+  const row = await get(table, id_);
+  const refs = await referencesOf(table, id_);
   const next = { ...row, deleted: true, deletedAt: Date.now(), rev: (row.rev ?? 0) + 1, updatedAt: Date.now() };
   await need().put(table, next);
   return { ok: true, references: refs };
@@ -395,8 +405,16 @@ export async function hardPut(table, row) {
 }
 
 /** 物理删除（连回收站里的一起）—— 只给「恢复前清空」用 */
-export async function hardDelete(table, id_) {
+export async function hardDelete(table, id_, { force = false } = {}) {
   const raw = await need().get(table, id_);
   if (raw && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+  if (force && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有最高权限管理员能执行强制清理');
+  if (raw && !force) {
+    const refs = await referencesOf(table, id_);
+    if (refs.length) {
+      const summary = refs.map((r) => `${r.table}（${r.count} 处）`).join('、');
+      throw fail('E_REFERENCED', `这条数据仍被引用，不能永久删除：${summary}`);
+    }
+  }
   return need().hardDelete(table, id_);
 }
