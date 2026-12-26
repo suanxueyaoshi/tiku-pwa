@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
+import * as account from '../src/modules/account/index.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -161,11 +162,11 @@ await test('停用后：登录被拒；伪造管理员身份写账号被拒', as
   );
   await auth.logout();
   await auth.loginTeacher({ account: adminAccount, password: adminPassword });
-  await data.put('user', { id: teacherId, status: 'disabled' });
+  await account.disable(teacherId, '测试停用账号');
   await auth.logout();
   await assert.rejects(() => auth.loginTeacher({ account: teacherAccount, password: teacherPw }), (e) => e.code === 'E_DISABLED');
   await auth.loginTeacher({ account: adminAccount, password: adminPassword });
-  await data.put('user', { id: teacherId, status: 'active' });
+  await account.enable(teacherId);
   await auth.logout();
 });
 
