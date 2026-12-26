@@ -88,6 +88,46 @@ await test('别的老师合并同步包：不能借包接管班级/改他人作�
   await auth.logout();
 });
 
+await test('部分合并：合法题目写入、越权班级列入失败清单且后续继续', async () => {
+  await auth.logout();
+  await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
+  const ownQuestion = await bank.save({
+    type: 'fill', stem: '部分合并合法题目', parts: [{ answer: 'B', score: 5 }],
+  });
+  const exported = await sync.exportPackage();
+  await data.hardDelete('question', ownQuestion.id);
+
+  const { readZip } = await import('../src/modules/migrate/zip-read.js');
+  const { makeZip } = await import('../src/modules/compose/zip.js');
+  const zip = readZip(exported.bytes);
+  const manifest = JSON.parse(await zip.text('manifest.json'));
+  const db = JSON.parse(await zip.text('db.json'));
+  db.tables.class = [classRow];
+  manifest.counts.class = 1;
+  const dbText = JSON.stringify(db, null, 1);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < dbText.length; i++) {
+    hash ^= dbText.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  manifest.checksum = hash.toString(16).padStart(8, '0');
+  const forgedPackage = makeZip([
+    { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) },
+    { name: 'db.json', data: new TextEncoder().encode(dbText) },
+  ]);
+
+  const result = await sync.mergePackage(forgedPackage);
+  assert.equal(result.ok, false);
+  assert.equal(result.partial, true);
+  assert.ok(result.merged.question >= 1, '合法题目应在越权班级失败前成功写入');
+  assert.ok(await bank.get(ownQuestion.id), '合法题目必须保留');
+  const failure = result.partialFailures.find((x) => x.table === 'class' && x.id === classId);
+  assert.ok(failure, '越权班级必须进入失败清单');
+  assert.equal(failure.code, 'E_FORBIDDEN');
+  assert.equal(await klass.get(classId).catch(() => null), null, '越权班级不得被接管');
+  await auth.logout();
+});
+
 await test('合并是并集而非覆盖：本地较新的班级成员不被旧包抹掉', async () => {
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   await klass.addMembersText(classId, '小红 002');

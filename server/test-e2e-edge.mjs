@@ -10,10 +10,15 @@ const port = 5189;
 const apiPort = 8804;
 const root = join(import.meta.dirname, '..');
 const base = `http://127.0.0.1:${apiPort}`;
-const pwa = 'http://127.0.0.1:5177/server/browser-test.html';
+const pwa = `http://127.0.0.1:${port}/server/browser-test.html`;
 const dir = mkdtempSync(join(tmpdir(), 'tiku-e2e-'));
 const server = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root, env: { ...process.env, PORT: String(apiPort), STATE_FILE: join(dir, 'state.json') }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+const web = spawn(process.execPath, [join(root, 'tools/dev-server.mjs')], {
+  cwd: root,
+  env: { ...process.env, PORT: String(port), AI_BACKEND: base },
+  stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -30,7 +35,18 @@ function browser(url, profile) {
   try { return JSON.parse(m[1]); } catch { return { ok: false, error: 'bad json' }; }
 }
 try {
-  for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await sleep(100); }
+  let apiReady = false;
+  for (let i = 0; i < 60 && !apiReady; i++) {
+    try { apiReady = (await fetch(base + '/health')).ok; } catch {}
+    if (!apiReady) await sleep(100);
+  }
+  assert(apiReady, '同步 API 服务启动失败');
+  let webReady = false;
+  for (let i = 0; i < 60 && !webReady; i++) {
+    try { webReady = (await fetch(pwa)).ok; } catch {}
+    if (!webReady) await sleep(100);
+  }
+  assert(webReady, '独立 PWA 测试页面启动失败');
   const sfx = Date.now().toString(36);
   const t = await api('/api/teacher/register', { method: 'POST', body: { name: 'E2E老师', username: 'e2e_' + sfx, password: 'Pass12345' } });
   const c = await api('/api/classes', { method: 'POST', token: t.token, body: { name: 'E2E班' } });
@@ -45,6 +61,7 @@ try {
   console.log(JSON.stringify({ ok: true, push: r1.push.accepted.length, update: r2.push.accepted.length, conflict: Boolean(r3.conflict) }, null, 2));
 } finally {
   server.kill();
+  web.kill();
   await sleep(300);
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
