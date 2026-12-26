@@ -57,18 +57,25 @@ const fixture = {
   sourcePage: 3,
   sourcePages: [3, 4],
   sourceMappingStatus: 'pending',
+  bbox: [10, 20, 30, 40],
   page: 3,
   pageEnd: 4,
   batchId: 'batch-fixture-1',
 };
-await data.put('draft', fixture);
+const added = await proof.addDrafts([fixture]);
+assert.equal(added.created, 1);
+const actualDraftId = added.ids[0];
+const draftBefore = await proof.get(actualDraftId);
+assert.equal(draftBefore.sourceMappingStatus, 'pending', '录入草稿时必须保留待定位状态');
+assert.equal(draftBefore.sourcePage, 3, '录入草稿时必须保留原卷页码锚点');
+assert.deepEqual(draftBefore.sourcePages, [3, 4], '录入草稿时必须保留跨页锚点');
 
 let approved;
 try {
-  approved = await proof.approve(draftId, {}, { force: true });
+  approved = await proof.approve(actualDraftId, {}, { force: true });
 } catch (error) {
   if (error.code !== 'E_APPROVAL_CONFIRM') throw error;
-  approved = await proof.approve(draftId, {}, {
+  approved = await proof.approve(actualDraftId, {}, {
     force: true,
     approval: { ...error.approval, confirmed: true, forced: false, reason: '' },
   });
@@ -83,7 +90,7 @@ for (const field of [
   'mathFailed', 'confidence', 'confidenceWhy', 'materialId', 'materialRole',
   'part', 'blankNo', 'sourceText', 'sourceDocId', 'sourceFileName', 'source_file',
   'sourceCrop', 'sourceCropPage', 'sourceCropVersion', 'sourcePage', 'sourcePages',
-  'sourceMappingStatus', 'page', 'pageEnd', 'batchId',
+  'sourceMappingStatus', 'bbox', 'page', 'pageEnd', 'batchId',
 ]) {
   assert.deepEqual(saved[field], fixture[field], `入库回读字段丢失或改变：${field}`);
 }
@@ -91,7 +98,7 @@ assert.deepEqual(saved.optionImages, normalizeOptionImages(optionImages));
 assert.equal(saved.parts?.[0]?.answer, fixture.answer);
 assert.equal(saved.parts?.[0]?.solution, fixture.solution);
 
-const draftAfter = await proof.get(draftId);
+const draftAfter = await proof.get(actualDraftId);
 assert.equal(draftAfter.status, 'approved');
 assert.equal(draftAfter.questionId, saved.id);
 
