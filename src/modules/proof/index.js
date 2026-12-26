@@ -847,6 +847,7 @@ export async function groupAsMaterial(draftId, { count = 3, body = '', title = '
   const materialText = String(body || group[0].stem || '').trim();
   if (!materialText) throw fail('E_VALIDATION', '材料正文不能为空');
 
+  const snapshots = group.map((d) => ({ ...d }));
   const { id: materialId } = await data.put('material', {
     kind,                                  // text | image | table
     title: title || '',
@@ -854,14 +855,37 @@ export async function groupAsMaterial(draftId, { count = 3, body = '', title = '
     subKind: '',                           // cloze | reading | ...
   });
 
-  for (let i = 0; i < group.length; i++) {
-    const d = group[i];
-    await data.put('draft', {
-      id: d.id,
-      materialId,
-      materialRole: i === 0 ? 'lead' : 'child',
-      blankNo: i + 1,
-    });
+  try {
+    for (let i = 0; i < group.length; i++) {
+      const d = group[i];
+      await data.put('draft', {
+        id: d.id,
+        materialId,
+        materialRole: i === 0 ? 'lead' : 'child',
+        blankNo: i + 1,
+      });
+    }
+  } catch (error) {
+    // 材料关系必须整组成功：任一小题写入失败，就恢复整组草稿并清掉刚建的材料。
+    const rollbackErrors = [];
+    for (const snapshot of snapshots) {
+      try {
+        await data.put('draft', snapshot);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    try {
+      await data.hardDelete('material', materialId);
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError);
+    }
+    if (rollbackErrors.length) {
+      throw fail('E_MATERIAL_GROUP_ROLLBACK',
+        '材料题关联过程中发生错误，自动恢复也未能全部完成；请先检查这组草稿，暂不要重复操作',
+        { cause: error, rollbackErrors });
+    }
+    throw error;
   }
 
   return { materialId, count: group.length };
