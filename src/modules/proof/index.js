@@ -143,6 +143,9 @@ export async function addDrafts(items) {
       sourceCrop: it.sourceCrop ?? '',          // 原页物理切图（呈现轨，不用图覆盖文字）
       sourceCropPage: it.sourceCropPage ?? it.page ?? null,
       sourceCropVersion: it.sourceCropVersion ?? null,   // 切图规则版本：新版排除了卷首说明抢题号
+      sourcePage: it.sourcePage ?? null,
+      sourcePages: Array.isArray(it.sourcePages) ? it.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [],
+      sourceMappingStatus: it.sourceMappingStatus ?? '',
       sourceFileName: it.sourceFileName ?? '',
       subject: it.subject ?? '',
       subjectRaw: it.subjectRaw ?? '',
