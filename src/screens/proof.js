@@ -698,7 +698,7 @@ export async function render(el) {
             <span class="hint">${esc(result.name || '原始 DOCX')}</span>
             <span class="spacer"></span>${fileLink}
           </div>
-          <div class="pu-original-note warn">当前显示的是整份 Word 原件，不会自动筛选成当前题所在页。请在对应页面点击“标记为本题原页”；标记只保存页码，下面仍显示整份 Word 文件。原始文件只读，不会被修改或上传到第三方。</div>
+          <div class="pu-original-note warn">首次打开显示整份 Word 原件，方便寻找本题所在页。标记本题页码并保存后，预览会自动只显示已标记页面；也可以随时切回整份原件。原始文件只读，不会被修改或上传到第三方。</div>
           <div class="pu-docx-preview" data-docx-original-preview><span class="hint">正在呈现 Word 原件页面…</span></div>`;
         const preview = body.querySelector('[data-docx-original-preview]');
         try {
