@@ -204,6 +204,9 @@ await test('恢复：抹掉全部数据后能从备份还原', async () => {
   assert.equal(r.ok, true);
   assert.equal(r.restored.question, 3);
   assert.equal(r.restored.paper, 1);
+  // restoreBackup 整表替换 settings，会清除当前登录会话；恢复后按原数据归属重新登录教师，
+  // 再读取教师自己的扩展资料，避免把“会话已清除/归属不可见”误判为恢复失败。
+  await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   for (const [table, row] of Object.entries(extraBackupRows)) {
     const restoredRow = await data.get(table, row.id);
     assert.equal(restoredRow?.marker, 'from-backup', `${table} 必须恢复到备份时的内容`);
@@ -317,6 +320,8 @@ await test('管理员恢复保护：备份不能替换当前管理员凭据或�
   assert.equal(after.find((u) => u.id === currentAdmin.id).passwordHash, originalHash,
     '当前管理员密码哈希必须保持不变');
 
+  // 上一次合法恢复替换了 settings，当前会话已失效；伪造备份保护测试必须重新以管理员身份执行。
+  await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   const forged = JSON.parse(dbText);
   forged.tables.user.push({ id: 'forged-admin', role: 'admin', name: '伪造管理员', passwordHash: 'x' });
   dbText = JSON.stringify(forged);
@@ -330,6 +335,8 @@ await test('管理员恢复保护：备份不能替换当前管理员凭据或�
 
 
 await test('备份查看网页：题型与难度字段必须转义，不能注入 HTML', async () => {
+  // 前面的备份恢复会替换 settings 并清除会话；此测试明确使用管理员身份写入测试题。
+  await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   const hostile = '<img src=x onerror=alert(1)>';
   await data.put('question', { stem: '查看器安全测试题', type: hostile, difficulty: hostile, parts: [{ answer: '安全' }] });
   const exported = await migrate.exportBackup({ label: '查看器转义测试' });
