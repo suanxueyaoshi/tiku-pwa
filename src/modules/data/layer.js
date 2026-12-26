@@ -314,9 +314,9 @@ function fail(code, message) {
    */
   
   async function countRows(table) {
-    const a = need();
-    if (typeof a.count === 'function') return a.count(table);
-    return null;
+    // 计数也属于读取：不能直接返回适配器整表数量，否则普通账号可推测
+    // 其他教师/学生的私有记录规模。统一复用 list() 的可见性过滤。
+    return count(table);
   }
   
   async function getMany(table, ids = []) {
