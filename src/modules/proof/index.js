@@ -80,8 +80,8 @@ const figurePatchOf = (it, old = {}) => {
     formulaLatex: it.formulaLatex ?? [],
     regions: it.regions ?? [],
     tables: it.tables ?? [],
-    page: it.page ?? old.page ?? null,
-    pageEnd: it.pageEnd ?? it.page ?? old.pageEnd ?? null,
+    page: it.page ?? (sameSource ? old.page : null),
+    pageEnd: it.pageEnd ?? it.page ?? (sameSource ? old.pageEnd : null),
     // 同一原件可沿用定位；无法证明同源则必须清空旧定位，重新让老师核对。
     sourceCrop: hasNewCrop ? it.sourceCrop : (sameSource ? old.sourceCrop : ''),
     sourceCropPage: hasNewCrop
