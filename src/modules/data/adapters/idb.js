@@ -36,6 +36,10 @@ export function createIdbAdapter() {
       } else {
         os = tx.objectStore(name);   // 自愈：老库里已存在的表也要补新索引
       }
+      if (name === 'question' && !os.indexNames.contains('proofDraftId')) {
+        // 一份录题草稿最多只能对应一道正式题；唯一索引同时防住多标签页并发确认。
+        os.createIndex('proofDraftId', 'proofDraftId', { unique: true });
+      }
       if (name === 'searchDoc') {
         if (!os.indexNames.contains('terms')) os.createIndex('terms', 'terms', { unique: false, multiEntry: true });
         if (!os.indexNames.contains('updatedAt')) os.createIndex('updatedAt', 'updatedAt', { unique: false });
@@ -58,10 +62,15 @@ export function createIdbAdapter() {
 
   const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
   const missingIndexes = () => {
-    if (!db.objectStoreNames.contains('searchDoc')) return false;
     try {
+      let missing = false;
+      if (db.objectStoreNames.contains('question')) {
+        const questions = db.transaction(['question'], 'readonly').objectStore('question');
+        if (!questions.indexNames.contains('proofDraftId')) missing = true;
+      }
+      if (!db.objectStoreNames.contains('searchDoc')) return missing;
       const os = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
-      return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !os.indexNames.contains(n));
+      return missing || ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !os.indexNames.contains(n));
     } catch { return false; }
   };
 
