@@ -139,11 +139,64 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
   new DataView(badLocalSize.buffer).setUint32(22, 0xffffffff, true);
   assert.throws(() => readZip(badLocalSize), /本地文件头与中央目录不一致/);
 
-  const descriptor = original.slice();
-  const descriptorView = new DataView(descriptor.buffer);
+  // 合法的流式 ZIP：本地头不预写 CRC/大小，压缩数据后附带带签名的数据描述符。
+  const single = makeZip([{ name: 'a.txt', data: new TextEncoder().encode('alpha') }]);
+  const singleView = new DataView(single.buffer, single.byteOffset, single.byteLength);
+  const singleEocd = single.byteLength - 22;
+  const singleCentral = singleView.getUint32(singleEocd + 16, true);
+  const singleNameLen = singleView.getUint16(26, true);
+  const singleExtraLen = singleView.getUint16(28, true);
+  const dataStart = 30 + singleNameLen + singleExtraLen;
+  const compSize = singleView.getUint32(singleCentral + 20, true);
+  const crc = singleView.getUint32(singleCentral + 16, true);
+  const rawSize = singleView.getUint32(singleCentral + 24, true);
+  const descriptorStart = dataStart + compSize;
+  const descriptorZip = new Uint8Array(single.byteLength + 16);
+  descriptorZip.set(single.subarray(0, singleCentral), 0);
+  const descriptorView = new DataView(descriptorZip.buffer);
+  descriptorView.setUint32(descriptorStart, 0x08074b50, true);
+  descriptorView.setUint32(descriptorStart + 4, crc, true);
+  descriptorView.setUint32(descriptorStart + 8, compSize, true);
+  descriptorView.setUint32(descriptorStart + 12, rawSize, true);
+  descriptorZip.set(single.subarray(singleCentral), singleCentral + 16);
+  const shiftedCentral = singleCentral + 16;
   descriptorView.setUint16(6, 0x0008, true);
-  descriptorView.setUint16(centralOffset + 8, 0x0008, true);
-  assert.throws(() => readZip(descriptor), /标志位/);
+  descriptorView.setUint32(14, 0, true);
+  descriptorView.setUint32(18, 0, true);
+  descriptorView.setUint32(22, 0, true);
+  descriptorView.setUint16(shiftedCentral + 8, 0x0008, true);
+  descriptorView.setUint32(descriptorZip.byteLength - 6, shiftedCentral, true);
+  assert.equal(await readZip(descriptorZip).text('a.txt'), 'alpha');
+
+  const badDescriptor = descriptorZip.slice();
+  new DataView(badDescriptor.buffer).setUint32(descriptorStart + 4, crc ^ 1, true);
+  assert.throws(() => readZip(badDescriptor), /数据描述符与中央目录不一致/);
+
+  // 不带可选签名的 12 字节描述符也必须可读。
+  const unsignedZip = new Uint8Array(single.byteLength + 12);
+  unsignedZip.set(single.subarray(0, singleCentral), 0);
+  const unsignedView = new DataView(unsignedZip.buffer);
+  unsignedView.setUint32(descriptorStart, crc, true);
+  unsignedView.setUint32(descriptorStart + 4, compSize, true);
+  unsignedView.setUint32(descriptorStart + 8, rawSize, true);
+  unsignedZip.set(single.subarray(singleCentral), singleCentral + 12);
+  unsignedView.setUint16(6, 0x0008, true);
+  unsignedView.setUint32(14, 0, true);
+  unsignedView.setUint32(18, 0, true);
+  unsignedView.setUint32(22, 0, true);
+  unsignedView.setUint16(singleCentral + 12 + 8, 0x0008, true);
+  unsignedView.setUint32(unsignedZip.byteLength - 6, singleCentral + 12, true);
+  assert.equal(await readZip(unsignedZip).text('a.txt'), 'alpha');
+
+  // 声明 bit 3 却没有描述符，必须拒绝，不能把中央目录后面的字节当作数据。
+  const missingDescriptor = single.slice();
+  const missingView = new DataView(missingDescriptor.buffer);
+  missingView.setUint16(6, 0x0008, true);
+  missingView.setUint16(singleCentral + 8, 0x0008, true);
+  missingView.setUint32(14, 0, true);
+  missingView.setUint32(18, 0, true);
+  missingView.setUint32(22, 0, true);
+  assert.throws(() => readZip(missingDescriptor), /数据描述符/);
 
   // 把一个完整的 b.txt 本地记录嵌进 a.txt 的文件内容，再让第二个中央目录条目
   // 指向这个嵌入位置。这样本地头、文件名、CRC 和大小都一致，能真正命中“区域重叠”检查。

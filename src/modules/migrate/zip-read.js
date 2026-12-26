@@ -68,8 +68,10 @@ export function readZip(bytes) {
     const localOff = dv.getUint32(p + 42, true);
     const recordLen = 46 + nameLen + extraLen + commentLen;
     if (!rangeOk(p, recordLen, centralOffset + centralSize)) throw new Error('zip 中央目录条目越界');
-    // 仅接受本解析器实际支持的标志位；拒绝数据描述符，避免目录声明与本地数据边界分叉。
-    if ((flags & ~0x0806) !== 0 || ![0, 8].includes(method) || (method === 0 && (flags & 0x0006))) {
+    // 支持标准 ZIP 数据描述符（bit 3）：此时本地头中的 CRC/大小可为 0，
+    // 权威值取中央目录，并在压缩数据后逐项核对描述符。其他未知标志仍拒绝。
+    const hasDescriptor = Boolean(flags & 0x0008);
+    if ((flags & ~0x080e) !== 0 || ![0, 8].includes(method) || (method === 0 && (flags & 0x0006))) {
       throw new Error('zip 使用了不支持的标志位、加密或压缩方式');
     }
     if (startDisk !== 0 || compSize === 0xffffffff || rawSize === 0xffffffff || localOff === 0xffffffff) {
@@ -96,8 +98,12 @@ export function readZip(bytes) {
     const localRawSize = dv.getUint32(localOff + 22, true);
     const localNameLen = dv.getUint16(localOff + 26, true);
     const localExtraLen = dv.getUint16(localOff + 28, true);
-    if (localFlags !== flags || localMethod !== method || localCrc !== crc
-        || localCompSize !== compSize || localRawSize !== rawSize
+    const localSizesMatch = hasDescriptor
+      ? (localCompSize === 0 || localCompSize === compSize)
+        && (localRawSize === 0 || localRawSize === rawSize)
+        && (localCrc === 0 || localCrc === crc)
+      : localCrc === crc && localCompSize === compSize && localRawSize === rawSize;
+    if (localFlags !== flags || localMethod !== method || !localSizesMatch
         || localCompSize === 0xffffffff || localRawSize === 0xffffffff) {
       throw new Error('zip 本地文件头与中央目录不一致');
     }
@@ -107,7 +113,31 @@ export function readZip(bytes) {
     if (localName !== name) throw new Error('zip 文件名不一致');
     const dataStart = localOff + localHeaderLen;
     if (!rangeOk(dataStart, compSize, centralOffset)) throw new Error('zip 文件内容越界');
-    const localEnd = dataStart + compSize;
+    const dataEnd = dataStart + compSize;
+    let localEnd = dataEnd;
+    if (hasDescriptor) {
+      // 数据描述符允许带 0x08074b50 签名，也允许不带签名；两种形式都必须
+      // 与中央目录中的 CRC、压缩后大小、原始大小完全一致。
+      if (!rangeOk(dataEnd, 12, centralOffset)) throw new Error('zip 数据描述符越界');
+      const signature = 0x08074b50;
+      const first = dv.getUint32(dataEnd, true);
+      let descriptorOk = false;
+      let descriptorLength = 0;
+      if (first === signature && rangeOk(dataEnd, 16, centralOffset)
+          && dv.getUint32(dataEnd + 4, true) === crc
+          && dv.getUint32(dataEnd + 8, true) === compSize
+          && dv.getUint32(dataEnd + 12, true) === rawSize) {
+        descriptorOk = true;
+        descriptorLength = 16;
+      } else if (first === crc
+          && dv.getUint32(dataEnd + 4, true) === compSize
+          && dv.getUint32(dataEnd + 8, true) === rawSize) {
+        descriptorOk = true;
+        descriptorLength = 12;
+      }
+      if (!descriptorOk) throw new Error('zip 数据描述符与中央目录不一致');
+      localEnd += descriptorLength;
+    }
     localRanges.push({ start: localOff, end: localEnd, name });
     files.set(name, { method, crc, raw: u8.subarray(dataStart, localEnd), rawSize });
     p += recordLen;

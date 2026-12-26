@@ -22,6 +22,9 @@ async function test(name, fn) {
 }
 
 await data.open({ adapter: createMemoryAdapter() });
+// 首次启动必须先建立管理员；普通建号入口随后要求真实管理员会话。
+await auth.bootstrapAdmin({ name: '测试管理员', account: '13800000000', password: 'admin12345' });
+await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
 await auth.createUser({ role: 'teacher', name: '张老师', account: '13800000001', password: 'zhang12345' });
 await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 
