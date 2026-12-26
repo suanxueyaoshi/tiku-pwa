@@ -7,7 +7,6 @@ const proofSrc = readFileSync(new URL('../src/screens/proof.js', import.meta.url
 const importSrc = readFileSync(new URL('../src/screens/import.js', import.meta.url), 'utf8');
 const toolbarSrc = readFileSync(new URL('../src/screens/proof/toolbar.js', import.meta.url), 'utf8');
 const sourcePageSrc = readFileSync(new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8');
-const proofScreenSrc = readFileSync(new URL('../src/screens/proof.js', import.meta.url), 'utf8');
 const dialogsSrc = readFileSync(new URL('../src/screens/proof/dialogs.js', import.meta.url), 'utf8');
 const regionsSrc = readFileSync(new URL('../src/modules/ocr/regions.js', import.meta.url), 'utf8');
 const paperSrc = readFileSync(new URL('../src/screens/paper.js', import.meta.url), 'utf8');
@@ -16,7 +15,7 @@ let pass = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); console.log('  ✓ ' + msg); pass += 1; };
 
 console.log('校对页左右双轨原卷切图守卫');
-ok(/sourceMappedPagesOf/.test(proofScreenSrc) && /new Set\(sourceMappedPagesOf\(d\)/.test(proofScreenSrc), 'PDF/图片原件页标记与原页预览共用页码过滤及单页回退规则');
+ok(/sourceMappedPagesOf/.test(proofSrc) && /new Set\(sourceMappedPagesOf\(d\)/.test(proofSrc), 'PDF/图片原件页标记与原页预览共用页码过滤及单页回退规则');
 
 ok(/class="proof-unified"/.test(proofSrc), '左右双轨在同一容器内');
 const start = proofSrc.indexOf('<div class="proof-unified">');
