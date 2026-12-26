@@ -47,6 +47,7 @@ await data.remove('lecture', 'deleted-lecture');
 await data.put('paperArchive', { id: 'own-archive', questionIds: ['private-a', 'private-a', 'school-q'] });
 await data.put('board', { id: 'own-board', context: { questionId: 'private-a' } });
 await data.put('boardNote', { id: 'bank:-:private-a', questionId: 'private-a', source: 'bank', strokes: [{ points: [{ x: 1, y: 1 }] }] });
+await data.put('question', { id: 'superseding-q', stem: '替代题', supersededBy: 'private-a', visibility: 'private' });
 // 作业保存的是发出时的题目快照，不再实时读取题库原题，不应阻止原题清理。
 await data.put('assignment', { id: 'assignment-snapshot', items: [{ questionId: 'private-a', stem: '发作业时保存的题目快照' }] });
 const removal = await data.remove('question', 'private-a');
@@ -55,7 +56,8 @@ assert.deepEqual(removal.references, [
   { table: 'paperArchive', id: 'own-archive', count: 2 },
   { table: 'board', id: 'own-board', count: 1 },
   { table: 'boardNote', id: 'bank:-:private-a', count: 1 },
-], '统计本人可见的讲义、试卷档案、黑板和按题板书；不统计作业历史快照、文字块、已删除记录或其他教师私有引用');
+  { table: 'question', id: 'superseding-q', count: 1 },
+], '统计本人可见的讲义、试卷档案、黑板、板书和替代题关系；不统计作业历史快照、文字块、已删除记录或其他教师私有引用');
 data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
 await assert.rejects(() => data.restore('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能恢复教师甲的私有题');
 await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能永久删除教师甲的私有题');
@@ -82,6 +84,6 @@ console.log('✓ 校本共享题及搜索索引仍可见');
 console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
-console.log('✓ 删除提示覆盖讲义、试卷档案、黑板和按题板书，且不泄露他人引用');
+console.log('✓ 删除提示覆盖讲义、试卷档案、黑板、按题板书和替代题关系，且不泄露他人引用');
 console.log('✓ 作业历史快照不误算实时引用；仍被引用的题目不能永久删除');
 console.log('✓ 清空回收站先整批检查，不会部分永久删除');
