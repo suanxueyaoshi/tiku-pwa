@@ -449,7 +449,7 @@ export async function render(el) {
   }));
   el.querySelector('[data-entry-stats]')?.addEventListener('click', () => {
     const d = readEntryCount();
-    const NAME = { file: '试卷文件', paste: '粘贴文字', camera: '拍照', batch: '批量导入', table: '表格/备份文件', answer: '只补答案', new: '手动新建', ai: '材料变题' };
+    const NAME = { file: '试卷文件', paste: '粘贴文字', camera: '拍照', batch: '批量导入', table: '表格/备份文件', answer: '只补答案', new: '手动新建', ai: 'AI 辅助整理', json: '已有题卡（JSON / OCR）' };
     const rows = ENTRY_IDS.map((k) => `<tr><td>${NAME[k]}</td><td class="mono" style="text-align:right">${d[k]}</td></tr>`).join('');
     const first = d._first ? new Date(d._first).toLocaleDateString('zh-CN') : '—';
     const last = d._last ? new Date(d._last).toLocaleDateString('zh-CN') : '—';
@@ -459,12 +459,7 @@ export async function render(el) {
       <b style="font-size:var(--f-sm)">各入口使用次数（只存这台设备，不联网）</b>
       <p class="hint" style="margin:4px 0 8px">从 ${first} 到 ${last} · 用来判断哪些入口没人用、以后能不能收起</p>
       <table style="max-width:320px"><thead><tr><th>入口</th><th style="text-align:right">次数</th></tr></thead><tbody>${rows}</tbody></table>
-      <button class="btn btn-xs" data-entry-clear style="margin-top:8px">清空统计</button>
     </div>`;
-    out.querySelector('[data-entry-clear]')?.addEventListener('click', () => {
-      try { localStorage.removeItem(ENTRY_COUNT_KEY); } catch { /* 忽略 */ }
-      out.innerHTML = '<p class="hint">已清空。</p>';
-    });
   });
 
   el.querySelector('[data-camera-btn]')?.addEventListener('click', (e) => {
