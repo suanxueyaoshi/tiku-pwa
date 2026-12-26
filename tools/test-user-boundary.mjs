@@ -146,8 +146,7 @@ await test('countRows 只能统计当前账号有权看到的记录', async () =
   assert.equal(await data.countRows('user'), teacherVisible, '教师不能通过计数推测其他账号数量');
 
   await auth.logout();
-  await auth.loginTeacher({ account: '13800000000', password: adminPw })
-    .catch(async () => auth.loginTeacher({ account: '13800000001', password: adminPw }));
+  await auth.loginTeacher({ account: admin.account, password: adminPw });
   assert.equal(await data.countRows('user'), 3, '管理员仍可统计全部账号');
 });
 
