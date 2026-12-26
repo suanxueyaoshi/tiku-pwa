@@ -499,6 +499,9 @@ export async function copyQuestion(id_) {
     deletedAt: undefined,
     rev: undefined,
     visibility: 'private',
+    // 它是新题，不再属于原录题草稿；不能复制唯一恢复标记。
+    proofDraftId: undefined,
+    proofDraftFingerprint: undefined,
     copiedFrom: { questionId: q.id, ownerId: q.ownerId ?? '', version: q.rev ?? 1, at: Date.now() },
     lineageRootId: q.lineageRootId || q.id,
   }));
