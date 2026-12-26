@@ -23,6 +23,7 @@ assert.deepEqual((await data.byIndex('searchDoc', 'terms', '甲私有词')).map(
 assert.deepEqual((await data.byIndex('searchDoc', 'terms', '校本共享词')).map((row) => row.id), ['school-q'], '校本共享搜索索引仍可见');
 assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, offset: 0, limit: 20 })).some((row) => row.id === 'private-a'), false, 'scan 不得泄露教师甲私有题');
 
+await data.put('paper', { id: 'foreign-paper', items: [{ questionId: 'private-a' }] });
 data.setActor({ id: 'student-1', role: 'student', name: '学生' });
 assert.equal(await data.get('question', 'private-a').then(() => true, () => false), false, '学生不能 get 教师私有题');
 assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-a'), false, '学生不能通过 scan 看到教师私有搜索索引');
@@ -35,7 +36,8 @@ assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, limi
 
 // 回收站的恢复/永久删除同样不能成为绕过权限的入口。
 data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
-await data.remove('question', 'private-a');
+const removal = await data.remove('question', 'private-a');
+assert.deepEqual(removal.references, [], '不能通过删除提示泄露其他教师私有试卷的 ID 或引用数量');
 data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
 await assert.rejects(() => data.restore('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能恢复教师甲的私有题');
 await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能永久删除教师甲的私有题');
@@ -49,3 +51,4 @@ console.log('✓ 校本共享题及搜索索引仍可见');
 console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
+console.log('✓ 删除提示不泄露其他教师私有试卷的引用信息');
