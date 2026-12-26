@@ -4,6 +4,21 @@ import {
   evaluateApproval, sourceKindOf, sourceRefOf, riskScoreOf, forcedApproval,
 } from '../src/modules/proof/approval.js';
 import { parseBatchAnswerText, matchPendingBatchAnswers } from '../src/modules/proof/batch-answers.js';
+import { readFileSync } from 'node:fs';
+
+const proofModuleSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
+const approvalStart = proofModuleSource.indexOf('export async function approve(');
+const approvalEnd = proofModuleSource.indexOf('export async function dedupePending', approvalStart);
+const approvalSource = proofModuleSource.slice(approvalStart, approvalEnd);
+for (const field of [
+  'stemImages', 'optionImages', 'formulaImages', 'formulaLatex', 'regions',
+  'figureConflict', 'figureConflictDetails', 'formulaPending', 'imagePending',
+  'mathFailed', 'confidence', 'confidenceWhy', 'materialRole', 'part', 'sourceText',
+]) {
+  assert.ok(new RegExp('\\\\b' + field + '\\\\s*:').test(approvalSource),
+    '确认入库必须保留草稿字段：' + field);
+}
+ok('确认入库保留题干图、选项图、公式、版面区域、识别风险及材料子题字段');
 
 const ok = (name) => console.log(`  ✓ ${name}`);
 console.log('P0-1 入库闸门 / P1-1 原页证据');
