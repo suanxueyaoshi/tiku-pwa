@@ -426,8 +426,8 @@ export async function hardPut(table, row) {
 /** 物理删除（连回收站里的一起）—— 只给「恢复前清空」用 */
 export async function hardDelete(table, id_, { force = false } = {}) {
   const raw = await need().get(table, id_);
-  if (raw && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (force && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有最高权限管理员能执行强制清理');
+  if (raw && !force && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (raw && !force) {
     const info = await referenceInfoOf(table, id_);
     if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '这道题仍被其他老师的私有内容使用，不能永久删除。');
