@@ -90,13 +90,22 @@ export function getAdminOverride() { return adminOverride; }
 
 function canSee(row, table) {
   if (!row) return false;
+  // 最高权限管理员（开发者使用同一最高权限身份）可查看教师私有题目。
+  // 只对题目及其派生搜索索引开放，不顺带开放其他敏感数据。
+  if ((table === 'question' || table === 'searchDoc') && actor.role === 'admin') return true;
+  if (table === 'searchDoc') {
+    // 搜索索引虽是系统表，但包含题干/答案词项，必须跟随原题归属权限。
+    if (adminOverride && actor.role === 'admin') return true;
+    if (row.ownerId === actor.id) return true;
+    return row.visibility === 'school';
+  }
   if (table && SYSTEM_TABLES.has(table)) return true;
-  if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
-  if (row.ownerId === actor.id) return true;        // 自己的
-  // D65：作答记录属于"学情数据"，老师/管理员要看得见（学生的作答不该对老师隐身）
+  if (adminOverride && actor.role === 'admin') return true;   // D58：其他数据仍按受控全库视图
+  if (row.ownerId === actor.id) return true;
+  // 作答记录属于学情数据，老师/管理员按既定业务规则读取。
   if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;
-  if (row.visibility === 'school') return true;      // 公共题库
-  return false;                                      // 私有池：默认管理员也看不到（D52）
+  if (row.visibility === 'school') return true;
+  return false;
 }
 
 function matches(row, where = {}) {
@@ -159,25 +168,43 @@ export async function byIndex(table, name, value, limit = 10000) {
   const a = need();
   let rows;
   if (typeof a.byIndex === 'function') {
-    const r = await a.byIndex(table, name, value, limit);
+    // 先多取候选，再按权限过滤，避免其他教师的私有记录占满前 limit 条。
+    const r = await a.byIndex(table, name, value, Math.max(limit, 100000));
     if (r !== null) rows = r;
   }
   if (!rows) {
     const all = await a.all(table);
     rows = all.filter((row) => (Array.isArray(row[name]) ? row[name].includes(value) : row[name] === value));
   }
-  // 索引查询也必须遵守 get()/list() 的可见性规则，不能泄露其他老师的私有记录。
   return rows.filter((row) => row && !row.deleted && canSee(row, table)).slice(0, limit);
 }
 
 export async function scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
   const a = need();
-  if (typeof a.scan === 'function') {
-    const r = await a.scan(table, { index, desc, offset, limit });
-    if (r !== null) return r;
-  }
-  const all = (await a.all(table)).filter((r) => !r.deleted);
   const key = index || 'updatedAt';
+  if (typeof a.scan === 'function') {
+    // 游标分页按原始记录逐段读取，先过滤权限再计算用户看到的 offset/limit。
+    // 否则隐藏记录可能挤占页面名额，或造成翻页漏项。
+    const out = [];
+    let rawOffset = 0;
+    const chunkSize = Math.max(100, Math.min(1000, limit + offset));
+    let visibleSkipped = 0;
+    while (out.length < limit) {
+      const batch = await a.scan(table, { index, desc, offset: rawOffset, limit: chunkSize });
+      if (batch === null) break;
+      if (!batch.length) return out;
+      rawOffset += batch.length;
+      for (const row of batch) {
+        if (!row || row.deleted || !canSee(row, table)) continue;
+        if (visibleSkipped < offset) { visibleSkipped++; continue; }
+        out.push(row);
+        if (out.length >= limit) break;
+      }
+      if (batch.length < chunkSize) break;
+    }
+    return out;
+  }
+  const all = (await a.all(table)).filter((r) => r && !r.deleted && canSee(r, table));
   all.sort((x, y) => ((x[key] ?? 0) > (y[key] ?? 0) ? 1 : -1) * (desc ? -1 : 1));
   return all.slice(offset, offset + limit);
 }
