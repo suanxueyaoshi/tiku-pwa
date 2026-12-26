@@ -252,7 +252,8 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
   });
   const pages = [...container.querySelectorAll('.docx')];
   if (!pages.length) throw new Error('Word 预览组件没有生成可查看的页面；请下载原始 DOCX 在 Word 中核对');
-  let selectedPages = sourceMappedPagesOf(d);
+  // 自动定位只能作为提示，不能冒充老师确认；未人工确认时必须显示整份 Word 原件。
+  let selectedPages = d?.sourceMappingStatus === 'teacher-confirmed' ? sourceMappedPagesOf(d) : [];
   // 首次打开且没有人工定位时显示全文，方便老师找到本题；确认页码后默认只看本题页。
   let showAllPages = selectedPages.length === 0;
   const status = document.createElement('div');
