@@ -26,8 +26,14 @@ export const STORES = [
 /** 谁引用谁（软删时用来提示"被 3 张卷子用着"） */
 const REFERENCES = {
   question: [
+    // 实时引用：组卷和讲义仍然直接读取题库中的原题。
     { table: 'paper', list: 'items', key: 'questionId' },
     { table: 'lecture', list: 'blocks', key: 'questionId' },
+    // 试卷档案只保存题目 ID 清单，不复制题目内容。
+    { table: 'paperArchive', array: 'questionIds' },
+    // 黑板上下文和按题板书都用 questionId 关联原题。
+    { table: 'board', field: 'context.questionId' },
+    { table: 'boardNote', field: 'questionId' },
   ],
 };
 
@@ -248,9 +254,17 @@ export async function remove(table, id_) {
     const all = await need().all(rule.table);
     for (const other of all) {
       if (other.deleted || !canSee(other, rule.table)) continue;
-      const list_ = other[rule.list] ?? [];
-      const hit = list_.filter((x) => x?.[rule.key] === id_);
-      if (hit.length) refs.push({ table: rule.table, id: other.id, count: hit.length });
+      let count = 0;
+      if (rule.list) {
+        const list_ = other[rule.list] ?? [];
+        count = list_.filter((x) => x?.[rule.key] === id_).length;
+      } else if (rule.array) {
+        count = (other[rule.array] ?? []).filter((value) => String(value) === String(id_)).length;
+      } else if (rule.field) {
+        const value = rule.field.split('.').reduce((node, key) => node?.[key], other);
+        count = String(value ?? '') === String(id_) ? 1 : 0;
+      }
+      if (count) refs.push({ table: rule.table, id: other.id, count });
     }
   }
   const next = { ...row, deleted: true, deletedAt: Date.now(), rev: (row.rev ?? 0) + 1, updatedAt: Date.now() };
