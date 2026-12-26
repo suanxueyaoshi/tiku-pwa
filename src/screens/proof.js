@@ -43,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal, sourceMappedPagesOf } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -744,12 +744,9 @@ export async function render(el) {
         }
         return;
       }
-      let selectedPages = new Set(
-        d.sourceMappingStatus === 'teacher-confirmed'
-          ? (Array.isArray(d.sourcePages) && d.sourcePages.length ? d.sourcePages.map(Number)
-            : Number(d.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
-          : [],
-      );
+      // 与原件预览、切图和重裁共用同一套页码规则：过滤无效跨页项，并回退有效单页锚点。
+      let selectedPages = new Set(sourceMappedPagesOf(d).filter((page) =>
+        d.sourceMappingStatus === 'teacher-confirmed' ? true : false));
       let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
       body.innerHTML = `
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
