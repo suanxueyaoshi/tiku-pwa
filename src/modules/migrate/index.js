@@ -197,7 +197,7 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
     if (mode === 'replace') {
       // 清空该表（含已删）
       const existing = await data.list(t, { limit: 100000, includeDeleted: true });
-      for (const row of existing.rows) await data.hardDelete(t, row.id);
+      for (const row of existing.rows) await data.hardDelete(t, row.id, { force: true });
     }
     for (const row of rows) await data.hardPut(t, row);
     restored[t] = rows.length;
@@ -309,9 +309,21 @@ export async function trashStats() {
 export async function emptyTrash() {
   await data.open();
   const rows = (await data.list('question', { limit: 100000, includeDeleted: true })).rows;
+  const trashed = rows.filter((r) => r.deleted);
+  // 先检查全部记录；只要有一题仍被有效内容引用，就整批停止，避免清到一半。
+  const blocked = [];
+  for (const r of trashed) {
+    const refs = await data.references('question', r.id);
+    if (refs.length) blocked.push({ id: r.id, refs });
+  }
+  if (blocked.length) {
+    const count = blocked.length;
+    throw fail('E_REFERENCED', `回收站中有 ${count} 道题仍被讲义、试卷档案或板书引用。为避免部分清空，已停止，本次没有永久删除任何题目。`);
+  }
   let n = 0;
-  for (const r of rows) {
-    if (r.deleted) { await data.hardDelete('question', r.id); n++; }
+  for (const r of trashed) {
+    await data.hardDelete('question', r.id);
+    n++;
   }
   const s = await auth.session();
   await data.put('audit', {
