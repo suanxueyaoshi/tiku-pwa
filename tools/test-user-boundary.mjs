@@ -140,7 +140,8 @@ await test('学生本人可读自己的投影，但读不到其他账号', async
 
 await test('countRows 只能统计当前账号有权看到的记录', async () => {
   await auth.logout();
-  await auth.loginTeacher({ account: '13900000001', password: teacherPw });
+  // 前面的改密测试已将该教师密码改为 newTeach123；这里必须使用改密后的凭据。
+  await auth.loginTeacher({ account: '13900000001', password: 'newTeach123' });
   const teacherVisible = await data.count('user');
   assert.equal(teacherVisible, 1);
   assert.equal(await data.countRows('user'), teacherVisible, '教师不能通过计数推测其他账号数量');
@@ -149,7 +150,7 @@ await test('countRows 只能统计当前账号有权看到的记录', async () =
 
   await auth.logout();
   await auth.loginTeacher({ account: admin.account, password: adminPw });
-  assert.equal(await data.countRows('user'), 3, '管理员仍可统计全部账号');
+  assert.equal(await data.countRows('user'), 4, '管理员仍可统计全部账号（含前面建档的学生）');
 });
 
 console.log(`\n通过 ${passed} 项\n`);
