@@ -15,7 +15,7 @@ for (const field of [
   'figureConflict', 'figureConflictDetails', 'formulaPending', 'imagePending',
   'mathFailed', 'confidence', 'confidenceWhy', 'materialRole', 'part', 'sourceText',
 ]) {
-  assert.ok(new RegExp('\\\\b' + field + '\\\\s*:').test(approvalSource),
+  assert.ok(approvalSource.includes(field + ':'),
     '确认入库必须保留草稿字段：' + field);
 }
 ok('确认入库保留题干图、选项图、公式、版面区域、识别风险及材料子题字段');
