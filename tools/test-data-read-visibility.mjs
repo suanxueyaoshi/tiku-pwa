@@ -24,7 +24,8 @@ assert.deepEqual((await data.byIndex('searchDoc', 'terms', '甲私有词')).map(
 assert.deepEqual((await data.byIndex('searchDoc', 'terms', '校本共享词')).map((row) => row.id), ['school-q'], '校本共享搜索索引仍可见');
 assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, offset: 0, limit: 20 })).some((row) => row.id === 'private-a'), false, 'scan 不得泄露教师甲私有题');
 
-await data.put('paper', { id: 'foreign-paper', items: [{ questionId: 'private-a' }] });
+await data.put('question', { id: 'shared-q', stem: '甲的校本共享题', subject: 'math', visibility: 'school' });
+await data.put('lecture', { id: 'foreign-lecture', blocks: [{ type: 'question', questionId: 'shared-q', role: 'exercise' }] });
 data.setActor({ id: 'student-1', role: 'student', name: '学生' });
 assert.equal(await data.get('question', 'private-a').then(() => true, () => false), false, '学生不能 get 教师私有题');
 assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-a'), false, '学生不能通过 scan 看到教师私有搜索索引');
@@ -37,6 +38,14 @@ assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, limi
 
 // 回收站的恢复/永久删除同样不能成为绕过权限的入口。
 data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
+await assert.rejects(() => data.remove('question', 'shared-q'), { code: 'E_REFERENCED_HIDDEN' }, '其他教师私有讲义引用共享题时，不能软删除导致对方讲义断链');
+await assert.rejects(() => data.hardDelete('question', 'shared-q'), { code: 'E_REFERENCED_HIDDEN' }, '其他教师私有讲义引用共享题时，不能永久删除');
+await assert.rejects(async () => {
+  try { await data.remove('question', 'shared-q'); } catch (err) {
+    assert.equal(err.message.includes('foreign-lecture'), false, '错误信息不得泄露其他教师私有讲义编号');
+    throw err;
+  }
+}, { code: 'E_REFERENCED_HIDDEN' });
 await data.put('lecture', { id: 'own-lecture', blocks: [
   { type: 'question', questionId: 'private-a', showAnswer: false, role: 'exercise' },
   { type: 'text', text: '普通文字，不应算题目引用' },
@@ -85,5 +94,6 @@ console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
 console.log('✓ 删除提示覆盖讲义、试卷档案、黑板、按题板书和替代题关系，且不泄露他人引用');
+console.log('✓ 其他教师私有内容引用共享题时，软删/永久删除均阻断且不泄露详情');
 console.log('✓ 作业历史快照不误算实时引用；仍被引用的题目不能永久删除');
 console.log('✓ 清空回收站先整批检查，不会部分永久删除');
