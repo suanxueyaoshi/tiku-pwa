@@ -5,6 +5,7 @@ import { test, openFresh, passed } from './lib/harness.mjs';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
 import * as account from '../src/modules/account/index.js';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 
 await openFresh();
 
@@ -94,6 +95,40 @@ await test('最后管理员保护不能被角色修改、通用写入、硬删�
   await assert.rejects(() => data.restoreTablesAtomic({
     user: rawUsers.map((u) => u.id === adminId ? { ...u, role: 'teacher' } : u),
   }), (e) => e.code === 'E_FORBIDDEN');
+});
+
+
+await test('最后管理员保护：并发降级与并发删除也只能成功一个', async () => {
+  const updateAdapter = createMemoryAdapter();
+  await updateAdapter.init(['user', 'class']);
+  await updateAdapter.put('user', { id: 'admin-a', role: 'admin', status: 'active', deleted: false, rev: 1 });
+  await updateAdapter.put('user', { id: 'admin-b', role: 'admin', status: 'active', deleted: false, rev: 1 });
+  const updates = await Promise.allSettled([
+    updateAdapter.updateAccountUserAtomic('admin-a', { role: 'teacher' }),
+    updateAdapter.updateAccountUserAtomic('admin-b', { status: 'disabled' }),
+  ]);
+  assert.equal(updates.filter((r) => r.status === 'fulfilled').length, 1, '两个并发降级中只能有一个成功');
+  assert.equal(updates.filter((r) => r.status === 'rejected' && r.reason.code === 'E_FORBIDDEN').length, 1);
+  const activeAfterUpdate = (await updateAdapter.all('user')).filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+  assert.equal(activeAfterUpdate.length, 1, '并发降级后必须至少保留一个有效管理员');
+
+  const removeAdapter = createMemoryAdapter();
+  await removeAdapter.init(['user', 'class']);
+  await removeAdapter.put('user', { id: 'admin-a', role: 'admin', name: '管理员甲', status: 'active', deleted: false, rev: 1 });
+  await removeAdapter.put('user', { id: 'admin-b', role: 'admin', name: '管理员乙', status: 'active', deleted: false, rev: 1 });
+  await removeAdapter.put('class', { id: 'class-a', members: [{ studentId: 'admin-a', name: '管理员甲' }] });
+  const removals = await Promise.allSettled([
+    removeAdapter.removeAccountUserAtomic('admin-a'),
+    removeAdapter.removeAccountUserAtomic('admin-b'),
+  ]);
+  assert.equal(removals.filter((r) => r.status === 'fulfilled').length, 1, '两个并发删除中只能有一个成功');
+  assert.equal(removals.filter((r) => r.status === 'rejected' && r.reason.code === 'E_FORBIDDEN').length, 1);
+  const usersAfterRemove = await removeAdapter.all('user');
+  assert.equal(usersAfterRemove.filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled').length, 1,
+    '并发删除后必须至少保留一个有效管理员');
+  assert.equal(usersAfterRemove.filter((u) => u.deleted).length, 1);
+  assert.equal((await removeAdapter.get('class', 'class-a')).members.length, 0,
+    '删除账号时应在同一操作中清理班级名单');
 });
 
 await test('额度：0 表示不限，负数被拒', async () => {

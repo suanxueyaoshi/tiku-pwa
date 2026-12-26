@@ -137,6 +137,94 @@ export function createIdbAdapter() {
       return row.id;
     },
 
+    // 管理员账号修改：在同一个 user 写事务里读取管理员名单、检查最后管理员并写回。
+    // 同一 IndexedDB object store 的 readwrite 事务跨标签页串行，避免两个标签各自看到“两名管理员”后同时降级。
+    async updateAccountUserAtomic(id, patch) {
+      return new Promise((resolve, reject) => {
+        let failure = null;
+        let result = null;
+        const tx = db.transaction(['user'], 'readwrite');
+        const os = tx.objectStore('user');
+        const req = os.getAll();
+        const abort = (code, message) => {
+          failure = Object.assign(new Error(message), { code });
+          try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        };
+        req.onerror = () => abort('E_STORAGE', req.error?.message || '读取账号失败');
+        req.onsuccess = () => {
+          const rows = req.result || [];
+          const current = rows.find((u) => u.id === id && !u.deleted);
+          if (!current) return abort('E_NOT_FOUND', '没有这个账号');
+          const removesAdmin = current.role === 'admin' && current.status !== 'disabled'
+            && ((patch.role !== undefined && patch.role !== 'admin') || patch.status === 'disabled');
+          if (removesAdmin) {
+            const admins = rows.filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+            if (admins.length <= 1) return abort('E_FORBIDDEN', '这是最后一个管理员，不能降级或停用');
+          }
+          result = { ...current, ...patch, id: current.id, updatedAt: Date.now(), rev: (current.rev ?? 0) + 1 };
+          const putReq = os.put(result);
+          putReq.onerror = () => abort('E_STORAGE', putReq.error?.message || '保存账号失败');
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(failure || tx.error || new Error('管理员账号修改事务已回滚'));
+        tx.onerror = () => { if (!failure) failure = tx.error || new Error('管理员账号修改事务失败'); };
+      });
+    },
+
+    // 管理员删除账号：账号停用、凭据撤销、班级名单清理在同一跨标签事务内完成。
+    async removeAccountUserAtomic(id) {
+      return new Promise((resolve, reject) => {
+        let failure = null;
+        let result = null;
+        const tx = db.transaction(['user', 'class'], 'readwrite');
+        const userStore = tx.objectStore('user');
+        const classStore = tx.objectStore('class');
+        let users = null;
+        let classes = null;
+        let processed = false;
+        const abort = (code, message) => {
+          failure = Object.assign(new Error(message), { code });
+          try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        };
+        const finish = () => {
+          if (processed || !users || !classes) return;
+          processed = true;
+          const user = users.find((x) => x.id === id && !x.deleted);
+          if (!user) return abort('E_NOT_FOUND', '没有这个账号');
+          if (user.role === 'admin' && user.status !== 'disabled') {
+            const admins = users.filter((x) => !x.deleted && x.role === 'admin' && x.status !== 'disabled');
+            if (admins.length <= 1) return abort('E_FORBIDDEN', '这是最后一个管理员，不能删除');
+          }
+          const hit = (m) => m.studentId === id
+            || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
+            || (!user.studentNo && m.name === user.name && !m.studentNo);
+          let removedFrom = 0;
+          for (const cls of classes) {
+            const members = cls.members ?? [];
+            if (!members.some(hit)) continue;
+            removedFrom++;
+            classStore.put({ ...cls, members: members.filter((m) => !hit(m)), updatedAt: Date.now(), rev: (cls.rev ?? 0) + 1 });
+          }
+          const nextUser = {
+            ...user, status: 'disabled', deleted: true, deletedAt: Date.now(),
+            classIds: [], studentKeyHash: null, keyHash: null,
+            updatedAt: Date.now(), rev: (user.rev ?? 0) + 1,
+          };
+          userStore.put(nextUser);
+          result = { ok: true, removedFrom };
+        };
+        const userReq = userStore.getAll();
+        const classReq = classStore.getAll();
+        userReq.onerror = () => abort('E_STORAGE', userReq.error?.message || '读取账号失败');
+        classReq.onerror = () => abort('E_STORAGE', classReq.error?.message || '读取班级失败');
+        userReq.onsuccess = () => { users = userReq.result || []; finish(); };
+        classReq.onsuccess = () => { classes = classReq.result || []; finish(); };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(failure || tx.error || new Error('管理员账号删除事务已回滚'));
+        tx.onerror = () => { if (!failure) failure = tx.error || new Error('管理员账号删除事务失败'); };
+      });
+    },
+
     // 整批替换多张表：所有 clear/put 都在同一个 IndexedDB 事务中。
     // 任意一条写入失败，浏览器会回滚整个事务，不会留下半份恢复结果。
     async replaceTablesAtomic(tables) {

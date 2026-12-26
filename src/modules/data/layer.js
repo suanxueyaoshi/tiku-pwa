@@ -374,16 +374,10 @@ function fail(code, message) {
     if (patch.role !== undefined && !['admin', 'teacher', 'student'].includes(patch.role)) throw fail('E_VALIDATION', '账号角色无效');
     if (patch.status !== undefined && !['active', 'disabled'].includes(patch.status)) throw fail('E_VALIDATION', '账号状态无效');
     const a = need();
-    const current = await a.get('user', id_);
-    if (!current || current.deleted) throw fail('E_NOT_FOUND', '没有这个账号');
-    const removesAdmin = current.role === 'admin' && current.status !== 'disabled'
-      && ((patch.role !== undefined && patch.role !== 'admin') || patch.status === 'disabled');
-    if (removesAdmin) {
-      const admins = (await a.all('user')).filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
-      if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能降级或停用');
+    if (typeof a.updateAccountUserAtomic !== 'function') {
+      throw fail('E_UNSUPPORTED', '当前存储不支持管理员账号原子修改，已停止操作');
     }
-    const next = { ...current, ...patch, id: current.id, updatedAt: Date.now(), rev: (current.rev ?? 0) + 1 };
-    await a.put('user', next);
+    const next = await a.updateAccountUserAtomic(id_, patch);
     return { id: next.id, role: next.role, status: next.status };
   }
 
@@ -697,32 +691,10 @@ function fail(code, message) {
     if (actor.role !== 'admin' || !actor.id) throw fail('E_FORBIDDEN', '只有管理员能删除账号');
     if (String(id_) === String(actor.id)) throw fail('E_FORBIDDEN', '不能删自己');
     const a = need();
-    if (typeof a.replaceTablesAtomic !== 'function') throw fail('E_UNSUPPORTED', '当前存储不支持安全的账号删除，已停止操作');
-    const [users, classes] = await Promise.all([a.all('user'), a.all('class')]);
-    const user = users.find((x) => x.id === id_ && !x.deleted);
-    if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
-    if (user.role === 'admin' && user.status !== 'disabled') {
-      const admins = users.filter((x) => !x.deleted && x.role === 'admin' && x.status !== 'disabled');
-      if (admins.length <= 1) throw fail('E_FORBIDDEN', '这是最后一个管理员，不能删除');
+    if (typeof a.removeAccountUserAtomic !== 'function') {
+      throw fail('E_UNSUPPORTED', '当前存储不支持安全的账号原子删除，已停止操作');
     }
-    const hit = (m) => m.studentId === id_
-      || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
-      || (!user.studentNo && m.name === user.name && !m.studentNo);
-    let removedFrom = 0;
-    const nextClasses = classes.map((cls) => {
-      const members = cls.members ?? [];
-      if (!members.some(hit)) return cls;
-      removedFrom++;
-      return { ...cls, members: members.filter((m) => !hit(m)), updatedAt: Date.now(), rev: (cls.rev ?? 0) + 1 };
-    });
-    const nextUser = {
-      ...user, status: 'disabled', deleted: true, deletedAt: Date.now(),
-      classIds: [], studentKeyHash: null, keyHash: null,
-      updatedAt: Date.now(), rev: (user.rev ?? 0) + 1,
-    };
-    const nextUsers = users.map((x) => x.id === id_ ? nextUser : x);
-    await a.replaceTablesAtomic({ class: nextClasses, user: nextUsers });
-    return { ok: true, removedFrom };
+    return a.removeAccountUserAtomic(id_);
   }
 
   /** 管理员内容移交专用：多表归属与班级教师名单一次原子提交，避免只转移一半。 */

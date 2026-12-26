@@ -22,6 +22,50 @@ export function createMemoryAdapter(shared = null) {
     async init(stores) { for (const s of stores) t(s); },
     async get(table, id) { return t(table).get(id) ?? null; },
     async put(table, row) { t(table).set(row.id, row); invalidate(table); return row.id; },
+    // 内存适配器在无 await 的同步临界区内完成最后管理员检查与账号修改。
+    async updateAccountUserAtomic(id, patch) {
+      const users = t('user');
+      const current = users.get(id);
+      if (!current || current.deleted) throw Object.assign(new Error('没有这个账号'), { code: 'E_NOT_FOUND' });
+      const removesAdmin = current.role === 'admin' && current.status !== 'disabled'
+        && ((patch.role !== undefined && patch.role !== 'admin') || patch.status === 'disabled');
+      if (removesAdmin) {
+        const admins = [...users.values()].filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+        if (admins.length <= 1) throw Object.assign(new Error('这是最后一个管理员，不能降级或停用'), { code: 'E_FORBIDDEN' });
+      }
+      const next = { ...current, ...patch, id: current.id, updatedAt: Date.now(), rev: (current.rev ?? 0) + 1 };
+      users.set(id, next);
+      invalidate('user');
+      return next;
+    },
+    // 账号删除、凭据撤销和班级名单清理作为一个同步临界区提交。
+    async removeAccountUserAtomic(id) {
+      const users = t('user');
+      const classes = t('class');
+      const user = users.get(id);
+      if (!user || user.deleted) throw Object.assign(new Error('没有这个账号'), { code: 'E_NOT_FOUND' });
+      if (user.role === 'admin' && user.status !== 'disabled') {
+        const admins = [...users.values()].filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+        if (admins.length <= 1) throw Object.assign(new Error('这是最后一个管理员，不能删除'), { code: 'E_FORBIDDEN' });
+      }
+      const hit = (m) => m.studentId === id
+        || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
+        || (!user.studentNo && m.name === user.name && !m.studentNo);
+      let removedFrom = 0;
+      for (const [classId, cls] of classes.entries()) {
+        const members = cls.members ?? [];
+        if (!members.some(hit)) continue;
+        removedFrom++;
+        classes.set(classId, { ...cls, members: members.filter((m) => !hit(m)), updatedAt: Date.now(), rev: (cls.rev ?? 0) + 1 });
+      }
+      users.set(id, {
+        ...user, status: 'disabled', deleted: true, deletedAt: Date.now(),
+        classIds: [], studentKeyHash: null, keyHash: null,
+        updatedAt: Date.now(), rev: (user.rev ?? 0) + 1,
+      });
+      invalidate('user'); invalidate('class');
+      return { ok: true, removedFrom };
+    },
     // 原子首位账号：检查与写入在同一同步临界区完成，多个实例共享同一 backing 时最多一个成功。
     async createFirstActiveUser(row) {
       const users = t('user');
