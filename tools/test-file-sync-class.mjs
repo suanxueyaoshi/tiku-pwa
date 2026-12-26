@@ -16,7 +16,8 @@ async function test(name, fn) {
   catch (e) { console.error(`  ✗ ${name}\n    ${e.message}`); process.exitCode = 1; }
 }
 
-await data.open({ adapter: createMemoryAdapter() });
+const adapter = createMemoryAdapter();
+await data.open({ adapter });
 await seedDemo(auth);
 console.log('\n文件版班级同步测试\n');
 
@@ -52,8 +53,9 @@ await test('导出同步包：带班级/作业，不带账号与流水', async (
 
 await test('新设备恢复：班级归属仍是原老师，成员/邀请码不丢', async () => {
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
-  await data.hardDelete('class', classId);
-  await data.hardDelete('assignment', assignmentId);
+  // 仅在测试夹具层清空新设备的本地存储；生产数据层禁止业务代码物理删除系统班级表。
+  await adapter.hardDelete('class', classId);
+  await adapter.hardDelete('assignment', assignmentId);
   await auth.logout();
 
   await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
@@ -82,7 +84,11 @@ await test('新设备恢复：班级归属仍是原老师，成员/邀请码不�
 await test('别的老师合并同步包：不能借包接管班级/改他人作业', async (_) => {
   await auth.logout();
   await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
-  await assert.rejects(() => sync.mergePackage(pkg.bytes), (e) => ['E_FORBIDDEN', 'E_BAD_BACKUP'].includes(e.code));
+  const merged = await sync.mergePackage(pkg.bytes);
+  assert.equal(merged.ok, false);
+  assert.equal(merged.partial, true);
+  assert.ok(merged.partialFailures.some((x) => x.table === 'class' && x.id === classId && x.code === 'E_FORBIDDEN'),
+    '他人班级必须进入逐条失败清单，而不是让整包流程直接抛错');
   const still = await klass.get(classId).catch(() => null);
   assert.equal(still, null, 'Li 老师看不到也不应接管张老师的班');
   await auth.logout();
