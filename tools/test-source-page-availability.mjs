@@ -21,6 +21,11 @@ assert.deepEqual(sourceMappedPagesOf({
 }), [3, 4]);
 assert.deepEqual(sourceMappedPagesOf({
   sourceMappingStatus: 'teacher-confirmed',
+  sourcePages: [4, 2, 3, 2],
+  sourcePage: 5,
+}), [2, 3, 4], '跨页原件必须按实际页码顺序展示，不能按老师点击顺序拼接');
+assert.deepEqual(sourceMappedPagesOf({
+  sourceMappingStatus: 'teacher-confirmed',
   sourcePages: [0, -2, '无效'],
   sourcePage: 5,
 }), [5]);
