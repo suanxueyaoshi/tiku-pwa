@@ -646,8 +646,9 @@ function fail(code, message) {
     const broken = [];
     for (const s of STORES) {
       try {
-        const rows = await a.all(s);
-        if (rows.length) byTable[s] = rows.length;
+        // 存储概览也不能绕过数据可见权限：只统计当前身份能读取的行。
+        const visibleCount = await count(s);
+        if (visibleCount) byTable[s] = visibleCount;
       } catch (e) {
         broken.push(s);   // 缺表不该让整页崩，只记下来
       }
