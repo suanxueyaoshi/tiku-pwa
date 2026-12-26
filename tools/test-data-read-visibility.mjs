@@ -1,0 +1,40 @@
+// 数据读取权限回归：覆盖 get/list/getMany/byIndex/scan 与派生搜索索引。
+import assert from 'node:assert/strict';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
+import * as data from '../src/modules/data/index.js';
+
+await data.open({ adapter: createMemoryAdapter() });
+
+data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
+const own = await data.put('question', { id: 'private-a', stem: '甲的私有题', subject: 'math', visibility: 'private' });
+const school = await data.put('question', { id: 'school-q', stem: '校本共享题', subject: 'math', visibility: 'school' });
+await data.put('searchDoc', { id: 'private-a', ownerId: 'teacher-a', visibility: 'private', terms: ['甲私有词'], updatedAt: 3 });
+await data.put('searchDoc', { id: 'school-q', ownerId: 'teacher-a', visibility: 'school', terms: ['校本共享词'], updatedAt: 2 });
+
+data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
+await data.put('question', { id: 'private-b', stem: '乙的私有题', subject: 'math', visibility: 'private' });
+await data.put('searchDoc', { id: 'private-b', ownerId: 'teacher-b', visibility: 'private', terms: ['乙私有词'], updatedAt: 1 });
+
+assert.equal(await data.get('question', 'private-a').then(() => true, () => false), false, '教师乙不能 get 教师甲私有题');
+assert.equal((await data.list('question')).rows.some((row) => row.id === 'private-a'), false, '教师乙不能 list 教师甲私有题');
+assert.deepEqual((await data.getMany('question', ['private-a', 'private-b', 'school-q'])).map((row) => row.id).sort(), ['private-b', 'school-q']);
+assert.deepEqual((await data.byIndex('question', 'subject', 'math')).map((row) => row.id).sort(), ['private-b', 'school-q']);
+assert.deepEqual((await data.byIndex('searchDoc', 'terms', '甲私有词')).map((row) => row.id), [], '教师乙不能通过搜索索引看到甲的私有题元数据');
+assert.deepEqual((await data.byIndex('searchDoc', 'terms', '校本共享词')).map((row) => row.id), ['school-q'], '校本共享搜索索引仍可见');
+assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, offset: 0, limit: 20 })).some((row) => row.id === 'private-a'), false, 'scan 不得泄露教师甲私有题');
+
+data.setActor({ id: 'student-1', role: 'student', name: '学生' });
+assert.equal(await data.get('question', 'private-a').then(() => true, () => false), false, '学生不能 get 教师私有题');
+assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-a'), false, '学生不能通过 scan 看到教师私有搜索索引');
+
+data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
+assert.equal((await data.get('question', 'private-a')).id, 'private-a', '最高权限管理员可 get 教师私有题');
+assert.equal((await data.list('question')).rows.some((row) => row.id === 'private-b'), true, '最高权限管理员可 list 其他教师私有题');
+assert.equal((await data.byIndex('searchDoc', 'terms', '乙私有词'))[0]?.id, 'private-b', '最高权限管理员可读取教师私有题搜索索引');
+assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-b'), true, '最高权限管理员可 scan 教师私有题');
+
+console.log('✓ 普通教师私有数据隔离');
+console.log('✓ 学生不能读取教师私有题及其搜索索引');
+console.log('✓ 校本共享题及搜索索引仍可见');
+console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
+console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
