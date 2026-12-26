@@ -63,4 +63,13 @@ ok(!/\n\s*mountOriginalSourcePanel\(root, d\);/.test(cropCard), '有逐题切图
 ok(/countEntry\('file'\)/.test(importSrc) && /countEntry\('json'\)/.test(importSrc) && /countEntry\('answer'\)/.test(importSrc) && /countEntry\('new'\)/.test(importSrc), '首屏四个主要录题入口都记录使用次数');
 ok(/pending\.length >= 500/.test(proofSrc) && /先分批处理/.test(proofSrc), '待校对达到500条读取上限时阻止不完整的批量清空');
 
+// A 批录题入口、原件说明和危险操作守卫
+ok(/json:\s*'已有题卡（JSON \/ OCR）'/.test(importSrc), '入口统计给 JSON/OCR 入口配置了可读名称');
+ok(/ai:\s*'AI 辅助整理'/.test(importSrc), '入口统计给 AI 入口配置了可读名称');
+ok(!/data-entry-clear/.test(importSrc), '入口使用统计不再提供一键清空，保留本机历史');
+ok(/当前显示的是整份 Word 原件/.test(proofSrc) && /标记只保存页码/.test(proofSrc), 'Word 原件预览明确说明显示整份文件，人工标记不代表筛选单页');
+ok(/class="pu-source-empty"/.test(proofSrc) && /\.pu-source-empty\s*\{/.test(cssSrc), '没有切图时的原件状态卡片有独立样式');
+ok(/proof-danger-tools/.test(toolbarSrc) && /data-wipe/.test(toolbarSrc), '清空待校对已移入危险操作区');
+ok(/data-clear disabled/.test(toolbarSrc), '永久删除已处理历史在500条读取上限修复前保持关闭');
+ok(/data-drop-old hidden/.test(toolbarSrc) && !/data-drop-old hidden/.test(toolbarSrc.split('data-risk-row')[0]), '更早批次清理只放在危险操作区');
 console.log(`\n${pass} 项通过`);
