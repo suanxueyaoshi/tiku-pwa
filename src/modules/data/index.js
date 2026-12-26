@@ -248,13 +248,14 @@ export async function put(table, obj) {
   return { id: row.id, rev: row.rev };
 }
 
-/** 找出当前用户有权查看的有效引用；历史快照不登记为实时引用。 */
-async function referencesOf(table, id_) {
+/** 扫描有效引用。只把调用者有权查看的引用详情返回；隐藏引用只保留内部阻断标记，不泄露记录 ID/数量。 */
+async function referenceInfoOf(table, id_) {
   const refs = [];
+  let hidden = false;
   for (const rule of REFERENCES[table] ?? []) {
     const all = await need().all(rule.table);
     for (const other of all) {
-      if (other.deleted || !canSee(other, rule.table)) continue;
+      if (other.deleted) continue;
       let count = 0;
       if (rule.list) {
         count = (other[rule.list] ?? []).filter((x) => String(x?.[rule.key] ?? '') === String(id_)).length;
@@ -264,10 +265,16 @@ async function referencesOf(table, id_) {
         const value = rule.field.split('.').reduce((node, key) => node?.[key], other);
         count = String(value ?? '') === String(id_) ? 1 : 0;
       }
-      if (count) refs.push({ table: rule.table, id: other.id, count });
+      if (!count) continue;
+      if (canSee(other, rule.table)) refs.push({ table: rule.table, id: other.id, count });
+      else hidden = true;
     }
   }
-  return refs;
+  return { refs, hidden };
+}
+
+async function referencesOf(table, id_) {
+  return (await referenceInfoOf(table, id_)).refs;
 }
 
 export async function references(table, id_) {
@@ -276,10 +283,19 @@ export async function references(table, id_) {
   return referencesOf(table, id_);
 }
 
+/** 仅返回是否存在不可见引用，不返回其类型、编号或数量。 */
+export async function hasHiddenReferences(table, id_) {
+  const raw = await need().get(table, id_);
+  if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+  return (await referenceInfoOf(table, id_)).hidden;
+}
+
 /** 软删；被引用时返回 references 提醒，保留现有题目引用数据。 */
 export async function remove(table, id_) {
   const row = await get(table, id_);
-  const refs = await referencesOf(table, id_);
+  const info = await referenceInfoOf(table, id_);
+  if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '这道题仍被其他老师的私有内容使用。为避免影响对方的讲义或试卷，暂时不能删除。');
+  const refs = info.refs;
   const next = { ...row, deleted: true, deletedAt: Date.now(), rev: (row.rev ?? 0) + 1, updatedAt: Date.now() };
   await need().put(table, next);
   return { ok: true, references: refs };
@@ -413,9 +429,10 @@ export async function hardDelete(table, id_, { force = false } = {}) {
   if (raw && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (force && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有最高权限管理员能执行强制清理');
   if (raw && !force) {
-    const refs = await referencesOf(table, id_);
-    if (refs.length) {
-      const summary = refs.map((r) => `${r.table}（${r.count} 处）`).join('、');
+    const info = await referenceInfoOf(table, id_);
+    if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '这道题仍被其他老师的私有内容使用，不能永久删除。');
+    if (info.refs.length) {
+      const summary = info.refs.map((r) => `${r.table}（${r.count} 处）`).join('、');
       throw fail('E_REFERENCED', `这条数据仍被引用，不能永久删除：${summary}`);
     }
   }
