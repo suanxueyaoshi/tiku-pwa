@@ -126,6 +126,9 @@ for (const field of [
   assert.deepEqual(saved[field], fixture[field], `入库回读字段丢失或改变：${field}`);
 }
 assert.deepEqual(saved.optionImages, normalizeOptionImages(optionImages));
+const copiedQuestion = await bank.copyQuestion(saved.id);
+assert.equal(copiedQuestion.proofDraftId, undefined, '复制题目必须清除原草稿的唯一标记');
+assert.equal(copiedQuestion.proofDraftFingerprint, undefined, '复制题目不能继承原草稿内容校验值');
 assert.equal(saved.parts?.[0]?.answer, fixture.answer);
 assert.equal(saved.parts?.[0]?.solution, fixture.solution);
 
@@ -152,6 +155,15 @@ const interruptedDraft = await proof.get(retryDraftId);
 assert.equal(interruptedDraft.status, 'pending', '模拟故障后草稿应仍待处理');
 const savedByMarker = await data.byIndex('question', 'proofDraftId', retryDraftId, 2);
 assert.equal(savedByMarker.length, 1, '故障点之前正式题必须已经保存且只有一份');
+// 中断期间若老师改了草稿，不能把旧内容的正式题错误地关联到新内容。
+await proof.update(retryDraftId, { stem: '中断后老师修改了题干：求 9+9。' });
+await assert.rejects(
+  approveWithWarningConfirmation(retryDraftId),
+  (error) => error.code === 'E_APPROVAL_CONFLICT',
+  '内容变化后必须停止自动恢复，不能误标为已入库',
+);
+assert.equal((await proof.get(retryDraftId)).status, 'pending');
+await proof.update(retryDraftId, { stem: '审批中断恢复测试：求 9+8 的值。' });
 const recoveredApproval = await approveWithWarningConfirmation(retryDraftId);
 assert.equal(recoveredApproval.recovered, true, '重试应走找回原题的恢复路径');
 assert.equal(recoveredApproval.questionId, savedByMarker[0].id);
