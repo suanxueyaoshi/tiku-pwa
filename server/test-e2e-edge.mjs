@@ -10,7 +10,8 @@ const port = 5189;
 const apiPort = 8804;
 const root = join(import.meta.dirname, '..');
 const base = `http://127.0.0.1:${apiPort}`;
-const pwa = `http://127.0.0.1:${port}/server/browser-test.html`;
+const pwaOrigin = `http://127.0.0.1:${port}`;
+const pwa = `${pwaOrigin}/server/browser-test.html`;
 const dir = mkdtempSync(join(tmpdir(), 'tiku-e2e-'));
 const server = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
   cwd: root, env: { ...process.env, PORT: String(apiPort), STATE_FILE: join(dir, 'state.json'), CORS_ORIGIN: `http://127.0.0.1:${port}` }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -51,7 +52,7 @@ try {
   const t = await api('/api/teacher/register', { method: 'POST', body: { name: 'E2E老师', username: 'e2e_' + sfx, password: 'Pass12345' } });
   const c = await api('/api/classes', { method: 'POST', token: t.token, body: { name: 'E2E班' } });
   const qid = 'e2e-' + sfx;
-  const q = `role=teacher&u=e2e_${sfx}&p=Pass12345&classId=${c.class.id}&qid=${qid}&server=${encodeURIComponent(base)}`;
+  const q = `role=teacher&u=e2e_${sfx}&p=Pass12345&classId=${c.class.id}&qid=${qid}&server=${encodeURIComponent(pwaOrigin)}`;
   const r1 = browser(`${pwa}?${q}&device=T1&action=push`, join(dir, 'p1'));
   const r2 = browser(`${pwa}?${q}&device=T2&action=update&stem=E2E改`, join(dir, 'p2'));
   const r3 = browser(`${pwa}?${q}&device=T3&action=conflict&baseRev=1`, join(dir, 'p3'));
