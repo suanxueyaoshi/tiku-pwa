@@ -155,6 +155,8 @@ const oldSourceQuestion = {
   subject: 'math',
   sourceDocId: 'old-source-doc',
   sourceFileName: '旧原卷.pdf',
+  page: 7,
+  pageEnd: 8,
   sourceCrop: 'data:image/png;base64,T0xEU09VUkNF',
   sourceCropPage: 7,
   sourceCropVersion: 1,
@@ -165,7 +167,7 @@ const oldSourceQuestion = {
 };
 const firstImport = await proof.addDrafts([oldSourceQuestion]);
 assert.equal(firstImport.created, 1);
-const refreshedImport = await proof.addDrafts([{
+const newSourceImport = {
   ...oldSourceQuestion,
   sourceDocId: 'new-source-doc',
   sourceFileName: '新原卷.pdf',
@@ -175,8 +177,10 @@ const refreshedImport = await proof.addDrafts([{
   sourcePages: [],
   sourceMappingStatus: '',
   bbox: null,
-  page: 1,
-}]);
+};
+delete newSourceImport.page;
+delete newSourceImport.pageEnd;
+const refreshedImport = await proof.addDrafts([newSourceImport]);
 assert.equal(refreshedImport.refreshed, 1);
 const refreshedDraft = (await proof.list({ status: 'pending' })).find((row) => row.no === 'R-02');
 assert.ok(refreshedDraft, '重新导入后原草稿仍应存在');
@@ -184,6 +188,8 @@ assert.equal(refreshedDraft.sourceDocId, 'new-source-doc');
 assert.equal(refreshedDraft.sourceFileName, '新原卷.pdf');
 assert.equal(refreshedDraft.sourceCrop, '', '不能把旧原卷切图挂到新原卷');
 assert.equal(refreshedDraft.sourcePage, null, '不能把旧原卷页码带到新原卷');
+assert.equal(refreshedDraft.page, null, '不能把旧原卷页范围带到新原卷');
+assert.equal(refreshedDraft.pageEnd, null, '不能把旧原卷结束页带到新原卷');
 assert.deepEqual(refreshedDraft.sourcePages, [], '不能把旧原卷跨页范围带到新原卷');
 assert.equal(refreshedDraft.sourceMappingStatus, 'pending', '新原卷必须重新定位确认');
 assert.equal(refreshedDraft.bbox, null, '不能把旧原卷版面框带到新原卷');
