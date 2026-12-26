@@ -56,7 +56,7 @@ export function sourceMappedPagesOf(d = {}) {
     (Array.isArray(values) ? values : [])
       .map(Number)
       .filter((page) => Number.isInteger(page) && page > 0),
-  )];
+  )].sort((a, b) => a - b);
   if (d?.sourceMappingStatus === 'teacher-confirmed') {
     const pages = positivePages(d?.sourcePages);
     if (pages.length) return pages;
