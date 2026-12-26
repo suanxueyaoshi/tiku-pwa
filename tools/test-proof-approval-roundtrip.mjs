@@ -161,6 +161,30 @@ assert.equal(
   1,
   '重复审批后仍只能有一道正式题',
 );
+await assert.rejects(
+  data.put('question', {
+    id: 'duplicate-proof-marker-fixture',
+    proofDraftId: retryDraftId,
+    stem: '不能重复绑定同一草稿',
+    parts: [],
+    type: 'fill',
+  }),
+  /同一录题草稿已经对应正式题目/,
+  '数据层必须拒绝同一草稿再次绑定另一道正式题',
+);
+
+// 索引查询也必须遵守私有题目隔离，不能因恢复查询泄露其他老师的记录。
+const privateMarker = 'private-marker-from-another-teacher';
+await data.put('question', {
+  id: 'private-marker-question',
+  proofDraftId: privateMarker,
+  stem: '私有记录隔离测试',
+  parts: [],
+  type: 'fill',
+});
+data.setActor({ id: 'different-teacher', role: 'teacher' });
+assert.deepEqual(await data.byIndex('question', 'proofDraftId', privateMarker, 2), []);
+data.setActor({ id: userId, role: 'teacher' });
 
 // 通过正式“合并为材料题”流程建立 lead/child，并分别入库回读。
 const materialDrafts = await proof.addDrafts([
