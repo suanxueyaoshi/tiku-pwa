@@ -102,6 +102,72 @@ const draftAfter = await proof.get(actualDraftId);
 assert.equal(draftAfter.status, 'approved');
 assert.equal(draftAfter.questionId, saved.id);
 
+// 重导同一道题但来源文件变了：旧文件的人工定位不能跟到新文件上。
+const oldSourceQuestion = {
+  no: 'R-02',
+  stem: '重导来源切换测试：求 2+3。',
+  type: 'fill',
+  subject: 'math',
+  sourceDocId: 'old-source-doc',
+  sourceFileName: '旧原卷.pdf',
+  sourceCrop: 'data:image/png;base64,T0xEU09VUkNF',
+  sourceCropPage: 7,
+  sourceCropVersion: 1,
+  sourcePage: 7,
+  sourcePages: [7, 8],
+  sourceMappingStatus: 'teacher-confirmed',
+  bbox: [1, 2, 30, 40],
+};
+const firstImport = await proof.addDrafts([oldSourceQuestion]);
+assert.equal(firstImport.created, 1);
+const refreshedImport = await proof.addDrafts([{
+  ...oldSourceQuestion,
+  sourceDocId: 'new-source-doc',
+  sourceFileName: '新原卷.pdf',
+  sourceCrop: '',
+  sourceCropPage: null,
+  sourcePage: null,
+  sourcePages: [],
+  sourceMappingStatus: '',
+  bbox: null,
+  page: 1,
+}]);
+assert.equal(refreshedImport.refreshed, 1);
+const refreshedDraft = (await proof.list({ status: 'pending' })).find((row) => row.no === 'R-02');
+assert.ok(refreshedDraft, '重新导入后原草稿仍应存在');
+assert.equal(refreshedDraft.sourceDocId, 'new-source-doc');
+assert.equal(refreshedDraft.sourceFileName, '新原卷.pdf');
+assert.equal(refreshedDraft.sourceCrop, '', '不能把旧原卷切图挂到新原卷');
+assert.equal(refreshedDraft.sourcePage, null, '不能把旧原卷页码带到新原卷');
+assert.deepEqual(refreshedDraft.sourcePages, [], '不能把旧原卷跨页范围带到新原卷');
+assert.equal(refreshedDraft.sourceMappingStatus, 'pending', '新原卷必须重新定位确认');
+assert.equal(refreshedDraft.bbox, null, '不能把旧原卷版面框带到新原卷');
+
+// 同一份原卷重导但没有生成新切图时，保留老师已确认的原件定位。
+const sameSourceQuestion = {
+  ...oldSourceQuestion,
+  no: 'R-03',
+  stem: '同一原卷定位保留测试：求 4+5。',
+  sourceDocId: 'same-source-doc',
+  sourceFileName: '同一原卷.pdf',
+};
+await proof.addDrafts([sameSourceQuestion]);
+await proof.addDrafts([{
+  ...sameSourceQuestion,
+  sourceCrop: '',
+  sourceCropPage: null,
+  sourcePage: null,
+  sourcePages: [],
+  sourceMappingStatus: '',
+  bbox: null,
+}]);
+const sameSourceDraft = (await proof.list({ status: 'pending' })).find((row) => row.no === 'R-03');
+assert.equal(sameSourceDraft.sourceCrop, sameSourceQuestion.sourceCrop);
+assert.equal(sameSourceDraft.sourceMappingStatus, 'teacher-confirmed');
+assert.equal(sameSourceDraft.sourcePage, sameSourceQuestion.sourcePage);
+assert.deepEqual(sameSourceDraft.sourcePages, sameSourceQuestion.sourcePages);
+assert.deepEqual(sameSourceDraft.bbox, sameSourceQuestion.bbox);
+
 console.log('✓ 草稿 approve → bank.get 真实回读成功');
 console.log('✓ 题干图、选项图、公式图/LaTeX、区域图、表格、识别风险字段均保留');
 console.log('✓ 材料小题身份、原件文件/页码/切图/版本、跨页信息均保留');
