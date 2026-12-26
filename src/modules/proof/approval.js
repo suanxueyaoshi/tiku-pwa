@@ -16,6 +16,7 @@ import { integrityIssues } from './integrity.js';
 import { auditDraft } from './audit.js';
 import { fieldConfidence } from './confidence.js';
 import { THRESHOLDS as T } from '../parser/thresholds.js';
+import { sourceMappingOf } from './source-mapping.js';
 
 export const APPROVAL_VERSION = 1;
 
@@ -70,6 +71,7 @@ const warning = (code, msg) => ({ code, msg, level: 'warning' });
  */
 export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidence ?? 70 } = {}) {
   const ref = sourceRefOf(d);
+  const mapping = sourceMappingOf(d);
   const blockers = [];
   const warnings = [];
   const text = `${d.stem ?? ''}${(d.options ?? []).join('')}${d.answer ?? ''}${d.solution ?? ''}`;
@@ -80,6 +82,13 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
   }
 
   // ---- 软提醒 ----
+  // 原件存在不等于题目位置已经确认；自动切图也不能冒充老师核对。
+  if (mapping.state === 'pending') {
+    warnings.push(warning('SOURCE_LOCATION_PENDING', '原始文件已保存，但这道题对应的原卷页码/位置尚未由老师确认'));
+  } else if (mapping.state === 'automatic') {
+    warnings.push(warning('SOURCE_LOCATION_REVIEW', '系统已自动找到原卷位置，但尚未由老师确认；请核对题目与原页是否一一对应'));
+  }
+
   if ((ref.sourceKind === 'pdf' || ref.sourceKind === 'image') && ref.complete && !ref.sourceCrop && !ref.hasOriginalImage) {
     warnings.push(warning('SOURCE_INCOMPLETE', '原件在库里可回指，但这题没有预切的原页图；入库后可在题库里点「看原页」核对'));
   }
@@ -156,6 +165,7 @@ export function evaluateApproval(d = {}, { lowConfidence = T.review.lowConfidenc
     version: APPROVAL_VERSION,
     sourceKind: ref.sourceKind,
     sourceOk: ref.complete,
+    sourceMappingState: mapping.state,
     blockers: blockers.map((x) => x.code),
     warnings: warnings.map((x) => x.code),
     forced: false,
