@@ -404,16 +404,19 @@ export async function render(el) {
   el.querySelectorAll('[data-entry]').forEach((b) => b.addEventListener('click', async () => {
     const kind = b.dataset.entry;
     if (kind === 'upload') {
+      countEntry('file');
       el.querySelector('[data-dropzone]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else if (kind === 'card') {
+      countEntry('json');
       if (moreBox) moreBox.open = true;
-      el.querySelector('[data-intake="json"]')?.click();
-      el.querySelector('[data-batch]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.querySelector('[data-json-card]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (kind === 'answer') {
+      countEntry('answer');
       if (moreBox) moreBox.open = true;
       el.querySelector('[data-file-out]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       toast('在「表格 / 备份文件」里选答案文件，或直接把答案贴到校对台', 5000);
     } else if (kind === 'new') {
+      countEntry('new');
       openNewQuestion();
     }
   }));
@@ -470,7 +473,7 @@ export async function render(el) {
 
   // 所有文件选择都走按钮 → 隐藏的 input，页面上不再露原生控件
   const dropzone = el.querySelector('[data-dropzone]');
-  const pickMain = () => { countEntry('file'); mainFile?.click(); };
+  const pickMain = () => { mainFile?.click(); };
   el.querySelector('[data-pick-file]')?.addEventListener('click', (e) => { e.stopPropagation(); pickMain(); });
 
   dropzone?.addEventListener('click', (e) => { if (e.target.closest('button, label, input')) return; pickMain(); });
