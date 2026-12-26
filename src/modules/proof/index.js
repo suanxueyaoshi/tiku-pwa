@@ -27,6 +27,34 @@ function fail(code, message, extra = {}) {
   return e;
 }
 
+// 记录审批时的题目内容版本。若入库中断后老师又改过草稿，不能把旧题误认成新内容。
+function approvalDraftFingerprint(d = {}) {
+  const fields = [
+    'stem', 'type', 'options', 'answer', 'solution', 'score',
+    'images', 'stemImages', 'optionImages', 'formulaImages', 'formulaLatex',
+    'regions', 'tables', 'figureConflict', 'figureConflictDetails',
+    'formulaPending', 'imagePending', 'mathFailed', 'confidence', 'confidenceWhy',
+    'materialId', 'materialRole', 'part', 'blankNo', 'sourceText',
+    'sourceDocId', 'sourceFileName', 'source_file', 'sourceCrop', 'sourceCropPage',
+    'sourceCropVersion', 'sourcePage', 'sourcePages', 'sourceMappingStatus',
+    'bbox', 'page', 'pageEnd', 'batchId', 'paper', 'subject', 'subjectRaw',
+    'no', 'group', 'year', 'examType', 'region', 'difficulty', 'tags',
+    'answers', 'explanations', 'audio',
+  ];
+  const raw = JSON.stringify(fields.map((key) => [key, d[key] ?? null]));
+  // 两路 32 位校验值，避免把整段题目/图片数据重复存进题库。
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+  }
+  a = Math.imul(a ^ (a >>> 16), 0x85ebca6b);
+  b = Math.imul(b ^ (b >>> 13), 0xc2b2ae35);
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}
+
 async function me() {
   const s = await auth.session();
   if (!s) throw fail('E_AUTH', '请先登录');
@@ -597,8 +625,11 @@ export async function approve(id, patch = {}, { force = false, approval = null }
   }
   if (priorQuestions.length === 1) {
     const prior = priorQuestions[0];
-    if (prior.ownerId !== d.ownerId || !prior.approval) {
-      throw fail('E_APPROVAL_CONFLICT', '找到同一草稿标记，但题目归属或审批记录不一致；为避免误操作，已停止处理');
+    if (prior.ownerId !== d.ownerId || !prior.approval || !prior.proofDraftFingerprint) {
+      throw fail('E_APPROVAL_CONFLICT', '找到同一草稿标记，但题目归属、审批记录或内容校验信息不完整；为避免误操作，已停止处理');
+    }
+    if (prior.proofDraftFingerprint !== approvalDraftFingerprint(merged)) {
+      throw fail('E_APPROVAL_CONFLICT', '上次入库中断后，这道草稿又被修改过。系统已保留原题且不会重复入库，请先核对正式题与当前草稿内容');
     }
     return finishApprovedDraft({
       draftId: id, questionId: prior.id,
@@ -609,6 +640,7 @@ export async function approve(id, patch = {}, { force = false, approval = null }
 
   // P0-1：入库闸门。硬阻断（无原页证据）直接拒；软提醒要界面二次确认，
   // 确认后由界面回传 approval（forced + reason），模块这里只核验不代替老师决定。
+  const approvalFingerprint = approvalDraftFingerprint(merged);
   const { evaluateApproval, forcedApproval } = await import('./approval.js');
   const verdict = evaluateApproval(merged);
   if (verdict.blockers.length) {
@@ -674,6 +706,7 @@ export async function approve(id, patch = {}, { force = false, approval = null }
 
   const res = await bank.save({
     proofDraftId: id, // 幂等标记：同一草稿重试时找回已写入的题，不再生成第二道。
+    proofDraftFingerprint: approvalFingerprint,
     approval: finalApproval,
     type: merged.type,
     stem: merged.stem,
