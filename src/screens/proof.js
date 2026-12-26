@@ -495,12 +495,21 @@ export async function render(el) {
     const batchEl = el.querySelector('[data-batch-progress]');
     if (batchEl) {
       const b = state.batchStats;
-      const batchPendingIssues = b ? state.all.filter((d) => String(d.batchId || d.sourceDocId || '') === b.key && (state.issues.get(d.id) ?? []).length).length : 0;
+      const batchRows = b ? state.all.filter((d) => String(d.batchId || d.sourceDocId || '') === b.key) : [];
+      const batchPendingIssues = batchRows.filter((d) => (state.issues.get(d.id) ?? []).length).length;
+      const batchNeedsLocation = batchRows.filter((d) => sourceMappingOf(d).state === 'pending').length;
+      const batchNeedsReview = batchRows.filter((d) => sourceMappingOf(d).state === 'automatic').length;
+      const batchMissingSource = batchRows.filter((d) => sourceMappingOf(d).state === 'missing').length;
+      const mappingSummary = [
+        batchNeedsLocation ? `待定位 ${batchNeedsLocation}` : '',
+        batchNeedsReview ? `自动定位待核对 ${batchNeedsReview}` : '',
+        batchMissingSource ? `缺原件 ${batchMissingSource}` : '',
+      ].filter(Boolean).join(' · ');
       batchEl.textContent = b
-        ? `本批：${b.approved + b.rejected}/${b.total} 已处理 · 入库 ${b.approved} · 跳过 ${b.rejected} · 待校对 ${b.pending} · 异常 ${batchPendingIssues}`
+        ? `本批：${b.approved + b.rejected}/${b.total} 已处理 · 入库 ${b.approved} · 跳过 ${b.rejected} · 待校对 ${b.pending} · 异常 ${batchPendingIssues}${mappingSummary ? ` · ${mappingSummary}` : ''}`
         : '暂无带批次来源的草稿';
-      batchEl.className = 'badge' + (batchPendingIssues ? ' warn' : '');
-      batchEl.title = b ? `${b.label}；已入库 ${b.approved}，已跳过 ${b.rejected}，待校对 ${b.pending}。这里按导入批次内已有草稿统计，不代替原卷题数覆盖检查。` : '';
+      batchEl.className = 'badge' + (batchPendingIssues || batchNeedsLocation || batchNeedsReview || batchMissingSource ? ' warn' : '');
+      batchEl.title = b ? `${b.label}；已入库 ${b.approved}，已跳过 ${b.rejected}，待校对 ${b.pending}。原件定位统计按当前已读取的本批草稿计算；这里不代替原卷题数覆盖检查。` : '';
     }
 
     const auditEl = el.querySelector('[data-audit]');
@@ -1236,12 +1245,18 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
         const hasStem = Boolean(String(d.stem ?? '').trim());
         const issuesN = (state.issues.get(d.id) ?? []).length;
         const hasOriginal = hasSourceDocument(d);
+        const mapping = sourceMappingOf(d);
+        const hasConfirmedLocation = mapping.state === 'confirmed';
         const hasAnswer = Boolean(String(d.answer ?? '').trim());
         const cell = (ok, label) => `<span class="dm-check ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '!'} ${label}</span>`;
+        const locationLabel = mapping.state === 'confirmed' ? '位置已确认'
+          : mapping.state === 'automatic' ? '自动定位待核对'
+            : mapping.state === 'pending' ? '题目位置待定位' : '缺原件，无法定位';
         return `<div class="dm-checklist">
           ${cell(hasStem, '题干')}
           ${cell(!issuesN, issuesN ? `疑点 ${issuesN}` : '公式/疑点')}
           ${cell(hasOriginal, hasOriginal ? '原件已存' : '缺原件')}
+          ${cell(hasConfirmedLocation, locationLabel)}
           ${cell(hasAnswer, hasAnswer ? '答案' : '答案待补')}
         </div>`;
       })()}
