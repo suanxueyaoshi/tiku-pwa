@@ -252,10 +252,7 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
   });
   const pages = [...container.querySelectorAll('.docx')];
   if (!pages.length) throw new Error('Word 预览组件没有生成可查看的页面；请下载原始 DOCX 在 Word 中核对');
-  let selectedPages = d?.sourceMappingStatus === 'teacher-confirmed'
-    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
-      ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number)
-    : [];
+  let selectedPages = sourceMappedPagesOf(d);
   // 首次打开且没有人工定位时显示全文，方便老师找到本题；确认页码后默认只看本题页。
   let showAllPages = selectedPages.length === 0;
   const status = document.createElement('div');
@@ -337,11 +334,8 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
  * 不然老师看到半道题会以为漏了内容——真题里三成以上的题是跨页的。
  */
 export async function openSourcePage(d, { onProgress } = {}) {
-  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
-    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
-      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
-    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+  // 所有原件查看入口共用同一套页码规则，避免跨页列表无效时漏掉有效单页锚点。
+  const mappedPages = sourceMappedPagesOf(d);
   const span = pageSpanOf(d);
   const pages = mappedPages.length ? mappedPages : span.pages;
   const from = pages[0] ?? span.from;
@@ -411,12 +405,10 @@ export async function cropQuestionImages(d, { scale = 2, maxPages = 40 } = {}) {
   try {
     const { pageCropper } = await import('../../modules/ocr/regions.js');
     const wanted = String(d?.no ?? '').replace(/[.．、)）]/g, '').replace(/^0+(?=\d)/, '').trim();
-    const from = Number(d?.page ?? 0);
-    const to = Number(d?.pageEnd ?? from);
-    const lo = Math.max(1, from || 1);
-    const hi = Math.min(maxPages, Math.max(lo, to || lo));
-    const pageNums = [];
-    for (let p = lo; p <= hi; p += 1) pageNums.push(p);
+    const mappedPages = sourceMappedPagesOf(d);
+    const fallbackPages = pageSpanOf(d).pages;
+    const pageNums = (mappedPages.length ? mappedPages : fallbackPages)
+      .filter((page) => Number.isInteger(page) && page > 0 && page <= maxPages);
     const pages = await pdfPagesOf(d, bytes, { scale, maxPages, pages: pageNums });
     const out = [];
     for (const pg of pages) {
@@ -480,7 +472,9 @@ export async function recropSourceForDraft(d, { page: requestedPage = null } = {
     toast('这道题没有可重裁的原文页（Word 卷没有页面图）');
     return null;
   }
-  const selectedPage = doc.kind === 'image' ? 1 : (Number(requestedPage) || Number(d?.page) || 1);
+  const mappedPages = sourceMappedPagesOf(d);
+  const selectedPage = doc.kind === 'image' ? 1
+    : (Number(requestedPage) || mappedPages[0] || Number(d?.page) || 1);
   let pageSrc = doc.dataUrl;
   if (doc.kind === 'pdf') {
     const bytes = dataUrlToBytes(doc.dataUrl);
