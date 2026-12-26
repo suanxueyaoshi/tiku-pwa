@@ -50,6 +50,23 @@ export async function loadSourceDoc(id) {
   return out;
 }
 
+/** 统一整理题目的原件页码：过滤 0/负数/无效值，并在跨页列表无效时回退到单页锚点。 */
+export function sourceMappedPagesOf(d = {}) {
+  const positivePages = (values) => [...new Set(
+    (Array.isArray(values) ? values : [])
+      .map(Number)
+      .filter((page) => Number.isInteger(page) && page > 0),
+  )];
+  if (d?.sourceMappingStatus === 'teacher-confirmed') {
+    const pages = positivePages(d?.sourcePages);
+    if (pages.length) return pages;
+    const page = Number(d?.sourcePage);
+    return Number.isInteger(page) && page > 0 ? [page] : [];
+  }
+  const cropPage = Number(d?.sourceCropPage);
+  return Number.isInteger(cropPage) && cropPage > 0 ? [cropPage] : [];
+}
+
 /**
  * 这道题能不能「看原页」。
  * @returns {Promise<{ok:boolean, kind?:string, name?:string}>}
@@ -110,11 +127,7 @@ export async function pageImageOf(d, { scale = 2 } = {}) {
   if (doc.kind !== 'pdf') return '';
   const bytes = dataUrlToBytes(doc.dataUrl);
   if (!bytes) return '';
-  const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
-    ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
-      ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-      : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
-    : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+  const mappedPages = sourceMappedPagesOf(d);
   const pages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
   const { renderPdfPage } = await import('../../modules/parser/pdf.js');
   const shots = [];
@@ -148,11 +161,7 @@ export async function originalPagesOf(d, { scale = 1.5, onProgress, pageOverride
       pdfPageCountCache.set(docKey, pageCount);
     }
     const requested = Number(pageOverride);
-    const mappedPages = d?.sourceMappingStatus === 'teacher-confirmed'
-      ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
-        ? d.sourcePages.map(Number).filter((page) => Number.isInteger(page) && page > 0)
-        : Number(d?.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
-      : Number(d?.sourceCropPage) > 0 ? [Number(d.sourceCropPage)] : [];
+    const mappedPages = sourceMappedPagesOf(d);
     const initialPages = mappedPages.length ? mappedPages : pageSpanOf(d).pages;
     const pageNumbers = Number.isInteger(requested) && requested > 0
       ? [Math.min(pageCount, requested)]
