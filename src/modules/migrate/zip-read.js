@@ -139,7 +139,8 @@ export function readZip(bytes) {
       localEnd += descriptorLength;
     }
     localRanges.push({ start: localOff, end: localEnd, name });
-    files.set(name, { method, crc, raw: u8.subarray(dataStart, localEnd), rawSize });
+    // 描述符属于本地记录范围，但不是压缩数据；解压和 CRC 校验只能读取 dataStart 到 dataEnd。
+    files.set(name, { method, crc, raw: u8.subarray(dataStart, dataEnd), rawSize });
     p += recordLen;
   }
   if (p !== centralOffset + centralSize) throw new Error('zip 中央目录长度不匹配');
