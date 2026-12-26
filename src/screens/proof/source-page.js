@@ -55,7 +55,7 @@ export async function loadSourceDoc(id) {
  * @returns {Promise<{ok:boolean, kind?:string, name?:string}>}
  */
 export async function canShowSourcePage(d) {
-  if (!d?.page && !d?.sourcePage && !d?.sourcePages?.length) return { ok: false, reason: '没有页码' };
+  if (!d?.page && !d?.sourcePage && !d?.sourcePages?.length && !d?.sourceCropPage) return { ok: false, reason: '没有页码' };
   const doc = await loadSourceDoc(d.sourceDocId || d.source_file);
   if (!doc?.dataUrl) return { ok: false, reason: '没有原文凭证' };
   if (doc.kind === 'pdf' || doc.kind === 'image') return { ok: true, kind: doc.kind, name: doc.name };
