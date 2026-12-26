@@ -26,6 +26,7 @@ jobs:
       - run: node tools/test-pdf-vector-boxes.mjs
       - run: node tools/test-source-mapping.mjs
       - run: node tools/test-approval-gate.mjs
+      - run: node tools/test-proof-approval-roundtrip.mjs
       - run: node tools/test-proof-unified-crop.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
