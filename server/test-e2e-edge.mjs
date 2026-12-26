@@ -13,7 +13,7 @@ const base = `http://127.0.0.1:${apiPort}`;
 const pwa = `http://127.0.0.1:${port}/server/browser-test.html`;
 const dir = mkdtempSync(join(tmpdir(), 'tiku-e2e-'));
 const server = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
-  cwd: root, env: { ...process.env, PORT: String(apiPort), STATE_FILE: join(dir, 'state.json') }, stdio: ['ignore', 'pipe', 'pipe'],
+  cwd: root, env: { ...process.env, PORT: String(apiPort), STATE_FILE: join(dir, 'state.json'), CORS_ORIGIN: `http://127.0.0.1:${port}` }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const web = spawn(process.execPath, [join(root, 'tools/dev-server.mjs')], {
   cwd: root,
