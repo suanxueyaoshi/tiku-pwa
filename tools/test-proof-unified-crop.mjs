@@ -60,4 +60,7 @@ const cropCardEnd = proofSrc.indexOf('\n  }', cropCardStart);
 const cropCard = proofSrc.slice(cropCardStart, cropCardEnd);
 ok(!/\n\s*mountOriginalSourcePanel\(root, d\);/.test(cropCard), '有逐题切图时不再自动附带整份原件预览');
 
+ok(/countEntry\('file'\)/.test(importSrc) && /countEntry\('json'\)/.test(importSrc) && /countEntry\('answer'\)/.test(importSrc) && /countEntry\('new'\)/.test(importSrc), '首屏四个主要录题入口都记录使用次数');
+ok(/pending\.length >= 500/.test(proofSrc) && /先分批处理/.test(proofSrc), '待校对达到500条读取上限时阻止不完整的批量清空');
+
 console.log(`\n${pass} 项通过`);
