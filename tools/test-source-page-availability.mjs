@@ -5,6 +5,7 @@ import * as data from '../src/modules/data/index.js';
 import { canShowSourcePage } from '../src/screens/proof/source-page.js';
 
 await data.open({ adapter: createMemoryAdapter() });
+data.setActor({ id: 'test-teacher', role: 'teacher', name: '测试教师' });
 await data.put('sourceDoc', {
   id: 'source-page-availability-pdf',
   kind: 'pdf',
