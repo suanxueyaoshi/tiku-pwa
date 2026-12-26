@@ -314,11 +314,12 @@ export async function emptyTrash() {
   const blocked = [];
   for (const r of trashed) {
     const refs = await data.references('question', r.id);
-    if (refs.length) blocked.push({ id: r.id, refs });
+    const hidden = await data.hasHiddenReferences('question', r.id);
+    if (refs.length || hidden) blocked.push({ id: r.id, refs, hidden });
   }
   if (blocked.length) {
     const count = blocked.length;
-    throw fail('E_REFERENCED', `回收站中有 ${count} 道题仍被讲义、试卷档案或板书引用。为避免部分清空，已停止，本次没有永久删除任何题目。`);
+    throw fail('E_REFERENCED', `回收站中有 ${count} 道题仍被有效内容使用（可能包括其他老师的私有讲义或试卷）。为避免断链和泄露他人资料，已停止，本次没有永久删除任何题目。`);
   }
   let n = 0;
   for (const r of trashed) {
