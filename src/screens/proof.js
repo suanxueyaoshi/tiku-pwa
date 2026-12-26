@@ -271,12 +271,17 @@ export async function render(el) {
     else load();
   });
   el.querySelector('[data-wipe]').addEventListener('click', async () => {
-    const st = await proof.stats();
-    if (!st.pending) { toast('队列本来就是空的'); return; }
-    if (!(await confirmAction(`把 ${st.pending} 条待校对全部扔掉？（扔掉的不会进题库）`, { title: '清空待校对', okText: '扔掉' }))) return;
-    for (const d of await proof.list()) await proof.reject(d.id, '批量清空');
+    const pending = await proof.list();
+    // list() 默认最多返回500条；达到上限时无法判断是否还有未读取草稿，必须停止，不能假装全部清空。
+    if (pending.length >= 500) {
+      toast('待校对草稿达到500条读取上限。为避免只清掉一部分却显示全部清空，请先分批处理。', 6000);
+      return;
+    }
+    if (!pending.length) { toast('队列本来就是空的'); return; }
+    if (!(await confirmAction(`会把 ${pending.length} 条待校对草稿全部标记为拒绝；不会删除已经入库的正式题目。此操作不能作为恢复方式。\n\n确定继续吗？`, { title: '清空待校对', okText: '全部标记为拒绝' }))) return;
+    for (const d of pending) await proof.reject(d.id, '批量清空');
     await load();
-    toast('已清空待校对');
+    toast(`已将 ${pending.length} 条待校对草稿标记为拒绝`);
   });
   el.querySelector('[data-export-feedback]')?.addEventListener('click', async () => {
     try {
