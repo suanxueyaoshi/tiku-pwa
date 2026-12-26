@@ -7,7 +7,17 @@ import * as proof from '../src/modules/proof/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import { normalizeOptionImages } from '../src/modules/render/image-list.js';
 
-await data.open({ adapter: createMemoryAdapter() });
+let failDraftWriteForId = '';
+const adapter = createMemoryAdapter();
+const adapterPut = adapter.put.bind(adapter);
+adapter.put = async (table, row) => {
+  if (table === 'draft' && row.id === failDraftWriteForId && row.materialId) {
+    failDraftWriteForId = '';
+    throw new Error('模拟第二道小题关联失败');
+  }
+  return adapterPut(table, row);
+};
+await data.open({ adapter });
 const userId = 'approve-roundtrip-teacher';
 await data.put('user', { id: userId, role: 'teacher', name: '回读测试老师', status: 'active' });
 await data.put('settings', {
@@ -146,6 +156,29 @@ for (let i = 0; i < materialDrafts.ids.length; i++) {
 }
 assert.equal((await data.get('material', materialGroup.materialId)).body, materialRecord.body,
   '两道小题入库后，共享材料记录仍应存在');
+
+// 材料组关联中途失败：必须恢复所有草稿原状，并清理刚创建的材料记录。
+const rollbackDrafts = await proof.addDrafts([
+  { no: 'R-06', stem: '材料组回滚测试：材料说明。', type: 'fill', subject: 'math' },
+  { no: 'R-07', stem: '材料组回滚测试：根据材料作答。', type: 'fill', subject: 'math' },
+]);
+assert.equal(rollbackDrafts.created, 2);
+const rollbackMaterialCount = (await adapter.all('material')).length;
+failDraftWriteForId = rollbackDrafts.ids[1];
+await assert.rejects(
+  proof.groupAsMaterial(rollbackDrafts.ids[0], {
+    count: 2, body: '这条材料记录应在失败后清理。', title: '失败回滚测试',
+  }),
+  /模拟第二道小题关联失败/,
+);
+for (const id of rollbackDrafts.ids) {
+  const restored = await proof.get(id);
+  assert.equal(restored.materialId ?? null, null, '失败后草稿不能残留半组材料关系');
+  assert.equal(restored.materialRole ?? null, null);
+  assert.equal(restored.blankNo ?? null, null);
+}
+assert.equal((await adapter.all('material')).length, rollbackMaterialCount,
+  '失败后不能留下孤立材料记录');
 
 // 重导同一道题但来源文件变了：旧文件的人工定位不能跟到新文件上。
 const oldSourceQuestion = {
