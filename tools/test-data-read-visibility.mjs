@@ -33,8 +33,19 @@ assert.equal((await data.list('question')).rows.some((row) => row.id === 'privat
 assert.equal((await data.byIndex('searchDoc', 'terms', '乙私有词'))[0]?.id, 'private-b', '最高权限管理员可读取教师私有题搜索索引');
 assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-b'), true, '最高权限管理员可 scan 教师私有题');
 
+// 回收站的恢复/永久删除同样不能成为绕过权限的入口。
+data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
+await data.remove('question', 'private-a');
+data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
+await assert.rejects(() => data.restore('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能恢复教师甲的私有题');
+await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_NOT_FOUND' }, '教师乙不能永久删除教师甲的私有题');
+data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
+assert.equal((await data.restore('question', 'private-a')).ok, true, '最高权限管理员可恢复教师私有题');
+assert.equal((await data.get('question', 'private-a')).deleted, false);
+
 console.log('✓ 普通教师私有数据隔离');
 console.log('✓ 学生不能读取教师私有题及其搜索索引');
 console.log('✓ 校本共享题及搜索索引仍可见');
 console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
+console.log('✓ 回收站恢复和永久删除不能越权操作');
