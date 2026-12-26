@@ -525,6 +525,10 @@ tr.clickable:hover { background: var(--brand-soft); }
 .pu-docx-preview .docx { position: relative; margin: 0 auto 14px; box-shadow: 0 2px 12px rgba(15,23,42,.16); }
 .pu-docx-page-mark { position: absolute; z-index: 4; top: 8px; right: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .pu-original { border-bottom: 1px solid var(--line); background: #f8fafc; }
+.pu-source-empty { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; background: var(--surface-2); min-width: 0; }
+.pu-source-empty .pu-head { margin: -12px -12px 0; border-radius: 9px 9px 0 0; }
+.proof-danger-tools { border: 1px solid #e8c98a; border-radius: 9px; padding: 8px 10px; background: #fffaf0; }
+.proof-danger-tools > summary { cursor: pointer; color: #805400; font-weight: 650; }
 .pu-original-body { padding: 10px 12px; }
 .pu-original-note { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: var(--f-sm); line-height: 1.65; background: #fff; }
 .pu-original-note.warn { border-color: #e8c98a; background: #fffaf0; color: #805400; }
