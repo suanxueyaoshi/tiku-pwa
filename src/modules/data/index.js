@@ -27,7 +27,7 @@ export const STORES = [
 const REFERENCES = {
   question: [
     { table: 'paper', list: 'items', key: 'questionId' },
-    { table: 'lecture', list: 'blocks', key: 'refId' },
+    { table: 'lecture', list: 'blocks', key: 'questionId' },
   ],
 };
 
