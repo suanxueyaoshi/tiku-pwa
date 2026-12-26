@@ -549,6 +549,39 @@ export async function applyAnswers(pairs, { updateApproved = false } = {}) {
  * 确认入库：草稿 → 题库。
  * 入库前跑一次查重，结果一并返回（界面据此提示，但不拦）。
  */
+async function finishApprovedDraft({ draftId, questionId, finalApproval, merged, check = null, recovered = false }) {
+  await data.put('draft', {
+    id: draftId, status: 'approved', questionId, approvedAt: Date.now(), approval: finalApproval,
+  });
+  if (finalApproval.forced) {
+    try {
+      const s = await auth.session().catch(() => null);
+      await data.put('audit', {
+        at: Date.now(),
+        actorId: s?.user?.id ?? null,
+        actorName: s?.user?.name ?? '',
+        action: 'approve.forced',
+        targetType: 'question',
+        targetId: questionId,
+        before: null,
+        after: { sourceKind: finalApproval.sourceKind, warnings: finalApproval.warnings },
+        reason: finalApproval.reason,
+      });
+    } catch { /* 审计写失败不影响已入库的题 */ }
+  }
+  if (merged.paper?.key) {
+    try {
+      const reg = await import('../standard-paper/registry.js');
+      await reg.attachQuestion({
+        key: merged.paper.key, title: merged.paper.title,
+        subject: merged.subject, year: merged.year,
+      }, questionId);
+    } catch { /* 归档失败不影响入库——后续可补 */ }
+  }
+  maybeRecalibrate().catch(() => {});
+  return { ok: true, questionId, check, recovered };
+}
+
 export async function approve(id, patch = {}, { force = false, approval = null } = {}) {
   const d = await get(id);
   if (d.status !== 'pending') throw fail('E_CONFLICT', '这条已经处理过了');
@@ -584,6 +617,24 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     };
     // 强制入库必须填原因：模块侧再核一次，界面传空也拦得住。
     if (finalApproval.forced) forcedApproval(finalApproval, finalApproval.reason);
+  }
+
+  // 如果上一次已成功写入正式题库、但草稿状态更新失败，按草稿专属标记找回原题。
+  // question.proofDraftId 有唯一索引：不全表扫描，也能阻止多标签页同时确认生成两题。
+  const priorQuestions = await data.byIndex('question', 'proofDraftId', id, 2);
+  if (priorQuestions.length > 1) {
+    throw fail('E_APPROVAL_DUPLICATE', '这条草稿关联了多道正式题，已停止自动处理，请先核对题库');
+  }
+  if (priorQuestions.length === 1) {
+    const prior = priorQuestions[0];
+    if (prior.ownerId !== d.ownerId) {
+      throw fail('E_APPROVAL_CONFLICT', '找到同一草稿标记，但题目归属不一致；为避免覆盖他人题库，已停止处理');
+    }
+    return finishApprovedDraft({
+      draftId: id, questionId: prior.id,
+      finalApproval: prior.approval ?? finalApproval,
+      merged, check: null, recovered: true,
+    });
   }
 
   // 导入时没带元数据；入库前按题干里的明确信息补一次。
@@ -622,6 +673,7 @@ export async function approve(id, patch = {}, { force = false, approval = null }
   } catch { /* 标的失败不影响入库 */ }
 
   const res = await bank.save({
+    proofDraftId: id, // 幂等标记：同一草稿重试时找回已写入的题，不再生成第二道。
     approval: finalApproval,
     type: merged.type,
     stem: merged.stem,
@@ -678,42 +730,9 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     ...(merged.audio ? { audio: normalizeAudio(merged.audio) } : {}),
   }, { force });
 
-  await data.put('draft', { id, status: 'approved', questionId: res.id, approvedAt: Date.now(), approval: finalApproval });
-  // 强制入库留痕：写进 audit 表，谁、什么时候、为什么强行放行，能对账。
-  if (finalApproval.forced) {
-    try {
-      const s = await auth.session().catch(() => null);
-      await data.put('audit', {
-        at: Date.now(),
-        actorId: s?.user?.id ?? null,
-        actorName: s?.user?.name ?? '',
-        action: 'approve.forced',
-        targetType: 'question',
-        targetId: res.id,
-        before: null,
-        after: { sourceKind: finalApproval.sourceKind, warnings: finalApproval.warnings },
-        reason: finalApproval.reason,
-      });
-    } catch { /* 审计写失败不影响已入库的题 */ }
-  }
-
-  // 整卷导入的题：入库即归档（档案只存索引，不复制题目；版式恒 A3）。
-  // 建档失败不影响入库——题已经在题库里，档案下次打开归档页还能补。
-  if (merged.paper?.key) {
-    try {
-      const reg = await import('../standard-paper/registry.js');
-      await reg.attachQuestion({
-        key: merged.paper.key,
-        title: merged.paper.title,
-        subject: merged.subject,
-        year: merged.year,
-      }, res.id);
-    } catch { /* 归档失败不影响入库 */ }
-  }
-  // P2 反馈闭环：老师每确认一题，后台顺手回流一次阈值（10 分钟节流、异常吞掉），
-  // 不阻塞确认、不改界面、不联网。
-  maybeRecalibrate().catch(() => {});
-  return { ok: true, questionId: res.id, check: res.check };
+  return finishApprovedDraft({
+    draftId: id, questionId: res.id, finalApproval, merged, check: res.check,
+  });
 }
 
 export async function dedupePending() {
