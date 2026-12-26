@@ -161,7 +161,7 @@ await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重�
   const firstExtraLen = new DataView(overlap.buffer).getUint16(28, true);
   const firstDataStart = 30 + firstNameLen + firstExtraLen;
   new DataView(overlap.buffer).setUint32(secondCentral + 42, firstDataStart, true);
-  assert.throws(() => readZip(overlap), /重叠条目/);
+  assert.throws(() => readZip(overlap), /本地文件条目发生重叠/);
 });
 
 await test('校验：随便一段字节 → E_BAD_ZIP', async () => {
