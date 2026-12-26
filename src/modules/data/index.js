@@ -269,7 +269,8 @@ async function referencesOf(table, id_) {
 }
 
 export async function references(table, id_) {
-  await get(table, id_);
+  const raw = await need().get(table, id_);
+  if (!raw || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   return referencesOf(table, id_);
 }
 
