@@ -15,7 +15,19 @@ export function createMemoryAdapter() {
     kind: 'memory',
     async init(stores) { for (const s of stores) t(s); },
     async get(table, id) { return t(table).get(id) ?? null; },
-    async put(table, row) { t(table).set(row.id, row); invalidate(table); return row.id; },
+    async put(table, row) {
+      if (table === 'question' && row.proofDraftId) {
+        const duplicate = [...t(table).values()].find((item) => item.proofDraftId === row.proofDraftId && item.id !== row.id);
+        if (duplicate) {
+          const error = new Error('同一录题草稿已经对应正式题目');
+          error.name = 'ConstraintError';
+          throw error;
+        }
+      }
+      t(table).set(row.id, row);
+      invalidate(table);
+      return row.id;
+    },
     async all(table) { return [...t(table).values()]; },
     async hardDelete(table, id) { t(table).delete(id); invalidate(table); },
     async count(table) { return t(table).size; },
