@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const proofSrc = readFileSync(new URL('../src/screens/proof.js', import.meta.url), 'utf8');
+const importSrc = readFileSync(new URL('../src/screens/import.js', import.meta.url), 'utf8');
+const toolbarSrc = readFileSync(new URL('../src/screens/proof/toolbar.js', import.meta.url), 'utf8');
 const sourcePageSrc = readFileSync(new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8');
 const dialogsSrc = readFileSync(new URL('../src/screens/proof/dialogs.js', import.meta.url), 'utf8');
 const regionsSrc = readFileSync(new URL('../src/modules/ocr/regions.js', import.meta.url), 'utf8');
