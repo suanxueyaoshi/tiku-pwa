@@ -71,7 +71,7 @@ const hasSourceDocument = (d) => Boolean(
 );
 
 const state = {
-  viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, bulk: false, issues: new Map(),
+  viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, batchFilterId: null, bulk: false, issues: new Map(),
   typeFilter: '', cropTried: new Set(), cropLoading: new Set(), memory: null,
   // P0-2 异常优先：默认风险优先，但只是排序——不隐藏任何题。
   sortMode: 'risk', riskFilter: 'all',
@@ -126,7 +126,8 @@ async function approveBulkWithGate(d, patch) {
 // 快照按 id 存，切题回来还是同一份；入库/跳过时清掉，避免攒垃圾。
 const fieldOriginals = new Map();
 
-export async function render(el) {
+export async function render(el, ctx = {}) {
+  state.batchFilterId = ctx?.batchId ? String(ctx.batchId) : null;
   const s = await auth.session();
   if (!s) { await goScreen('login'); return; }
   state.chapters = await chapter.list().catch(() => []);
@@ -271,7 +272,7 @@ export async function render(el) {
     else load();
   });
   el.querySelector('[data-wipe]').addEventListener('click', async () => {
-    const st = await proof.stats();
+    const globalStats = await proof.stats();
     if (!st.pending) { toast('队列本来就是空的'); return; }
     if (!(await confirmAction(`把 ${st.pending} 条待校对全部扔掉？（扔掉的不会进题库）`, { title: '清空待校对', okText: '扔掉' }))) return;
     for (const d of await proof.list()) await proof.reject(d.id, '批量清空');
@@ -418,7 +419,10 @@ export async function render(el) {
     const dd = await proof.dedupePending().catch(() => ({ removed: 0 }));
     if (dd.removed) toast(`已自动合并 ${dd.removed} 条重复草稿`, 4000);
     state.allRows = await proof.list({ status: 'all', limit: 50000 });
-    state.all = state.allRows.filter((d) => d.status === 'pending');
+    const visibleRows = state.batchFilterId
+      ? state.allRows.filter((d) => String(d.batchId || d.sourceDocId || '') === state.batchFilterId)
+      : state.allRows;
+    state.all = visibleRows.filter((d) => d.status === 'pending');
     // 导入时可能没带元数据；校对页先按题干里的明确信息自动补
     for (const d of state.all) {
       const m = inferAll(`${d.stem ?? ''} ${d.group ?? ''} ${d.source ?? ''}`, state.chapters ?? []);
@@ -432,9 +436,9 @@ export async function render(el) {
     const st = await proof.stats();
     // 「30 道题怎么显示 55」的答案：队列会跨批次累积，界面必须自己说清哪个是新的一批。
     // 以最新一条草稿的 batchId 当"本批"，其余算更早导入的旧草稿（不隐去、不自动删）。
-    let newestBatch = null;
+    let newestBatch = state.batchFilterId;
     let newestAt = -1;
-    for (const d of state.allRows) {
+    for (const d of (state.batchFilterId ? visibleRows : state.allRows)) {
       const key = String(d.batchId || d.sourceDocId || '');
       const at = Number(d.createdAt) || Date.parse(d.createdAt) || 0;
       if (key && at > newestAt) { newestAt = at; newestBatch = key; }
@@ -450,9 +454,15 @@ export async function render(el) {
       approved: batchRows.filter((d) => d.status === 'approved').length,
       rejected: batchRows.filter((d) => d.status === 'rejected').length,
     } : null;
-    const olderDrafts = newestBatch
+    const st = state.batchFilterId ? {
+      ...globalStats,
+      pending: batchRows.filter((d) => d.status === 'pending').length,
+      approved: batchRows.filter((d) => d.status === 'approved').length,
+      rejected: batchRows.filter((d) => d.status === 'rejected').length,
+    } : globalStats;
+    const olderDrafts = state.batchFilterId ? [] : (newestBatch
       ? state.all.filter((d) => String(d.batchId || d.sourceDocId || '') && String(d.batchId || d.sourceDocId || '') !== newestBatch)
-      : [];
+      : []);
     const olderCount = olderDrafts.length;
     // 只放"有批次号且不是本批"的，手工粘贴/贴图题（没有批次号）一律不动，免得误删
     state.olderIds = olderDrafts.map((d) => d.id);
