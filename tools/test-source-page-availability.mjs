@@ -16,6 +16,9 @@ const sourceDocId = 'source-page-availability-pdf';
 assert.deepEqual(await canShowSourcePage({ sourceDocId }), {
   ok: false, reason: '没有页码',
 });
+assert.deepEqual(await canShowSourcePage({ sourceDocId, sourceCropPage: 0 }), {
+  ok: false, reason: '没有页码',
+});
 assert.deepEqual(await canShowSourcePage({ sourceDocId, sourceCropPage: 6 }), {
   ok: true, kind: 'pdf', name: '原件.pdf',
 });
