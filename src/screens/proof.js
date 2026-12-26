@@ -745,8 +745,9 @@ export async function render(el) {
         return;
       }
       // 与原件预览、切图和重裁共用同一套页码规则：过滤无效跨页项，并回退有效单页锚点。
-      let selectedPages = new Set(sourceMappedPagesOf(d).filter((page) =>
-        d.sourceMappingStatus === 'teacher-confirmed' ? true : false));
+      let selectedPages = new Set(
+        d.sourceMappingStatus === 'teacher-confirmed' ? sourceMappedPagesOf(d) : [],
+      );
       let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
       body.innerHTML = `
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
