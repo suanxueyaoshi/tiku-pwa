@@ -25,6 +25,7 @@ jobs:
       - run: node tools/test-legacy-import-errors.mjs
       - run: node tools/test-pdf-vector-boxes.mjs
       - run: node tools/test-source-mapping.mjs
+      - run: node tools/test-source-page-availability.mjs
       - run: node tools/test-approval-gate.mjs
       - run: node tools/test-proof-approval-roundtrip.mjs
       - run: node tools/test-proof-unified-crop.mjs
