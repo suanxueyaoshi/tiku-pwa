@@ -546,8 +546,8 @@ export async function applyAnswers(pairs, { updateApproved = false } = {}) {
 }
 
 /**
- * 确认入库：草稿 → 题库。
- * 入库前跑一次查重，结果一并返回（界面据此提示，但不拦）。
+ * 完成已保存题目的审批收尾：先把草稿标为已入库，再补审计和整卷归档。
+ * 若草稿状态写入失败，下次可凭 question.proofDraftId 找回同一题。
  */
 async function finishApprovedDraft({ draftId, questionId, finalApproval, merged, check = null, recovered = false }) {
   await data.put('draft', {
@@ -589,6 +589,24 @@ export async function approve(id, patch = {}, { force = false, approval = null }
   const merged = { ...d, ...patch };
   if (!merged.stem?.trim()) throw fail('E_VALIDATION', '题干不能为空');
 
+  // 上次若已通过审批并写入正式题，只是草稿状态保存失败，直接完成恢复。
+  // 这一步在审批提示之前执行，老师无需对同一题重复确认；唯一索引负责防并发重复。
+  const priorQuestions = await data.byIndex('question', 'proofDraftId', id, 2);
+  if (priorQuestions.length > 1) {
+    throw fail('E_APPROVAL_DUPLICATE', '这条草稿关联了多道正式题，已停止自动处理，请先核对题库');
+  }
+  if (priorQuestions.length === 1) {
+    const prior = priorQuestions[0];
+    if (prior.ownerId !== d.ownerId || !prior.approval) {
+      throw fail('E_APPROVAL_CONFLICT', '找到同一草稿标记，但题目归属或审批记录不一致；为避免误操作，已停止处理');
+    }
+    return finishApprovedDraft({
+      draftId: id, questionId: prior.id,
+      finalApproval: prior.approval,
+      merged, check: null, recovered: true,
+    });
+  }
+
   // P0-1：入库闸门。硬阻断（无原页证据）直接拒；软提醒要界面二次确认，
   // 确认后由界面回传 approval（forced + reason），模块这里只核验不代替老师决定。
   const { evaluateApproval, forcedApproval } = await import('./approval.js');
@@ -617,24 +635,6 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     };
     // 强制入库必须填原因：模块侧再核一次，界面传空也拦得住。
     if (finalApproval.forced) forcedApproval(finalApproval, finalApproval.reason);
-  }
-
-  // 如果上一次已成功写入正式题库、但草稿状态更新失败，按草稿专属标记找回原题。
-  // question.proofDraftId 有唯一索引：不全表扫描，也能阻止多标签页同时确认生成两题。
-  const priorQuestions = await data.byIndex('question', 'proofDraftId', id, 2);
-  if (priorQuestions.length > 1) {
-    throw fail('E_APPROVAL_DUPLICATE', '这条草稿关联了多道正式题，已停止自动处理，请先核对题库');
-  }
-  if (priorQuestions.length === 1) {
-    const prior = priorQuestions[0];
-    if (prior.ownerId !== d.ownerId) {
-      throw fail('E_APPROVAL_CONFLICT', '找到同一草稿标记，但题目归属不一致；为避免覆盖他人题库，已停止处理');
-    }
-    return finishApprovedDraft({
-      draftId: id, questionId: prior.id,
-      finalApproval: prior.approval ?? finalApproval,
-      merged, check: null, recovered: true,
-    });
   }
 
   // 导入时没带元数据；入库前按题干里的明确信息补一次。
