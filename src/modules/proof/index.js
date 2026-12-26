@@ -38,7 +38,9 @@ function approvalDraftFingerprint(d = {}) {
     'sourceDocId', 'sourceFileName', 'source_file', 'sourceCrop', 'sourceCropPage',
     'sourceCropVersion', 'sourcePage', 'sourcePages', 'sourceMappingStatus',
     'bbox', 'page', 'pageEnd', 'batchId', 'paper', 'subject', 'subjectRaw',
-    'no', 'group', 'year', 'examType', 'region', 'difficulty', 'tags',
+    'no', 'group', 'year', 'examType', 'region', 'grade', 'source',
+    'chapterId', 'chapterPath', 'conceptIds', 'conceptSource',
+    'difficulty', 'tags', 'flagged', 'flagNote',
     'answers', 'explanations', 'audio',
   ];
   const raw = JSON.stringify(fields.map((key) => [key, d[key] ?? null]));
