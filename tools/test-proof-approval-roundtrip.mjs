@@ -8,9 +8,14 @@ import * as bank from '../src/modules/bank/index.js';
 import { normalizeOptionImages } from '../src/modules/render/image-list.js';
 
 let failDraftWriteForId = '';
+let failApprovalStatusWriteForId = '';
 const adapter = createMemoryAdapter();
 const adapterPut = adapter.put.bind(adapter);
 adapter.put = async (table, row) => {
+  if (table === 'draft' && row.id === failApprovalStatusWriteForId && row.status === 'approved') {
+    failApprovalStatusWriteForId = '';
+    throw new Error('模拟正式题写入成功后，草稿状态更新失败');
+  }
   if (table === 'draft' && row.id === failDraftWriteForId && row.materialId) {
     failDraftWriteForId = '';
     throw new Error('模拟第二道小题关联失败');
@@ -29,6 +34,18 @@ await data.put('material', {
   id: 'material-fixture-1', kind: 'text', title: '回读测试材料',
   body: '用于验证材料小题引用的测试材料正文。',
 });
+
+async function approveWithWarningConfirmation(id) {
+  try {
+    return await proof.approve(id, {}, { force: true });
+  } catch (error) {
+    if (error.code !== 'E_APPROVAL_CONFIRM') throw error;
+    return proof.approve(id, {}, {
+      force: true,
+      approval: { ...error.approval, confirmed: true, forced: false, reason: '' },
+    });
+  }
+}
 
 const draftId = 'approve-roundtrip-draft';
 const optionImages = [{ option: 'A', images: ['data:image/png;base64,T1BUSU9O'] }];
@@ -115,6 +132,35 @@ assert.equal(saved.parts?.[0]?.solution, fixture.solution);
 const draftAfter = await proof.get(actualDraftId);
 assert.equal(draftAfter.status, 'approved');
 assert.equal(draftAfter.questionId, saved.id);
+
+// 故障恢复：正式题已经保存，但草稿状态写入失败；重试必须找回原题，不能再生成一题。
+const retryAdded = await proof.addDrafts([{
+  no: 'R-IDEMPOTENT',
+  stem: '审批中断恢复测试：求 9+8 的值。',
+  answer: '17',
+  type: 'fill',
+  subject: 'math',
+}]);
+assert.equal(retryAdded.created, 1);
+const retryDraftId = retryAdded.ids[0];
+failApprovalStatusWriteForId = retryDraftId;
+await assert.rejects(
+  approveWithWarningConfirmation(retryDraftId),
+  /模拟正式题写入成功后，草稿状态更新失败/,
+);
+const interruptedDraft = await proof.get(retryDraftId);
+assert.equal(interruptedDraft.status, 'pending', '模拟故障后草稿应仍待处理');
+const savedByMarker = await data.byIndex('question', 'proofDraftId', retryDraftId, 2);
+assert.equal(savedByMarker.length, 1, '故障点之前正式题必须已经保存且只有一份');
+const recoveredApproval = await approveWithWarningConfirmation(retryDraftId);
+assert.equal(recoveredApproval.recovered, true, '重试应走找回原题的恢复路径');
+assert.equal(recoveredApproval.questionId, savedByMarker[0].id);
+assert.equal((await proof.get(retryDraftId)).status, 'approved');
+assert.equal(
+  (await adapter.all('question')).filter((row) => row.proofDraftId === retryDraftId).length,
+  1,
+  '重复审批后仍只能有一道正式题',
+);
 
 // 通过正式“合并为材料题”流程建立 lead/child，并分别入库回读。
 const materialDrafts = await proof.addDrafts([
