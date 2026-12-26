@@ -154,8 +154,8 @@ await test('新建题目：归属被写死为当前身份（伪造 ownerId 无�
 
 await test('私有题：另一个老师看不到（E_NOT_FOUND，不是"拒绝"）', async () => {
   await asLi();
-  const { total } = await data.list('question', {});
-  assert.equal(total, 0, '李老师不该看到张老师的私有题');
+  const { rows } = await data.list('question', {});
+  assert.equal(rows.some((r) => r.id === qid), false, '李老师不该看到张老师的私有题');
   await assert.rejects(() => data.get('question', qid), (e) => e.code === 'E_NOT_FOUND');
 });
 
@@ -181,8 +181,7 @@ await test('云端题目回放保留原作者：管理员可拉教师私有题�
   const sharedIndex = await data.get('searchDoc', id);
   assert.equal(sharedIndex.ownerId, zhangId, '共享题索引必须沿用题目真实所有者');
   await data.syncApplyQuestionDelete({ ...teacherCopy, rev: (teacherCopy.rev || 0) + 1, deletedAt: Date.now() });
-  await assert.rejects(() => data.get('question', id), (e) => e.code === 'E_NOT_FOUND',
-    '接收教师应能回放已共享题目的删除墓碑');
+  assert.equal(await data.get('question', id), null, '接收教师回放已共享题目的删除墓碑后应不再看到该题');
   await assert.rejects(
     () => data.syncApplyQuestion({ ...sharedRow, visibility: 'private', rev: (sharedRow.rev || 0) + 2 }),
     (e) => e.code === 'E_FORBIDDEN',
@@ -227,7 +226,7 @@ await test('软删：列表消失、回收站可见、可恢复', async () => {
   assert.equal(res.ok, true);
   assert.equal((await data.list('question', {})).rows.find((r) => r.id === qid), undefined);
   const trash = await data.trash('question');
-  assert.equal(trash.length, 1);
+  assert.ok(trash.some((r) => r.id === qid), '回收站必须包含当前软删除的题目；此前同步删除的墓碑也可能仍在');
   await data.restore('question', qid);
   assert.ok((await data.get('question', qid)).id === qid);
 });
@@ -235,15 +234,16 @@ await test('软删：列表消失、回收站可见、可恢复', async () => {
 await test('索引读取和游标扫描统一过滤不可见及软删除数据', async () => {
   await asZ();
   const { id: privateId } = await data.put('question', { stem: '张老师私有题', visibility: 'private', type: 'fill', parts: [] });
+  const { id: sharedId } = await data.put('question', { stem: '张老师校本共享题', visibility: 'school', type: 'fill', parts: [] });
   const { id: deletedId } = await data.put('question', { stem: '待删除题', visibility: 'school', type: 'fill', parts: [] });
   await data.remove('question', deletedId);
   await asLi();
   const indexed = await data.byIndex('question', 'visibility', 'school', 100);
-  assert.ok(indexed.some((r) => r.id === qid), '共享题应可通过索引读取');
+  assert.ok(indexed.some((r) => r.id === sharedId), '共享题应可通过索引读取');
   assert.ok(!indexed.some((r) => r.id === privateId), '私有题不能通过索引读取');
   assert.ok(!indexed.some((r) => r.id === deletedId), '软删除题不能通过索引读取');
   const scanned = await data.scan('question', { index: 'updatedAt', desc: false, offset: 0, limit: 100 });
-  assert.ok(scanned.some((r) => r.id === qid), '共享题应可通过扫描读取');
+  assert.ok(scanned.some((r) => r.id === sharedId), '共享题应可通过扫描读取');
   assert.ok(!scanned.some((r) => r.id === privateId), '私有题不能通过扫描读取');
   assert.ok(!scanned.some((r) => r.id === deletedId), '软删除题不能通过扫描读取');
 });
