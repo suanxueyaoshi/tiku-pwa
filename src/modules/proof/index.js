@@ -65,6 +65,10 @@ const figurePatchOf = (it, old = {}) => {
   // 只有能证明来自同一份原件，才允许沿用旧的人工定位和切图。
   // 来源不同或身份缺失时，旧切图/页码/确认状态不能套到新文件上。
   const sameSource = Boolean(nextSource && oldSource && nextSource === oldSource);
+  const hasNewCrop = typeof it.sourceCrop === 'string' && it.sourceCrop.startsWith('data:');
+  const incomingPages = Array.isArray(it.sourcePages)
+    ? it.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : [];
   return {
     id: old.id,
     images: it.images ?? [],
@@ -79,12 +83,16 @@ const figurePatchOf = (it, old = {}) => {
     page: it.page ?? old.page ?? null,
     pageEnd: it.pageEnd ?? it.page ?? old.pageEnd ?? null,
     // 同一原件可沿用定位；无法证明同源则必须清空旧定位，重新让老师核对。
-    sourceCrop: it.sourceCrop ?? (sameSource ? old.sourceCrop : ''),
-    sourceCropPage: it.sourceCropPage ?? it.page ?? (sameSource ? old.sourceCropPage : null),
-    sourceCropVersion: it.sourceCropVersion ?? (sameSource ? old.sourceCropVersion : null),
-    sourcePage: it.sourcePage ?? (sameSource ? old.sourcePage : null),
-    sourcePages: Array.isArray(it.sourcePages)
-      ? it.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    sourceCrop: hasNewCrop ? it.sourceCrop : (sameSource ? old.sourceCrop : ''),
+    sourceCropPage: hasNewCrop
+      ? (it.sourceCropPage ?? it.page ?? null)
+      : (sameSource ? old.sourceCropPage : null),
+    sourceCropVersion: hasNewCrop
+      ? (it.sourceCropVersion ?? null)
+      : (sameSource ? old.sourceCropVersion : null),
+    sourcePage: Number(it.sourcePage) > 0 ? Number(it.sourcePage) : (sameSource ? old.sourcePage : null),
+    sourcePages: incomingPages.length
+      ? incomingPages
       : (sameSource && Array.isArray(old.sourcePages) ? old.sourcePages : []),
     sourceMappingStatus: it.sourceMappingStatus || (sameSource ? old.sourceMappingStatus : 'pending'),
     bbox: it.bbox ?? (sameSource ? old.bbox : null),
