@@ -15,6 +15,10 @@ await data.put('settings', {
   expiresAt: Date.now() + 60 * 60 * 1000,
 });
 assert.equal((await auth.session())?.user?.id, userId);
+await data.put('material', {
+  id: 'material-fixture-1', kind: 'text', title: '回读测试材料',
+  body: '用于验证材料小题引用的测试材料正文。',
+});
 
 const draftId = 'approve-roundtrip-draft';
 const optionImages = [{ option: 'A', images: ['data:image/png;base64,T1BUSU9O'] }];
