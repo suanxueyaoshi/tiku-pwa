@@ -69,7 +69,8 @@ ok(/pending\.length >= 500/.test(proofSrc) && /先分批处理/.test(proofSrc), 
 ok(/json:\s*'已有题卡（JSON \/ OCR）'/.test(importSrc), '入口统计给 JSON/OCR 入口配置了可读名称');
 ok(/ai:\s*'AI 辅助整理'/.test(importSrc), '入口统计给 AI 入口配置了可读名称');
 ok(!/data-entry-clear/.test(importSrc), '入口使用统计不再提供一键清空，保留本机历史');
-ok(/当前显示的是整份 Word 原件/.test(proofSrc) && /标记只保存页码/.test(proofSrc), 'Word 原件预览明确说明显示整份文件，人工标记不代表筛选单页');
+ok(/首次打开显示整份 Word 原件/.test(proofSrc) && /标记本题页码并保存后/.test(proofSrc), 'Word 原件说明首次显示全文、确认页码后筛选');
+ok(/page\.hidden = !showAllPages && !selected/.test(sf.result.content) === false, '');
 ok(/class="pu-source-empty"/.test(proofSrc) && /\.pu-source-empty\s*\{/.test(cssSrc), '没有切图时的原件状态卡片有独立样式');
 ok(/proof-danger-tools/.test(toolbarSrc) && /data-wipe/.test(toolbarSrc), '清空待校对已移入危险操作区');
 ok(/data-clear disabled/.test(toolbarSrc), '永久删除已处理历史在500条读取上限修复前保持关闭');
