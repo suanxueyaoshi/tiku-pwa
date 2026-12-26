@@ -55,4 +55,11 @@ assert.deepEqual(await canShowSourcePage({ sourceDocId, page: 1 }), {
   ok: true, kind: 'pdf', name: '原件.pdf',
 });
 
-console.log('✓ 原件页面入口识别 page/sourcePage/sourcePages/sourceCropPage');
+// 页面打开、切图识别与重裁都必须复用上述页码规则；避免某个入口仍使用旧页码。
+const sourcePageModule = await (await import('node:fs/promises')).readFile(
+  new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8',
+);
+assert.match(sourcePageModule, /openSourcePage[\\s\\S]*?sourceMappedPagesOf\\(d\\)/);
+assert.match(sourcePageModule, /cropQuestionImages[\\s\\S]*?sourceMappedPagesOf\\(d\\)/);
+assert.match(sourcePageModule, /const mappedPages = sourceMappedPagesOf\\(d\\);[\\s\\S]*?Number\\(requestedPage\\) \\|\\| mappedPages\\[0\\]/);
+console.log('✓ PDF 原页查看、切图识别、重裁与 Word 页标记共用统一页码规则');
