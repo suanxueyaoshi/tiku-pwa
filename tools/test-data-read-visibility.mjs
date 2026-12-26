@@ -32,7 +32,8 @@ assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, lim
 
 data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
 await assert.rejects(() => data.hardDelete('lecture', 'foreign-lecture', { force: true }), { code: 'E_FORBIDDEN' }, '普通教师不能调用管理员专用的强制清理');
-assert.equal(await data.hardDelete('lecture', 'foreign-lecture', { force: true }), true, '最高权限管理员可执行备份替换所需的强制清理');
+await data.hardDelete('lecture', 'foreign-lecture', { force: true });
+assert.equal(await data.get('lecture', 'foreign-lecture'), null, '最高权限管理员可执行备份替换所需的强制清理');
 assert.equal((await data.get('question', 'private-a')).id, 'private-a', '最高权限管理员可 get 教师私有题');
 assert.equal((await data.list('question')).rows.some((row) => row.id === 'private-b'), true, '最高权限管理员可 list 其他教师私有题');
 assert.equal((await data.byIndex('searchDoc', 'terms', '乙私有词'))[0]?.id, 'private-b', '最高权限管理员可读取教师私有题搜索索引');
