@@ -65,7 +65,7 @@ ok(!/\n\s*mountOriginalSourcePanel\(root, d\);/.test(cropCard), '有逐题切图
 ok(/countEntry\('file'\)/.test(importSrc) && /countEntry\('json'\)/.test(importSrc) && /countEntry\('answer'\)/.test(importSrc) && /countEntry\('new'\)/.test(importSrc), '首屏四个主要录题入口都记录使用次数');
 ok(/pending\.length >= 500/.test(proofSrc) && /先分批处理/.test(proofSrc), '待校对达到500条读取上限时阻止不完整的批量清空');
 ok(/const hasConfirmedLocation = mapping\.state === 'confirmed'/.test(proofSrc) && /题目位置待定位/.test(proofSrc), '原件存在但题目位置未确认时不会显示为已完成');
-ok(/batchNeedsLocation/.test(proofSrc) && /待定位 \\d/.test(proofSrc), '批次统计单独显示真实待定位数量');
+ok(proofSrc.includes('batchNeedsLocation ? `待定位 ${batchNeedsLocation}`'), '批次统计单独显示真实待定位数量');
 ok(/mappingSummary \?/.test(proofSrc), '没有待定位/缺原件问题时不显示空的提醒项目');
 
 // A 批录题入口、原件说明和危险操作守卫
