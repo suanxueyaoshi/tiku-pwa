@@ -335,38 +335,64 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
     db.tables.user = [...nonAdminRows, ...currentAdmins];
   }
 
+  if (mode !== 'replace' && mode !== 'merge') {
+    throw fail('E_VALIDATION', '不支持的恢复模式');
+  }
+
   const tablesToRestore = {};
+  const partialFailures = [];
   for (const t of TABLES) {
     // 只处理备份包里真实存在的表：教师同步包不含账号/流水，管理员恢复时不能把它清空。
     if (!Object.prototype.hasOwnProperty.call(db.tables, t)) continue;
     const rows = db.tables[t] ?? [];
     if (mode === 'merge') {
-      // 合并模式不清空原表，逐条追加/更新；失败不会清除原有数据。
-      for (const row of rows) await data.restorePut(t, row);
-      restored[t] = rows.length;
+      // 合并模式逐条尝试；单条失败会进入清单，不会悄悄中断后续记录。
+      let succeeded = 0;
+      for (const row of rows) {
+        try {
+          await data.restorePut(t, row);
+          succeeded++;
+        } catch (error) {
+          partialFailures.push({
+            table: t, id: String(row?.id ?? ''),
+            code: String(error?.code ?? 'E_RESTORE_ROW'),
+            message: String(error?.message ?? '记录恢复失败'),
+          });
+        }
+      }
+      restored[t] = succeeded;
     } else {
       tablesToRestore[t] = rows;
     }
   }
   if (mode === 'replace') {
     Object.assign(restored, await data.restoreTablesAtomic(tablesToRestore));
-  } else if (mode !== 'merge') {
-    throw fail('E_VALIDATION', '不支持的恢复模式');
   }
 
-  // 检索索引是题目派生数据，不在备份包内。恢复题目后必须重建，
-  // 否则旧设备残留的索引可能与刚恢复的题目内容/归属不一致。
+  // 索引和审计收尾失败也要明确报告，不能把部分完成伪装成全部成功。
   if (Object.prototype.hasOwnProperty.call(db.tables, 'question')) {
-    await search.rebuildIndex();
+    try {
+      await search.rebuildIndex();
+    } catch (error) {
+      partialFailures.push({
+        table: 'searchDoc', id: '*', code: String(error?.code ?? 'E_REBUILD_INDEX'),
+        message: String(error?.message ?? '检索索引重建失败'),
+      });
+    }
   }
-
-  await data.put('audit', {
-    at: Date.now(), actorId: s.user.id, actorName: s.user.name,
-    action: 'restore_backup', targetType: 'system', targetId: 'backup',
-    after: { restored, from: manifest.exportedAt },
-  });
-
-  return { ok: true, restored, manifest };
+  try {
+    await data.put('audit', {
+      at: Date.now(), actorId: s.user.id, actorName: s.user.name,
+      action: 'restore_backup', targetType: 'system', targetId: 'backup',
+      after: { restored, from: manifest.exportedAt, partialFailures: partialFailures.length },
+    });
+  } catch (error) {
+    partialFailures.push({
+      table: 'audit', id: '*', code: String(error?.code ?? 'E_AUDIT_WRITE'),
+      message: String(error?.message ?? '恢复审计记录写入失败'),
+    });
+  }
+  return { ok: partialFailures.length === 0, partial: partialFailures.length > 0, restored, partialFailures, manifest };
 }
 
 export function describe() {

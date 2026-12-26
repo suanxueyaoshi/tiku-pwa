@@ -38,7 +38,7 @@ try {
   // 同班教师可以同步本班学情（含学生作答），但不能同步别的班的；退出班级后这些记录必须一起消失。
   assert.deepEqual(teacherBefore.map((x) => x.entityId), ['class-question', 'private-question', 'student-attempt']);
   const peerTeacher = store.pullChanges({ id: 'teacher-2', role: 'teacher' }).changes;
-  assert.deepEqual(peerTeacher.map((x) => x.entityId), ['class-question'], '同班其他教师只能拉到校本共享题，不能拉教师私有题');
+  assert.deepEqual(peerTeacher.map((x) => x.entityId), ['class-question', 'student-attempt'], '同班其他教师可拉校本共享题和本班学生作答，但不能拉其他教师私有题');
   const studentBefore = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
   assert.deepEqual(studentBefore.map((x) => x.entityId), ['class-question', 'student-attempt'], '学生只接收班级共享题和自己的作答');
 

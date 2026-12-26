@@ -143,10 +143,20 @@ export async function render(el) {
     try {
       const r = await migrate.restoreBackup(pending);
       const c = r.restored;
-      toast(`已恢复：${c.question} 道题 / ${c.paper} 张卷`, 5000);
-      restoreP.done(`已恢复：${c.question} 道题 / ${c.paper} 张卷`);
-      el.querySelector('[data-check-out]').innerHTML +=
-        `<p style="color:var(--ok);font-size:var(--f-sm);margin-top:10px">已恢复完成，建议刷新页面。</p>`;
+      if (r.partialFailures?.length) {
+        const details = r.partialFailures.map((item) =>
+          `<li>${esc(item.table)} / ${esc(item.id)}：${esc(item.code)} — ${esc(item.message)}</li>`
+        ).join('');
+        restoreP.fail(`恢复部分完成：另有 ${r.partialFailures.length} 项失败，请查看清单。`);
+        el.querySelector('[data-check-out]').innerHTML +=
+          `<div class="badge bad">部分恢复，不能视为全部成功</div><ul style="color:var(--bad);font-size:var(--f-sm)">${details}</ul>`;
+        toast(`部分恢复：${r.partialFailures.length} 项失败，请查看明细`, 7000);
+      } else {
+        toast(`已恢复：${c.question ?? 0} 道题 / ${c.paper ?? 0} 张卷`, 5000);
+        restoreP.done(`已恢复：${c.question ?? 0} 道题 / ${c.paper ?? 0} 张卷`);
+        el.querySelector('[data-check-out]').innerHTML +=
+          `<p style="color:var(--ok);font-size:var(--f-sm);margin-top:10px">已恢复完成，建议刷新页面。</p>`;
+      }
     } catch (err) { restoreP.fail('恢复失败：' + humanError(err)); toastError(err); }
     finally { btn.disabled = false; }
   });

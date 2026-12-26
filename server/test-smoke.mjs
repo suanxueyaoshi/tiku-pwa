@@ -53,7 +53,7 @@ try {
   const b = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生B', studentNo: 'B1', joinCode: codeOf('学生B') } });
   assert(a.user.id !== b.user.id, '两个学生必须是不同账号');
 
-  const q = { id: 'q_' + suffix, stem: '原题', subject: 'math', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
+  const q = { id: 'q_' + suffix, stem: '原题', subject: 'math', visibility: 'school', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
   await call('/api/sync/push', { method: 'POST', token: teacher.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 0, classId: c.class.id, payload: q }] } });
 
   const pa = await call('/api/sync/pull?cursor=0', { token: a.token });
