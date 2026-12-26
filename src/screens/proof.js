@@ -666,7 +666,7 @@ export async function render(el) {
     const panel = document.createElement('section');
     panel.className = 'pu-original';
     panel.dataset.originalSourcePanel = '1';
-    panel.innerHTML = '<div class="pu-head"><b>本题原件页面 · 只读</b><span class="hint">只显示本题对应页；完整文件可下载</span><button class="btn btn-xs" data-close-original-source>收起原件</button></div><div class="pu-original-body"><span class="hint">正在读取本题原件页面…</span></div>';
+    panel.innerHTML = '<div class="pu-head"><b>原始文件预览 · 只读</b><span class="hint">PDF/图片按题目页码显示；Word 当前显示整份文件</span><button class="btn btn-xs" data-close-original-source>收起原件</button></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
     slot.prepend(panel);
     panel.querySelector('[data-close-original-source]')?.addEventListener('click', () => {
       panel.remove();
@@ -693,7 +693,7 @@ export async function render(el) {
             <span class="hint">${esc(result.name || '原始 DOCX')}</span>
             <span class="spacer"></span>${fileLink}
           </div>
-          <div class="pu-original-note">下面的页面由本机浏览器根据原始 DOCX 的排版信息呈现，原始文件不会被修改，也不会上传到第三方。不同电脑的字体和 Word 版本可能造成细微差异。</div>
+          <div class="pu-original-note warn">当前显示的是整份 Word 原件，不会自动筛选成当前题所在页。请在对应页面点击“标记为本题原页”；标记只保存页码，下面仍显示整份 Word 文件。原始文件只读，不会被修改或上传到第三方。</div>
           <div class="pu-docx-preview" data-docx-original-preview><span class="hint">正在呈现 Word 原件页面…</span></div>`;
         const preview = body.querySelector('[data-docx-original-preview]');
         try {
