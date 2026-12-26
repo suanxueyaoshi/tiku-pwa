@@ -247,7 +247,7 @@ export async function remove(table, id_) {
   for (const rule of REFERENCES[table] ?? []) {
     const all = await need().all(rule.table);
     for (const other of all) {
-      if (other.deleted) continue;
+      if (other.deleted || !canSee(other, rule.table)) continue;
       const list_ = other[rule.list] ?? [];
       const hit = list_.filter((x) => x?.[rule.key] === id_);
       if (hit.length) refs.push({ table: rule.table, id: other.id, count: hit.length });
