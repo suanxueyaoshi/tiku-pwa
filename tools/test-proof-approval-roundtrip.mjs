@@ -1,0 +1,101 @@
+// 草稿确认入库 → 正式题库回读：使用真实模块与内存数据仓库，不用静态源码断言。
+import assert from 'node:assert/strict';
+import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
+import * as data from '../src/modules/data/index.js';
+import * as auth from '../src/modules/auth/index.js';
+import * as proof from '../src/modules/proof/index.js';
+import * as bank from '../src/modules/bank/index.js';
+import { normalizeOptionImages } from '../src/modules/render/image-list.js';
+
+await data.open({ adapter: createMemoryAdapter() });
+const userId = 'approve-roundtrip-teacher';
+await data.put('user', { id: userId, role: 'teacher', name: '回读测试老师', status: 'active' });
+await data.put('settings', {
+  id: 'session', userId, role: 'teacher',
+  expiresAt: Date.now() + 60 * 60 * 1000,
+});
+assert.equal((await auth.session())?.user?.id, userId);
+
+const draftId = 'approve-roundtrip-draft';
+const optionImages = [{ option: 'A', images: ['data:image/png;base64,T1BUSU9O'] }];
+const fixture = {
+  id: draftId,
+  no: 'R-01',
+  stem: '回读测试：已知函数 f(x)=x²+1，求 f(2) 的值。',
+  options: ['A. 3', 'B. 5'],
+  answer: 'B',
+  solution: '代入 x=2，得到 5。',
+  type: 'choice',
+  subject: 'math',
+  status: 'pending',
+  createdBy: userId,
+  images: ['data:image/png;base64,SU1BR0U='],
+  stemImages: ['data:image/png;base64,U1RFTQ=='],
+  optionImages,
+  formulaImages: ['data:image/png;base64,Rk9STVVMQQ=='],
+  formulaLatex: ['f(x)=x^2+1'],
+  regions: [{ kind: 'diagram', image: 'data:image/png;base64,UkVHSU9O' }],
+  tables: [{ rows: [['x', 'f(x)'], ['2', '5']] }],
+  figureConflict: true,
+  figureConflictDetails: [{ reason: 'fixture-conflict' }],
+  formulaPending: true,
+  imagePending: true,
+  mathFailed: 1,
+  confidence: 82,
+  confidenceWhy: ['fixture-confidence'],
+  materialId: 'material-fixture-1',
+  materialRole: 'child',
+  part: '(1)',
+  blankNo: 1,
+  sourceText: '原卷完整文字：回读测试原文。',
+  sourceDocId: 'source-doc-fixture-1',
+  sourceFileName: '回读测试原卷.pdf',
+  source_file: '回读测试原卷.pdf',
+  sourceCrop: 'data:image/png;base64,U09VUkNF',
+  sourceCropPage: 3,
+  sourceCropVersion: 2,
+  sourcePage: 3,
+  sourcePages: [3, 4],
+  sourceMappingStatus: 'pending',
+  page: 3,
+  pageEnd: 4,
+  batchId: 'batch-fixture-1',
+};
+await data.put('draft', fixture);
+
+let approved;
+try {
+  approved = await proof.approve(draftId, {}, { force: true });
+} catch (error) {
+  if (error.code !== 'E_APPROVAL_CONFIRM') throw error;
+  approved = await proof.approve(draftId, {}, {
+    force: true,
+    approval: { ...error.approval, confirmed: true, forced: false, reason: '' },
+  });
+}
+assert.equal(approved.ok, true);
+const saved = await bank.get(approved.questionId);
+assert.ok(saved, '正式题库必须能按 ID 回读到刚入库的题目');
+
+for (const field of [
+  'images', 'stemImages', 'formulaImages', 'formulaLatex', 'regions', 'tables',
+  'figureConflict', 'figureConflictDetails', 'formulaPending', 'imagePending',
+  'mathFailed', 'confidence', 'confidenceWhy', 'materialId', 'materialRole',
+  'part', 'blankNo', 'sourceText', 'sourceDocId', 'sourceFileName', 'source_file',
+  'sourceCrop', 'sourceCropPage', 'sourceCropVersion', 'sourcePage', 'sourcePages',
+  'sourceMappingStatus', 'page', 'pageEnd', 'batchId',
+]) {
+  assert.deepEqual(saved[field], fixture[field], `入库回读字段丢失或改变：${field}`);
+}
+assert.deepEqual(saved.optionImages, normalizeOptionImages(optionImages));
+assert.equal(saved.parts?.[0]?.answer, fixture.answer);
+assert.equal(saved.parts?.[0]?.solution, fixture.solution);
+
+const draftAfter = await proof.get(draftId);
+assert.equal(draftAfter.status, 'approved');
+assert.equal(draftAfter.questionId, saved.id);
+
+console.log('✓ 草稿 approve → bank.get 真实回读成功');
+console.log('✓ 题干图、选项图、公式图/LaTeX、区域图、表格、识别风险字段均保留');
+console.log('✓ 材料小题身份、原件文件/页码/切图/版本、跨页信息均保留');
+console.log('✓ 答案与解析写入正式题目第一小问');
