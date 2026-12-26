@@ -65,7 +65,7 @@ try {
   try { await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 999, classId: c.class.id, payload: { ...q, stem: '试图偷看' } }] } }); } catch (e) { leakBlocked = e.message.includes('student_read_only') ? 1 : 0; }
   assert(leakBlocked === 1, '学生 push 题目必须 403 student_read_only');
 
-  const t2 = await call('/api/teacher/login', { method: 'POST', body: { username: 't_' + suffix, password: 'pass123' } });
+  const t2 = await call('/api/teacher/login', { method: 'POST', body: { username: 't_' + suffix, password: 'Pass12345' } });
   const conflict = await call('/api/sync/push', { method: 'POST', token: t2.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 0, classId: c.class.id, payload: { ...q, stem: '老师第二版' } }] } });
   assert(conflict.conflicts.length === 1, '第二台设备应撞冲突');
   assert(conflict.conflicts[0].local.stem === '老师第二版', '冲突要带本机版');

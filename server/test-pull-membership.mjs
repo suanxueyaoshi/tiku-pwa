@@ -45,7 +45,7 @@ try {
   // 模拟教师和学生均已被移出班级；历史变更的 userId 仍指向他们。
   store.snapshot().members = [];
   const teacherAfter = store.pullChanges({ id: 'teacher-1', role: 'teacher' }).changes;
-  assert.deepEqual(teacherAfter.map((x) => x.entityId), ['private-question']);
+  assert.deepEqual(teacherAfter.map((x) => x.entityId), ['class-question', 'private-question'], '移出班级后教师仍可读取自己拥有的题目，但不能读取班级其他成员数据');
   const studentAfter = store.pullChanges({ id: 'student-1', role: 'student' }).changes;
   assert.deepEqual(studentAfter.map((x) => x.entityId), ['student-attempt'], '学生退班后仍可同步自己的历史作答，但不能拉取旧班题目');
 

@@ -133,7 +133,7 @@ await test('服务端 /api/ai/setup：脱敏、白名单、清除、缺 Key 提�
     for (let i = 0; i < 60 && !up; i++) { try { if ((await fetch(base + '/health')).ok) up = true; } catch {} await sleep(150); }
     assert.ok(up, '服务端没起来');
     assert.equal((await call('/api/ai/setup')).status, 401, '未登录必须 401');
-    const t = await call('/api/teacher/register', { method: 'POST', body: { name: '一把Key测试', username: 'key_' + Date.now().toString(36), password: 'pass123' } });
+    const t = await call('/api/teacher/register', { method: 'POST', body: { name: '一把Key测试', username: 'key_' + Date.now().toString(36), password: 'Pass12345' } });
     const token = t.data.token;
     assert.ok(token, '注册失败');
 
