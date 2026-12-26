@@ -108,14 +108,17 @@ export function createIdbAdapter() {
       const src = index && os.indexNames.contains(index) ? os.index(index) : os;
       return new Promise((res, rej) => {
         const out = [];
-        let first = true;
+        let skipped = 0;
         const req = src.openCursor(null, desc ? 'prev' : 'next');
         req.onsuccess = () => {
           const cur = req.result;
           if (!cur || out.length >= limit) { res(out); return; }
-          if (first && offset > 0) { first = false; cur.advance(offset); return; }
-          first = false;
-          if (!cur.value?.deleted) out.push(cur.value);
+          // offset 必须按未删除记录计算，和内存适配器的分页规则一致。
+          // 权限过滤在上层完成；上层据此连续读取可见性过滤前的候选批次。
+          if (!cur.value?.deleted) {
+            if (skipped < offset) skipped++;
+            else out.push(cur.value);
+          }
           cur.continue();
         };
         req.onerror = () => rej(req.error);
