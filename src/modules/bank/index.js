@@ -506,6 +506,8 @@ export async function copyQuestion(id_) {
     lineageRootId: q.lineageRootId || q.id,
   }));
   const { id } = await data.put('question', clone);
+  // 复制题也是一条新题，必须立即建立独立搜索索引；索引失败仍由覆盖度自检兜底。
+  await search.indexQuestion({ ...clone, id }).catch(() => {});
   return get(id);
 }
 
@@ -794,6 +796,20 @@ export async function recentBatches() {
 /** 整批撤回（进回收站，可恢复） */
 export async function removeBatch(batchId) {
   const rows = await listByBatch(batchId);
+  // 先检查整批所有题的实时引用，再开始删除。不能删到一半才发现某题被引用。
+  const blocked = [];
+  for (const r of rows) {
+    const refs = await data.references('question', r.id);
+    const hidden = await data.hasHiddenReferences('question', r.id);
+    if (refs.length || hidden) blocked.push({ id: r.id, refs, hidden });
+  }
+  if (blocked.length) {
+    const visibleCount = blocked.filter((r) => r.refs.length).length;
+    const hiddenCount = blocked.filter((r) => r.hidden).length;
+    const details = visibleCount ? `其中 ${visibleCount} 道题有你能查看的讲义、试卷或板书引用。` : '';
+    const hidden = hiddenCount ? '其中还有题目被其他老师的私有内容使用。' : '';
+    throw fail('E_BATCH_REFERENCED', `本批有 ${blocked.length} 道题仍被使用，整批撤回已停止，没有删除任何题目。${details}${hidden}`);
+  }
   let n = 0;
   for (const r of rows) {
     await data.remove('question', r.id);
