@@ -184,5 +184,9 @@ export async function render(el) {
       <div class="row"><span class="hint" style="margin:0">${monthRows.length} 次调用 · 缓存省 ${money(monthRows.reduce((n, r) => n + (Number(r.savedCNY) || 0), 0))}</span><span class="spacer"></span><button class="btn btn-xs" data-go="usage">看明细</button></div>
     </div>`;
 
-  el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => goScreen(b.dataset.go)));
+  el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+    const batchId = b.dataset.batchId;
+    if (b.dataset.go === 'proof' && batchId) goScreen('proof', { batchId });
+    else goScreen(b.dataset.go);
+  }));
 }
