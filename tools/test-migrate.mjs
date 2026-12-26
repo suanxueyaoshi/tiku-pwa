@@ -61,7 +61,8 @@ await test('物理删除题目：仍被试卷或讲义引用时必须拒绝', as
   await data.remove('question', q.id);
   await assert.rejects(() => data.hardDelete('question', q.id), (e) =>
     e.code === 'E_REFERENCED' && e.references?.some((ref) => ref.table === 'paper' && ref.id === p.id));
-  assert.ok(await data.get('question', q.id), '被引用的题目记录必须保留');
+  const retained = (await data.list('question', { limit: 1000, includeDeleted: true })).rows.find((row) => row.id === q.id);
+  assert.ok(retained?.deleted, '被引用的题目原始记录必须保留在回收站中');
   await data.hardDelete('paper', p.id);
   await data.hardDelete('question', q.id);
   assert.equal(await data.get('question', q.id), null, '解除引用后才允许物理删除');
@@ -79,7 +80,7 @@ await test('回收站永久删除：题目物理删除时同步清除检索索�
   const result = await migrate.emptyTrash();
   assert.ok(result.removed >= 1);
   assert.equal(await data.get('question', q.id), null, '题目应被物理删除');
-  const after = await data.get('searchDoc', q.id);
+  const after = (await data.list('searchDoc', { limit: 1000, includeDeleted: true })).rows.find((row) => row.id === q.id);
   assert.ok(after?.deleted, '检索索引必须同步标记删除');
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
@@ -190,8 +191,9 @@ await test('恢复：抹掉全部数据后能从备份还原', async () => {
   for (const [table, row] of Object.entries(extraBackupRows)) {
     await data.put(table, { id: row.id, marker: 'changed-after-export', ...(row.blob ? { blob: new Blob(['changed-after-export']) } : {}) });
   }
-  // 模拟"清缓存"
-  for (const t of ['paper', 'question']) {
+  // 模拟"清缓存"：先清除试卷和讲义引用，再清除题目。
+  // 物理删除题目会保护所有历史引用（包括已软删文档），不能直接粗暴清库。
+  for (const t of ['paper', 'lecture', 'question']) {
     const rows = (await data.list(t, { limit: 1000, includeDeleted: true })).rows;
     for (const r of rows) await data.hardDelete(t, r.id);
   }
@@ -299,13 +301,18 @@ await test('管理员恢复保护：备份不能替换当前管理员凭据或�
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h.toString(16).padStart(8, '0');
   };
-  const make = (m, d) => makeZip([
-    { name: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(m)) },
-    { name: 'db.json', data: new TextEncoder().encode(d) },
-  ]);
+  const make = async (m, d) => {
+    const entries = [];
+    for (const name of zip.names) {
+      if (name === 'manifest.json') entries.push({ name, data: new TextEncoder().encode(JSON.stringify(m)) });
+      else if (name === 'db.json') entries.push({ name, data: new TextEncoder().encode(d) });
+      else entries.push({ name, data: await zip.bytes(name) });
+    }
+    return makeZip(entries);
+  };
   let dbText = JSON.stringify(db);
   manifest.checksum = checksum(dbText);
-  await migrate.restoreBackup(make(manifest, dbText));
+  await migrate.restoreBackup(await make(manifest, dbText));
   let after = await data.exportRowsRaw('user', { includeDeleted: true });
   assert.equal(after.find((u) => u.id === currentAdmin.id).passwordHash, originalHash,
     '当前管理员密码哈希必须保持不变');
@@ -314,7 +321,8 @@ await test('管理员恢复保护：备份不能替换当前管理员凭据或�
   forged.tables.user.push({ id: 'forged-admin', role: 'admin', name: '伪造管理员', passwordHash: 'x' });
   dbText = JSON.stringify(forged);
   manifest.checksum = checksum(dbText);
-  await assert.rejects(() => migrate.restoreBackup(make(manifest, dbText)),
+  const forgedBackup = await make(manifest, dbText);
+  await assert.rejects(() => migrate.restoreBackup(forgedBackup),
     (e) => e.code === 'E_BAD_BACKUP' && /新增管理员/.test(e.message));
   after = await data.exportRowsRaw('user', { includeDeleted: true });
   assert.equal(after.some((u) => u.id === 'forged-admin'), false);
