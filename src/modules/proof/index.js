@@ -602,7 +602,24 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     options: merged.options ?? [],
     parts: [{ no: '', stem: '', answer: merged.answer ?? '', solution: merged.solution ?? '', score: Number(merged.score) || 5 }],
     images: merged.images ?? [],
+    // 题目内容的附属部分必须随草稿一起入库，不能只保存题干文字和普通图片。
+    // 否则公式图、题干图、选项图、版面区域图及图片归属冲突证据会在确认时丢失。
+    stemImages: merged.stemImages ?? [],
+    optionImages: normalizeOptionImages(merged.optionImages ?? []),
+    formulaImages: merged.formulaImages ?? [],
+    formulaLatex: merged.formulaLatex ?? [],
+    regions: merged.regions ?? [],
+    figureConflict: Boolean(merged.figureConflict),
+    figureConflictDetails: merged.figureConflictDetails ?? [],
+    formulaPending: Boolean(merged.formulaPending),
+    imagePending: Boolean(merged.imagePending),
+    mathFailed: Number(merged.mathFailed) || 0,
+    confidence: merged.confidence ?? null,
+    confidenceWhy: merged.confidenceWhy ?? [],
     tables: merged.tables ?? [],
+    materialRole: merged.materialRole ?? null,
+    part: merged.part ?? '',
+    sourceText: merged.sourceText ?? '',
     // 双轨入库：原页切图 + 来源锚点随题落库；文字轨照旧负责搜索/组卷/判分。
     // 原件来源字段独立组装并测试，确保确认入库后仍能回到原始文件。
     ...sourceMappingForApproval(merged),
