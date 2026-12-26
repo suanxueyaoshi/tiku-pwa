@@ -870,7 +870,14 @@ export async function groupAsMaterial(draftId, { count = 3, body = '', title = '
     const rollbackErrors = [];
     for (const snapshot of snapshots) {
       try {
-        await data.put('draft', snapshot);
+        await data.put('draft', {
+          ...snapshot,
+          // data.put 会把旧记录与新对象合并；快照里原本不存在的字段不会自动删除。
+          // 因此必须显式清空本次分组新增的材料关联，才能真正恢复到分组前状态。
+          materialId: snapshot.materialId ?? null,
+          materialRole: snapshot.materialRole ?? null,
+          blankNo: snapshot.blankNo ?? null,
+        });
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError);
       }
