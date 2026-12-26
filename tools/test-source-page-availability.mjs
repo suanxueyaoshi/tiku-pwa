@@ -59,7 +59,10 @@ assert.deepEqual(await canShowSourcePage({ sourceDocId, page: 1 }), {
 const sourcePageModule = await (await import('node:fs/promises')).readFile(
   new URL('../src/screens/proof/source-page.js', import.meta.url), 'utf8',
 );
-assert.match(sourcePageModule, /openSourcePage[\\s\\S]*?sourceMappedPagesOf\\(d\\)/);
-assert.match(sourcePageModule, /cropQuestionImages[\\s\\S]*?sourceMappedPagesOf\\(d\\)/);
-assert.match(sourcePageModule, /const mappedPages = sourceMappedPagesOf\\(d\\);[\\s\\S]*?Number\\(requestedPage\\) \\|\\| mappedPages\\[0\\]/);
+const openSourceAt = sourcePageModule.indexOf('export async function openSourcePage');
+const cropQuestionAt = sourcePageModule.indexOf('export async function cropQuestionImages');
+const recropAt = sourcePageModule.indexOf('export async function recropSourceForDraft');
+assert.ok(openSourceAt >= 0 && sourcePageModule.slice(openSourceAt).includes('sourceMappedPagesOf(d)'));
+assert.ok(cropQuestionAt >= 0 && sourcePageModule.slice(cropQuestionAt).includes('sourceMappedPagesOf(d)'));
+assert.ok(recropAt >= 0 && sourcePageModule.slice(recropAt).includes('Number(requestedPage) || mappedPages[0]'));
 console.log('✓ PDF 原页查看、切图识别、重裁与 Word 页标记共用统一页码规则');
