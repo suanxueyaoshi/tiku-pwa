@@ -1578,7 +1578,7 @@
       "id": "test-split-input-contract.mjs",
       "kind": "test",
       "layer": "local",
-      "reason": "真实 2025 春考 DOCX",
+      "reason": "需要真实 2025 春考数学 DOCX 样本；无样本时必须明确跳过，不伪造测试结果",
       "required_assets": [
         "tools/fixtures/2025春考数学.docx"
       ]
