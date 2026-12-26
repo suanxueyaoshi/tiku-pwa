@@ -260,7 +260,7 @@ export async function remove(table, id_) {
 
 export async function restore(table, id_) {
   const raw = await need().get(table, id_);
-  if (!raw) throw fail('E_NOT_FOUND', '没有这条数据');
+  if (!raw || !raw.deleted || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   const next = { ...raw, deleted: false, deletedAt: null, updatedAt: Date.now(), rev: (raw.rev ?? 0) + 1 };
   await need().put(table, next);
   return { ok: true };
@@ -382,5 +382,7 @@ export async function hardPut(table, row) {
 
 /** 物理删除（连回收站里的一起）—— 只给「恢复前清空」用 */
 export async function hardDelete(table, id_) {
+  const raw = await need().get(table, id_);
+  if (raw && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   return need().hardDelete(table, id_);
 }
