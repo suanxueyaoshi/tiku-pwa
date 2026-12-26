@@ -164,14 +164,21 @@ const rollbackDrafts = await proof.addDrafts([
 ]);
 assert.equal(rollbackDrafts.created, 2);
 const rollbackMaterialCount = (await adapter.all('material')).length;
-failDraftWriteForId = rollbackDrafts.ids[1];
+const pendingForRollback = await proof.list({ status: 'pending' });
+const rollbackStart = pendingForRollback.findIndex((row) => row.id === rollbackDrafts.ids[0]);
+assert.ok(rollbackStart >= 0 && pendingForRollback[rollbackStart + 1]?.id,
+  '失败回滚测试必须能读取到连续的两道测试草稿');
+const rollbackGroupIds = pendingForRollback.slice(rollbackStart, rollbackStart + 2).map((row) => row.id);
+failDraftWriteForId = rollbackGroupIds[1];
 await assert.rejects(
-  proof.groupAsMaterial(rollbackDrafts.ids[0], {
+  proof.groupAsMaterial(rollbackGroupIds[0], {
     count: 2, body: '这条材料记录应在失败后清理。', title: '失败回滚测试',
   }),
   /模拟第二道小题关联失败/,
 );
-for (const id of rollbackDrafts.ids) {
+assert.deepEqual(new Set(rollbackGroupIds), new Set(rollbackDrafts.ids),
+  '回滚测试选中的两道草稿必须正好是本次新建的测试草稿');
+for (const id of rollbackGroupIds) {
   const restored = await proof.get(id);
   assert.equal(restored.materialId ?? null, null, '失败后草稿不能残留半组材料关系');
   assert.equal(restored.materialRole ?? null, null);
