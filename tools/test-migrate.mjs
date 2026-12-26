@@ -124,7 +124,7 @@ await test('校验：合法包通过，字段齐全', async () => {
   assert.equal(r.manifest.schemaVersion >= 2, true);
 });
 
-await test('ZIP 结构安全：拒绝本地头不一致、数据描述符和重叠条目', async () => {
+await test('ZIP 结构安全：支持合法数据描述符，并拒绝伪造描述符、本地头不一致和重叠条目', async () => {
   const { makeZip } = await import('../src/modules/compose/zip.js');
   const { readZip } = await import('../src/modules/migrate/zip-read.js');
   const original = makeZip([
