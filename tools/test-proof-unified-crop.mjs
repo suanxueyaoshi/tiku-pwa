@@ -71,5 +71,5 @@ ok(/当前显示的是整份 Word 原件/.test(proofSrc) && /标记只保存页�
 ok(/class="pu-source-empty"/.test(proofSrc) && /\.pu-source-empty\s*\{/.test(cssSrc), '没有切图时的原件状态卡片有独立样式');
 ok(/proof-danger-tools/.test(toolbarSrc) && /data-wipe/.test(toolbarSrc), '清空待校对已移入危险操作区');
 ok(/data-clear disabled/.test(toolbarSrc), '永久删除已处理历史在500条读取上限修复前保持关闭');
-ok(/data-drop-old hidden/.test(toolbarSrc) && !/data-drop-old hidden/.test(toolbarSrc.split('data-risk-row')[0]), '更早批次清理只放在危险操作区');
+ok(toolbarSrc.indexOf('data-drop-old') > toolbarSrc.indexOf('proof-danger-tools') && toolbarSrc.indexOf('data-drop-old') < toolbarSrc.indexOf('data-risk-row'), '更早批次清理只放在危险操作区');
 console.log(`\n${pass} 项通过`);
