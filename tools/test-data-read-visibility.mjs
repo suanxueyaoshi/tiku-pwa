@@ -31,6 +31,8 @@ assert.equal(await data.get('question', 'private-a').then(() => true, () => fals
 assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-a'), false, '学生不能通过 scan 看到教师私有搜索索引');
 
 data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
+await assert.rejects(() => data.hardDelete('lecture', 'foreign-lecture', { force: true }), { code: 'E_FORBIDDEN' }, '普通教师不能调用管理员专用的强制清理');
+assert.equal(await data.hardDelete('lecture', 'foreign-lecture', { force: true }), true, '最高权限管理员可执行备份替换所需的强制清理');
 assert.equal((await data.get('question', 'private-a')).id, 'private-a', '最高权限管理员可 get 教师私有题');
 assert.equal((await data.list('question')).rows.some((row) => row.id === 'private-b'), true, '最高权限管理员可 list 其他教师私有题');
 assert.equal((await data.byIndex('searchDoc', 'terms', '乙私有词'))[0]?.id, 'private-b', '最高权限管理员可读取教师私有题搜索索引');
@@ -91,6 +93,7 @@ console.log('✓ 普通教师私有数据隔离');
 console.log('✓ 学生不能读取教师私有题及其搜索索引');
 console.log('✓ 校本共享题及搜索索引仍可见');
 console.log('✓ 主管理员可读取所有教师私有题及搜索索引');
+console.log('✓ 仅主管理员可执行备份替换专用强制清理');
 console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
 console.log('✓ 删除提示覆盖讲义、试卷档案、黑板、按题板书和替代题关系，且不泄露他人引用');
