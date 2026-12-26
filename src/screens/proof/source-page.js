@@ -245,15 +245,39 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     ? (Array.isArray(d?.sourcePages) && d.sourcePages.length
       ? d.sourcePages : (d?.sourcePage ? [d.sourcePage] : [])).map(Number)
     : [];
+  // 首次打开且没有人工定位时显示全文，方便老师找到本题；确认页码后默认只看本题页。
+  let showAllPages = selectedPages.length === 0;
+  const status = document.createElement('div');
+  status.className = 'pu-original-note';
+  status.dataset.docxPageStatus = '1';
+  const controls = document.createElement('div');
+  controls.className = 'pu-docx-page-controls';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'btn btn-xs';
+  controls.append(toggle);
+  container.before(status);
+  container.before(controls);
   const paintPageMarks = () => {
     pages.forEach((page, index) => {
       const button = page.querySelector('.pu-docx-page-mark');
-      if (!button) return;
       const selected = selectedPages.includes(index + 1);
-      button.textContent = selected ? '取消本题原页' : '标记为本题原页';
-      button.classList.toggle('btn-primary', selected);
+      if (button) {
+        button.textContent = selected ? '取消本题原页' : '标记为本题原页';
+        button.classList.toggle('btn-primary', selected);
+      }
+      page.hidden = !showAllPages && !selected;
     });
+    status.textContent = selectedPages.length
+      ? `已人工标记本题原件第 ${selectedPages.join('、')} 页。${showAllPages ? '当前显示整份 Word 原件。' : '当前只显示已标记的本题页面。'}`
+      : '尚未确认本题所在页，当前显示整份 Word 原件；请在对应页面点击“标记为本题原页”。';
+    toggle.hidden = selectedPages.length === 0;
+    toggle.textContent = showAllPages ? '只看本题已标记页' : '显示整份 Word 原件';
   };
+  toggle.addEventListener('click', () => {
+    showAllPages = !showAllPages;
+    paintPageMarks();
+  });
   pages.forEach((page, index) => {
     const pageNo = index + 1;
     page.dataset.tikuOriginalPage = String(pageNo);
@@ -263,9 +287,11 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
     mark.title = '人工确认：这道题出现在当前 Word 页面；跨页题可以标记多个页面';
     mark.addEventListener('click', async () => {
       const previous = [...selectedPages];
+      const previousShowAll = showAllPages;
       selectedPages = selectedPages.includes(pageNo)
         ? selectedPages.filter((item) => item !== pageNo)
         : [...selectedPages, pageNo].sort((a, b) => a - b);
+      showAllPages = selectedPages.length === 0 ? true : false;
       paintPageMarks();
       pages.forEach((item) => {
         const button = item.querySelector('.pu-docx-page-mark');
@@ -273,9 +299,13 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
       });
       try {
         const saved = await onPageSelect?.(pageNo, [...selectedPages]);
-        if (saved === false) selectedPages = previous;
+        if (saved === false) {
+          selectedPages = previous;
+          showAllPages = previousShowAll;
+        }
       } catch {
         selectedPages = previous;
+        showAllPages = previousShowAll;
       } finally {
         paintPageMarks();
         pages.forEach((item) => {
