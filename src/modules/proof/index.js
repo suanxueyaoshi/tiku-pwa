@@ -238,9 +238,34 @@ export async function addDrafts(items) {
     created++;
   }
   } catch (e) {
-    // 导入到一半失败：把本批已写入的草稿删掉；已经刷新的旧草稿也退回原图。
-    for (const id of made) await data.hardDelete('draft', id).catch(() => {});
-    for (const b of refreshBackups) await data.put('draft', { id: b.id, ...b.patch }).catch(() => {});
+    // 导入到一半失败：尽力撤销本批新草稿，并恢复被刷新过的旧草稿。
+    // 回滚失败不能静默吞掉，否则老师会以为整批完全撤销，实际却可能留下半批数据。
+    const rollbackErrors = [];
+    const removedIds = [];
+    const restoredIds = [];
+    for (const draftId of made) {
+      try {
+        await data.hardDelete('draft', draftId);
+        removedIds.push(draftId);
+      } catch (rollbackError) {
+        rollbackErrors.push({ action: 'remove-created-draft', id: draftId, message: rollbackError?.message ?? String(rollbackError) });
+      }
+    }
+    for (const b of refreshBackups) {
+      try {
+        await data.put('draft', { id: b.id, ...b.patch });
+        restoredIds.push(b.id);
+      } catch (rollbackError) {
+        rollbackErrors.push({ action: 'restore-refreshed-draft', id: b.id, message: rollbackError?.message ?? String(rollbackError) });
+      }
+    }
+    if (rollbackErrors.length) {
+      throw fail(
+        'E_IMPORT_ROLLBACK',
+        `导入过程中发生错误，系统尝试撤销本批改动，但有 ${rollbackErrors.length} 项没有成功恢复。请先不要重复导入，并检查这批草稿。`,
+        { cause: e, rollbackErrors, removedIds, restoredIds, createdIds: made, refreshedIds: refreshBackups.map((b) => b.id) },
+      );
+    }
     throw e;
   }
   return { created, skipped, refreshed, ids: made };
