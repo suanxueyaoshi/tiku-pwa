@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
+import { emptyTrash } from '../src/modules/migrate/index.js';
 
 await data.open({ adapter: createMemoryAdapter() });
 
@@ -64,6 +65,17 @@ assert.equal((await data.get('question', 'private-a')).deleted, false);
 await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_REFERENCED' }, '仍被有效讲义/档案/板书引用的题目不能永久删除');
 assert.equal((await data.get('question', 'private-a')).id, 'private-a', '永久删除被拦截后原题仍保留');
 
+// 清空回收站必须先检查整批，不能先删掉无引用题，再遇到被引用题才失败。
+await data.put('question', { id: 'trash-no-ref', stem: '无引用的已删除题', visibility: 'private' });
+await data.remove('question', 'trash-no-ref');
+await data.remove('question', 'private-a');
+await assert.rejects(() => emptyTrash(), { code: 'E_REFERENCED' }, '存在被引用题时，清空回收站应整批停止');
+const stillTrashed = await data.trash('question');
+assert.equal(stillTrashed.some((row) => row.id === 'trash-no-ref'), true, '整批检查失败时，前面的无引用题也不能被部分删除');
+assert.equal(stillTrashed.some((row) => row.id === 'private-a'), true, '被引用题仍留在回收站');
+await data.restore('question', 'private-a');
+await data.restore('question', 'trash-no-ref');
+
 console.log('✓ 普通教师私有数据隔离');
 console.log('✓ 学生不能读取教师私有题及其搜索索引');
 console.log('✓ 校本共享题及搜索索引仍可见');
@@ -72,3 +84,4 @@ console.log('✓ get/list/getMany/byIndex/scan 权限路径覆盖');
 console.log('✓ 回收站恢复和永久删除不能越权操作');
 console.log('✓ 删除提示覆盖讲义、试卷档案、黑板和按题板书，且不泄露他人引用');
 console.log('✓ 作业历史快照不误算实时引用；仍被引用的题目不能永久删除');
+console.log('✓ 清空回收站先整批检查，不会部分永久删除');
