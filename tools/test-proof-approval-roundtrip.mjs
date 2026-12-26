@@ -163,15 +163,45 @@ await assert.rejects(
   '内容变化后必须停止自动恢复，不能误标为已入库',
 );
 assert.equal((await proof.get(retryDraftId)).status, 'pending');
-await proof.update(retryDraftId, { stem: '审批中断恢复测试：求 9+8 的值。' });
-const recoveredApproval = await approveWithWarningConfirmation(retryDraftId);
-assert.equal(recoveredApproval.recovered, true, '重试应走找回原题的恢复路径');
-assert.equal(recoveredApproval.questionId, savedByMarker[0].id);
-assert.equal((await proof.get(retryDraftId)).status, 'approved');
 assert.equal(
   (await adapter.all('question')).filter((row) => row.proofDraftId === retryDraftId).length,
   1,
-  '重复审批后仍只能有一道正式题',
+  '草稿修改后仍保留原正式题，不能自动生成第二题',
+);
+// 即使题干改回原文，修改历史已经变化，也必须停下来核对，不能悄悄丢掉新的纠错记录。
+await proof.update(retryDraftId, { stem: '审批中断恢复测试：求 9+8 的值。' });
+await assert.rejects(
+  approveWithWarningConfirmation(retryDraftId),
+  (error) => error.code === 'E_APPROVAL_CONFLICT',
+  '题干改回原文但纠错历史已变化，仍需人工核对',
+);
+assert.equal((await proof.get(retryDraftId)).status, 'pending');
+
+// 全新且未改动的草稿用于验证正常恢复路径。
+const cleanRetryAdded = await proof.addDrafts([{
+  no: 'R-IDEMPOTENT-CLEAN',
+  stem: '审批中断恢复测试：求 5+6 的值。',
+  answer: '11',
+  type: 'fill',
+  subject: 'math',
+}]);
+assert.equal(cleanRetryAdded.created, 1);
+const cleanRetryDraftId = cleanRetryAdded.ids[0];
+failApprovalStatusWriteForId = cleanRetryDraftId;
+await assert.rejects(
+  approveWithWarningConfirmation(cleanRetryDraftId),
+  /模拟正式题写入成功后，草稿状态更新失败/,
+);
+const cleanSavedByMarker = await data.byIndex('question', 'proofDraftId', cleanRetryDraftId, 2);
+assert.equal(cleanSavedByMarker.length, 1);
+const recoveredApproval = await approveWithWarningConfirmation(cleanRetryDraftId);
+assert.equal(recoveredApproval.recovered, true, '未修改的草稿重试应找回原题');
+assert.equal(recoveredApproval.questionId, cleanSavedByMarker[0].id);
+assert.equal((await proof.get(cleanRetryDraftId)).status, 'approved');
+assert.equal(
+  (await adapter.all('question')).filter((row) => row.proofDraftId === cleanRetryDraftId).length,
+  1,
+  '未修改草稿恢复后仍只能有一道正式题',
 );
 await assert.rejects(
   data.put('question', {
