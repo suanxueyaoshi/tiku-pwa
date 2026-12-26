@@ -18,10 +18,10 @@ for (const field of [
   assert.ok(approvalSource.includes(field + ':'),
     '确认入库必须保留草稿字段：' + field);
 }
-ok('确认入库保留题干图、选项图、公式、版面区域、识别风险及材料子题字段');
 
 const ok = (name) => console.log(`  ✓ ${name}`);
 console.log('P0-1 入库闸门 / P1-1 原页证据');
+ok('确认入库保留题干图、选项图、公式、版面区域、识别风险及材料子题字段');
 
 // ---- 来源类型推断 ----
 assert.equal(sourceKindOf({ source: 'PDF 导入 · 2025卷.pdf' }), 'pdf');
