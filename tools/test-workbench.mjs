@@ -41,6 +41,15 @@ test('统计卡与快捷动作：稳定结构契约（不依赖展示文案）',
   }
 });
 
+test('最近导入批次必须把批次编号传给待校对页', () => {
+  assert.match(src, /data-batch-id="\$\{esc\(b\.id\)\}"/, '批次按钮缺少批次编号');
+  assert.match(src, /goScreen\('proof', \{ batchId \}\)/, '点击批次没有把编号传给待校对页');
+  const proof = readFileSync('src/screens/proof.js', 'utf8');
+  assert.match(proof, /render\(el, ctx = \{\}\)/, '待校对页没有接收导航上下文');
+  assert.match(proof, /state\.batchFilterId = ctx\?\.batchId \? String\(ctx\.batchId\) : null/, '待校对页没有保存选中的批次');
+  assert.match(proof, /visibleRows = state\.batchFilterId[\s\S]{0,180}state\.batchFilterId/, '待校对列表没有按选中批次筛选');
+});
+
 test('工作台只读现有数据，不发假点数', () => {
   for (const mod of ['proof', 'compose', 'bank', 'usage']) assert.ok(src.includes(`'../modules/${mod}/index.js'`), `没接：${mod}`);
   assert.ok(!/wallet|点数|扣点/.test(src), '工作台不应再出现点数逻辑');
