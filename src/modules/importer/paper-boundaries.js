@@ -11,6 +11,7 @@ const NOISE = [
 function cleanTitle(value) {
   return String(value ?? '')
     .replace(/\[\[(?:PAGE|IMG|TBL):\d+\]\]/g, '')
+    .replace(/数\s+学/g, '数学')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -21,12 +22,15 @@ function isYearHeader(line) {
 
 function isPaperTitle(line) {
   const value = cleanTitle(line);
-  const hasSubject = /(?:语文|数学|英语|物理|化学|生物|历史|地理|政治|综合)/.test(value);
-  const hasYearAndPaperWord = /(?:19|20)\\d{2}年.{0,30}(?:试卷|试题)/.test(value);
+  const compact = value.replace(/\\s+/g, '');
+  const hasSubject = /(?:语文|数学|英语|物理|化学|生物|历史|地理|政治|综合)/.test(compact);
+  const hasYear = /(?:19|20)\\d{2}年/.test(compact);
+  const hasYearAndPaperWord = /(?:19|20)\\d{2}年.{0,30}(?:试卷|试题)/.test(compact);
+  // OCR 可能把学科识别成「数 学」，真实卷头也可能没有「试题」二字。
+  // 仅在同一卷头同时出现年份和明确学科时放宽，避免普通说明误判。
   return value.length <= 60
-    && /(?:试卷|试题)/.test(value)
-    && (hasSubject || hasYearAndPaperWord)
-    && !/(?:本试卷|本次考试|满分|共\\d+\\s*题)/.test(value);
+    && ((/(?:试卷|试题)/.test(compact) && (hasSubject || hasYearAndPaperWord)) || (hasYear && hasSubject))
+    && !/(?:本试卷|本次考试|满分|共\\d+题)/.test(compact);
 }
 
 /**
