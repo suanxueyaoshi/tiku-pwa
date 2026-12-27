@@ -49,13 +49,24 @@ export function createMemoryAdapter() {
         }
         idxCache.set(key, m);
       }
-      return (idxCache.get(key).get(value) ?? []).slice(0, limit);
+      // 与 IndexedDB 索引一致：同一索引键下按主键（id）升序返回。
+      return [...(idxCache.get(key).get(value) ?? [])]
+        .sort((a, b) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')))
+        .slice(0, limit);
     },
     async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
       const key = index || 'updatedAt';
+      const cmp = (a, b) => {
+        const av = a?.[key] ?? 0;
+        const bv = b?.[key] ?? 0;
+        if (av !== bv) return (av > bv ? 1 : -1) * (desc ? -1 : 1);
+        // 同索引值按主键排，和 IndexedDB 索引游标顺序一致，翻页才不会在两套适配器间漂移。
+        const idOrder = String(a?.id ?? '').localeCompare(String(b?.id ?? ''));
+        return idOrder * (desc ? -1 : 1);
+      };
       return [...t(table).values()]
         .filter((r) => !r.deleted)
-        .sort((a, b) => ((a[key] ?? 0) > (b[key] ?? 0) ? 1 : -1) * (desc ? -1 : 1))
+        .sort(cmp)
         .slice(offset, offset + limit);
     },
     async estimate() {

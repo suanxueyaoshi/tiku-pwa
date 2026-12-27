@@ -12,6 +12,7 @@ const DB_NAME = 'tiku';
 export function createIdbAdapter() {
   let db = null;
   let wanted = [];
+  let lastUpgrade = null;
 
   const wrap = (request) => new Promise((res, rej) => {
     request.onsuccess = () => res(request.result);
@@ -27,7 +28,138 @@ export function createIdbAdapter() {
     return db.transaction([table], mode).objectStore(table);
   };
 
-  const createMissing = (d, tx) => {
+  /**
+   * 旧库可能已经存在多条正式题共用同一个 proofDraftId（历史重复确认/并发入库）。
+   * 直接 createIndex(unique:true) 会抛 ConstraintError，导致整个 PWA 打不开。
+   * 迁移原则：**不静默删除任何正式题、不丢关联**：
+   *   · 同一 proofDraftId 的多条题，只让最早创建的一条保留原值；
+   *   · 其余题的 proofDraftId 改成唯一冲突编号，并在 proofDraftIdOriginal /
+   *     proofDraftConflictOf 里保留原草稿号与对应主记录，便于人工核对；
+   *   · 候选编号 `conflict:${keeper.id}:${row.id}` 可能被旧数据提前占用，
+   *     生成时必须检查全库已用编号并自动加后缀，保证全库唯一；
+   *   · 在 settings 表写一条迁移报告，逐条记录冲突处理结果；
+   *   · 空串 proofDraftId 视作「无关联」，只清这个空字段，不动题目内容。
+   * 全部操作在同一个 versionchange 事务内完成，事务失败则整体回滚。
+   */
+  const prepareProofDraftIdIndex = (d, os, tx, done) => {
+    const groups = new Map();
+    const emptyRows = [];
+    const usedDraftIds = new Set();
+    let settled = false;
+    const finish = (error, info) => {
+      if (settled) return;
+      settled = true;
+      done(error, info);
+    };
+    const safePut = (target, row) => {
+      try {
+        const r = target.put(row);
+        if (r && 'onerror' in r) r.onerror = () => finish(r.error);
+      } catch (error) { finish(error); }
+    };
+    // 事务中止（含 createIndex 约束冲突、写入失败）必须整体回滚，不留半迁移状态
+    tx.onabort = () => finish(tx.error || new Error('升级事务已中止，已整体回滚'));
+    const reserveConflictId = (keeperId, rowId) => {
+      const base = `conflict:${keeperId}:${rowId}`;
+      let candidate = base;
+      let suffix = 2;
+      while (usedDraftIds.has(candidate)) candidate = `${base}#${suffix++}`;
+      usedDraftIds.add(candidate);
+      return { conflictId: candidate, base, renamed: candidate !== base };
+    };
+    const req = os.openCursor();
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (!cur) {
+        try {
+          const conflicts = [];
+          const emptied = [];
+          for (const row of emptyRows) {
+            const next = { ...row };
+            delete next.proofDraftId;
+            safePut(os, next);
+            emptied.push({ questionId: row.id, originalDraftId: '' });
+          }
+          for (const [draftId, rows] of groups) {
+            if (rows.length < 2) continue;
+            rows.sort((a, b) => (Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
+              || String(a.id).localeCompare(String(b.id)));
+            const keeper = rows[0];
+            const kept = { ...keeper };
+            const conflictIds = [];
+            for (const row of rows.slice(1)) {
+              const { conflictId, base, renamed } = reserveConflictId(keeper.id, row.id);
+              const originalDraftId = row.proofDraftIdOriginal || draftId;
+              const next = {
+                ...row,
+                proofDraftId: conflictId,
+                proofDraftIdOriginal: originalDraftId,
+                proofDraftConflictOf: keeper.id,
+                proofDraftConflictAt: Date.now(),
+              };
+              safePut(os, next);
+              conflictIds.push(row.id);
+              conflicts.push({
+                questionId: row.id,
+                keeperId: keeper.id,
+                originalDraftId,
+                conflictId,
+                requestedConflictId: base,
+                conflictIdRenamed: renamed,
+                result: 'assigned-unique-conflict-id',
+              });
+            }
+            if (!kept.proofDraftIdOriginal) {
+              // 主记录也标明它发生过冲突，便于后续人工核对，但不改 proofDraftId 本身。
+              const existing = Array.isArray(kept.proofDraftConflictIds) ? kept.proofDraftConflictIds : [];
+              safePut(os, { ...kept, proofDraftConflictIds: [...new Set([...existing, ...conflictIds])] });
+            }
+            conflicts.push({
+              questionId: keeper.id,
+              keeperId: keeper.id,
+              originalDraftId: kept.proofDraftIdOriginal || draftId,
+              conflictId: kept.proofDraftId,
+              result: 'kept-original-draft-id',
+            });
+          }
+          if (conflicts.length || emptied.length) {
+            const settings = d.objectStoreNames.contains('settings')
+              ? tx.objectStore('settings')
+              : d.createObjectStore('settings', { keyPath: 'id' });
+            safePut(settings, {
+              id: `idb-proofDraftId-migration-${Date.now().toString(36)}`,
+              kind: 'idb-migration',
+              name: 'proofDraftId-unique-index',
+              at: Date.now(),
+              conflicts,
+              emptied: emptied.map((e) => e.questionId),
+              emptiedDetails: emptied,
+              note: '旧库存在重复 proofDraftId；已保留全部正式题，仅将冲突项改指全库唯一冲突编号并保留原草稿号。',
+            });
+          }
+          os.createIndex('proofDraftId', 'proofDraftId', { unique: true });
+          finish(null, { conflicts, emptied: emptied.length });
+        } catch (error) { finish(error); }
+        return;
+      }
+      const row = cur.value;
+      if (row && typeof row.proofDraftId === 'string') {
+        if (row.proofDraftId.trim()) {
+          const key = row.proofDraftId;
+          usedDraftIds.add(key);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(row);
+        } else {
+          emptyRows.push(row);
+        }
+      }
+      cur.continue();
+    };
+    req.onerror = () => finish(req.error);
+  };
+
+  const createMissing = (d, tx) => new Promise((resolve, reject) => {
+    let conflictWork = null;
     for (const name of wanted) {
       let os;
       if (!d.objectStoreNames.contains(name)) {
@@ -38,7 +170,16 @@ export function createIdbAdapter() {
       }
       if (name === 'question' && !os.indexNames.contains('proofDraftId')) {
         // 一份录题草稿最多只能对应一道正式题；唯一索引同时防住多标签页并发确认。
-        os.createIndex('proofDraftId', 'proofDraftId', { unique: true });
+        // 建唯一索引前先把旧库里的重复值安全迁移，绝不删除正式题。
+        conflictWork = new Promise((res, rej) => {
+          prepareProofDraftIdIndex(d, os, tx, (error, info) => {
+            if (error) rej(error); else res(info);
+          });
+        });
+      }
+      if (!os.indexNames.contains('updatedAt')) {
+        // 与内存适配器/游标分页统一按 updatedAt 排序；老库自动补索引。
+        os.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
       if (name === 'searchDoc') {
         if (!os.indexNames.contains('terms')) os.createIndex('terms', 'terms', { unique: false, multiEntry: true });
@@ -50,23 +191,38 @@ export function createIdbAdapter() {
         if (!os.indexNames.contains('formulaTokens')) os.createIndex('formulaTokens', 'formulaTokens', { unique: false, multiEntry: true });
       }
     }
-  };
+    if (conflictWork) conflictWork.then(resolve, reject);
+    else resolve(null);
+  });
 
   const openAt = (version) => new Promise((res, rej) => {
     const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
-    req.onupgradeneeded = () => createMissing(req.result, req.transaction);
+    let upgradeError = null;
+    let upgradeInfo = null;
+    req.onupgradeneeded = () => {
+      createMissing(req.result, req.transaction).then((info) => { upgradeInfo = info; }, (error) => {
+        upgradeError = error;
+        try { req.transaction.abort(); } catch {}
+      });
+    };
     req.onblocked = () => rej(new Error('本地库被另一个标签页占用，请关掉其它标签页再刷新'));
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(req.error);
+    req.onsuccess = () => {
+      if (upgradeError) { req.result.close(); rej(upgradeError); return; }
+      if (upgradeInfo) lastUpgrade = upgradeInfo;
+      res(req.result);
+    };
+    req.onerror = () => rej(upgradeError || req.error);
   });
 
   const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
   const missingIndexes = () => {
     try {
       let missing = false;
-      if (db.objectStoreNames.contains('question')) {
-        const questions = db.transaction(['question'], 'readonly').objectStore('question');
-        if (!questions.indexNames.contains('proofDraftId')) missing = true;
+      for (const name of wanted) {
+        if (!db.objectStoreNames.contains(name)) { missing = true; continue; }
+        const os = db.transaction([name], 'readonly').objectStore(name);
+        if (!os.indexNames.contains('updatedAt')) missing = true;
+        if (name === 'question' && !os.indexNames.contains('proofDraftId')) missing = true;
       }
       if (!db.objectStoreNames.contains('searchDoc')) return missing;
       const os = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
@@ -81,6 +237,7 @@ export function createIdbAdapter() {
 
   return {
     kind: 'idb',
+    lastUpgradeInfo() { return lastUpgrade; },
 
     async init(stores) {
       wanted = stores;
@@ -105,7 +262,8 @@ export function createIdbAdapter() {
 
     async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
       const os = store(table);
-      const src = index && os.indexNames.contains(index) ? os.index(index) : os;
+      const key = index || 'updatedAt';
+      const src = os.indexNames.contains(key) ? os.index(key) : os;
       return new Promise((res, rej) => {
         const out = [];
         let skipped = 0;

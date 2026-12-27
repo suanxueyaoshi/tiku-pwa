@@ -2,6 +2,7 @@
 // 为什么单独一张表：知识点是"考什么"，章节是"讲到哪了"。老师按进度找题要用章节。
 // 题库/校对只存两样：chapterId（最细那一节）+ chapterPath（整串，显示和筛选用）。
 import * as data from '../data/index.js';
+import * as search from '../search/index.js';
 import * as auth from '../auth/index.js';
 import { MATH_VERSION_CHAPTERS } from './chapter-versions.js';
 
@@ -134,7 +135,12 @@ export async function assign(questionId, path) {
   const p = String(path ?? '').trim();
   const rec = p ? await byPath(p) : null;
   await data.put('question', { id: questionId, chapterId: rec?.id ?? '', chapterPath: p });
-  return { ok: true, chapterId: rec?.id ?? '', chapterPath: p };
+  let indexError = '';
+  try {
+    const q = await data.get('question', questionId);
+    if (q) await search.indexQuestion(q);
+  } catch (error) { indexError = error?.message ?? String(error); }
+  return { ok: true, chapterId: rec?.id ?? '', chapterPath: p, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 /* ---------------- 预置：人教A版高中数学 ---------------- */

@@ -127,7 +127,8 @@ test('手动新建：原样搬到录题页「其他导入方式」，就地打�
   // 2026-11-15：不再跳回题库页，录题页就地打开同一个共享编辑器
   const bankFile = readFileSync(new URL('../src/screens/bank.js', import.meta.url), 'utf8');
   const editorFile = readFileSync(new URL('../src/screens/bank/question-editor.js', import.meta.url), 'utf8');
-  assert.match(importSrc, /data-intake="new"/, '录题页要有「手动新建题目」入口');
+  assert.match(importSrc, /data-entry="new"/, '录题页要有「手动新建题目」入口');
+  assert.match(importSrc, /data-new-card/, '录题页要有就地新建题卡片');
   assert.match(importSrc, /createQuestionEditor\(/, '录题页要接共享编辑器');
   assert.match(importSrc, /newQuestion\(/, '要能新建空题目');
   assert.match(bankFile, /createQuestionEditor\(/, '题库页编辑已有题仍用同一份编辑器');

@@ -47,20 +47,25 @@ await test('私有题：另一个老师看不到（E_NOT_FOUND，不是"拒绝"�
   await assert.rejects(() => data.get('question', qid), (e) => e.code === 'E_NOT_FOUND');
 });
 
-await test('管理员也看不到私有题（D52）', async () => {
+await test('最高权限管理员可读取教师私有题（产品负责人已确认）', async () => {
   data.setActor(admin);
-  const { total } = await data.list('question', {});
-  assert.equal(total, 0);
+  const { rows } = await data.list('question', {});
+  assert.equal(rows.some((row) => row.id === qid), true, '管理员可查看教师私有题');
 });
 
-await test('标为校本后：别人可见、但改不了归属', async () => {
+await test('标为校本后：别人可见、但不能修改更不能改归属', async () => {
   data.setActor(zhang);
-  const before = await data.get('question', qid);
   await data.put('question', { id: qid, visibility: 'school' });
   data.setActor(li);
   const seen = await data.get('question', qid);
   assert.equal(seen.visibility, 'school');
-  assert.equal(seen.ownerId, 't_0001', '别人改了也不算数');
+  assert.equal(seen.ownerId, 't_0001', '归属仍是张老师');
+  await assert.rejects(
+    () => data.put('question', { id: qid, visibility: 'private', ownerId: 't_0002' }),
+    (e) => e.code === 'E_FORBIDDEN',
+    '其他教师不能改共享题或抢归属',
+  );
+  assert.equal((await data.get('question', qid)).ownerId, 't_0001');
 });
 
 await test('软删：列表消失、回收站可见、可恢复', async () => {

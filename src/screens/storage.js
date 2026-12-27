@@ -4,7 +4,7 @@ import * as data from '../modules/data/index.js';
 import * as auth from '../modules/auth/index.js';
 import { toast, goScreen } from '../modules/shell/index.js';
 import { esc } from '../ui/util.js';
-import { confirmAction } from '../ui/action.js';
+import { confirmAction, toastError } from '../ui/action.js';
 
 export const meta = { id: 'storage', title: '存储清理', group: '设置', badge: '只删文件' };
 
@@ -107,8 +107,10 @@ export async function render(el) {
 
     body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       if (!(await confirmAction('删除这个文件？（题目不受影响）', { title: '删除文件', okText: '删除' }))) return;
-      await migrate.deleteFile(b.dataset.del, b.dataset.id);
-      await paint();
+      try {
+        await migrate.deleteFile(b.dataset.del, b.dataset.id);
+        await paint();
+      } catch (err) { toastError(err, 6000); }
     }));
 
     body.querySelectorAll('[data-prune]').forEach((b) => b.addEventListener('click', async () => {
@@ -116,9 +118,11 @@ export async function render(el) {
       const days = table === 'sourceDoc' ? 30 : 0;
       const label = table === 'textbook' ? '全部课本文件' : '30 天前的原文档';
       if (!(await confirmAction(`清理${label}？\n题目、卷子、班级都不会动。`, { title: '清理文件', okText: '清理' }))) return;
-      const r = await migrate.pruneFiles(table, { olderThanDays: days });
-      toast(`清了 ${r.removed} 个，释放约 ${KB(r.bytes)}`);
-      await paint();
+      try {
+        const r = await migrate.pruneFiles(table, { olderThanDays: days });
+        toast(`清了 ${r.removed} 个，释放约 ${KB(r.bytes)}${r.skipped ? `；跳过 ${r.skipped} 个仍被题目/草稿引用的原件` : ''}`, r.skipped ? 7000 : 3500);
+        await paint();
+      } catch (err) { toastError(err, 6000); }
     }));
 
     body.querySelectorAll('[data-delboard]').forEach((b) => b.addEventListener('click', async () => {

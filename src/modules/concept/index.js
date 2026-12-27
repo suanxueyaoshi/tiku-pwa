@@ -136,8 +136,12 @@ export async function assign(questionId, conceptIds, { bank = null } = {}) {
   await data.put('question', { id: questionId, conceptIds: ids });
   // 知识点变了要同步检索索引：否则 usage()/按知识点筛会读到旧的 conceptIds（零漏题）
   const q = await data.get('question', questionId).catch(() => null);
-  if (q) await search.indexQuestion(q).catch(() => {});
-  return { ok: true, count: ids.length };
+  let indexError = '';
+  if (q) {
+    try { await search.indexQuestion(q); }
+    catch (error) { indexError = error?.message ?? String(error); }
+  }
+  return { ok: true, count: ids.length, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 export async function ofQuestion(questionId) {

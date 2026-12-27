@@ -271,7 +271,7 @@ export async function deleteFile(table, id) {
   return { ok: true };
 }
 
-/** 批量清理：只清文件表；可限定"只清早于 N 天前" */
+/** 批量清理：只清文件表；可限定"只清早于 N 天前"。仍被草稿/正式题目引用的原件跳过不删。 */
 export async function pruneFiles(table, { olderThanDays = 0 } = {}) {
   if (!FILE_TABLES[table]) throw fail('E_VALIDATION', '这张表不是文件表');
   await data.open();
@@ -279,22 +279,32 @@ export async function pruneFiles(table, { olderThanDays = 0 } = {}) {
   const cutoff = olderThanDays > 0 ? Date.now() - olderThanDays * 86400000 : Infinity;
   let removed = 0;
   let bytes = 0;
+  const skipped = [];
   for (const r of rows) {
     const at = r.createdAt ?? r.importedAt ?? 0;
     if (at >= cutoff) continue;
-    bytes += FILE_TABLES[table].sizeOf(r);
-    await data.hardDelete(table, r.id);
-    removed++;
+    const size = FILE_TABLES[table].sizeOf(r);
+    try {
+      await data.hardDelete(table, r.id);
+      bytes += size;
+      removed++;
+    } catch (error) {
+      if (['E_REFERENCED', 'E_REFERENCED_HIDDEN'].includes(error?.code)) {
+        skipped.push({ id: r.id, name: r.name ?? r.title ?? '', reason: error.code });
+        continue;
+      }
+      throw error;
+    }
   }
   if (removed) {
     const s = await auth.session();
     await data.put('audit', {
       at: Date.now(), actorId: s?.user?.id ?? '', actorName: s?.user?.name ?? '',
       action: 'prune_files', targetType: 'system', targetId: table,
-      after: { removed, bytes: Math.round(bytes) },
+      after: { removed, bytes: Math.round(bytes), skipped: skipped.length },
     });
   }
-  return { removed, bytes: Math.round(bytes) };
+  return { removed, bytes: Math.round(bytes), skipped: skipped.length, skippedItems: skipped };
 }
 
 /** 已删题目（回收站）里有多少 */
@@ -308,8 +318,8 @@ export async function trashStats() {
 /** 彻底清空回收站（**这是删题目**，界面上要双重确认） */
 export async function emptyTrash() {
   await data.open();
-  const rows = (await data.list('question', { limit: 100000, includeDeleted: true })).rows;
-  const trashed = rows.filter((r) => r.deleted);
+  // data.trash 已按写权限过滤：普通教师只处理自己删掉的题，管理员可处理全部。
+  const trashed = await data.trash('question');
   // 先检查全部记录；只要有一题仍被有效内容引用，就整批停止，避免清到一半。
   const blocked = [];
   for (const r of trashed) {
@@ -321,11 +331,27 @@ export async function emptyTrash() {
     const count = blocked.length;
     throw fail('E_REFERENCED', `回收站中有 ${count} 道题仍被有效内容使用（可能包括其他老师的私有讲义或试卷）。为避免断链和泄露他人资料，已停止，本次没有永久删除任何题目。`);
   }
-  let n = 0;
-  for (const r of trashed) {
-    await data.hardDelete('question', r.id);
-    n++;
+  const removed = [];
+  try {
+    for (const r of trashed) {
+      await data.hardDelete('question', r.id);
+      removed.push(r);
+    }
+  } catch (error) {
+    // 物理删除中途失败：尽量把已删记录恢复回回收站，不能留下半清空状态。
+    const rollbackErrors = [];
+    for (const row of removed.reverse()) {
+      try { await data.hardPut('question', row); }
+      catch (rollbackError) { rollbackErrors.push({ id: row.id, message: rollbackError?.message ?? String(rollbackError) }); }
+    }
+    if (rollbackErrors.length) {
+      throw fail('E_TRASH_ROLLBACK', `清空回收站中断，且有 ${rollbackErrors.length} 道题未能恢复；请立即核对回收站`, {
+        cause: error, rollbackErrors, removedIds: removed.map((r) => r.id),
+      });
+    }
+    throw error;
   }
+  const n = removed.length;
   const s = await auth.session();
   await data.put('audit', {
     at: Date.now(), actorId: s?.user?.id ?? '', actorName: s?.user?.name ?? '',

@@ -221,33 +221,67 @@ export async function splitPaperAssisted(body, opts = {}) {
  * 校对页/题库页/黑板全部无需感知"这是语文导入建的材料"。
  */
 export async function attachMaterialGroups(questions, groups, { tables = [], images = [] } = {}) {
-  if (!Array.isArray(groups) || !groups.length) return { created: 0 };
+  if (!Array.isArray(groups) || !groups.length) return { created: 0, ids: [] };
   const idMap = new Map();
+  const createdIds = [];
   let created = 0;
-  for (const g of groups) {
-    const tbls = (g.tableIdxs ?? []).map((i) => tables[i]).filter(Boolean)
-      .map((tb) => ({ rows: tb.rows, spans: tb.spans ?? [], cellImages: tb.cellImages ?? [], headerRows: tb.headerRows ?? 0 }));
-    const imgs = (g.imageIdxs ?? []).map((i) => images[i]?.dataUrl ?? images[i]).filter(Boolean);
-    const nos = g.questionNos ?? [];
-    const { id } = await data.put('material', {
-      kind: (g.tableIdxs ?? []).length ? 'table' : 'text',
-      subKind: g.type,            // modern/literary/classical/poem/applied/info/essay-material（标准 C）
-      title: g.title || (nos.length > 1 ? `阅读材料（第 ${nos[0]}–${nos[nos.length - 1]} 题）` : '阅读材料'),
-      body: g.text || '',
-      author: g.author || '',
-      source: g.source || '',
-      lead: g.lead || '',
-      translation: g.translation || '',
-      tables: tbls,
-      images: imgs,
-    });
-    idMap.set(g.id, id);
-    created += 1;
+  try {
+    for (const g of groups) {
+      const tbls = (g.tableIdxs ?? []).map((i) => tables[i]).filter(Boolean)
+        .map((tb) => ({ rows: tb.rows, spans: tb.spans ?? [], cellImages: tb.cellImages ?? [], headerRows: tb.headerRows ?? 0 }));
+      const imgs = (g.imageIdxs ?? []).map((i) => images[i]?.dataUrl ?? images[i]).filter(Boolean);
+      const nos = g.questionNos ?? [];
+      const { id } = await data.put('material', {
+        kind: (g.tableIdxs ?? []).length ? 'table' : 'text',
+        subKind: g.type,            // modern/literary/classical/poem/applied/info/essay-material（标准 C）
+        title: g.title || (nos.length > 1 ? `阅读材料（第 ${nos[0]}–${nos[nos.length - 1]} 题）` : '阅读材料'),
+        body: g.text || '',
+        author: g.author || '',
+        source: g.source || '',
+        lead: g.lead || '',
+        translation: g.translation || '',
+        tables: tbls,
+        images: imgs,
+      });
+      createdIds.push(id);
+      idMap.set(g.id, id);
+      created += 1;
+    }
+  } catch (error) {
+    // 材料组创建中途失败：把本次已创建的材料记录全部清掉，避免留下孤儿材料。
+    const rollbackErrors = [];
+    for (const id of createdIds.reverse()) {
+      try { await data.hardDelete('material', id); }
+      catch (rollbackError) { rollbackErrors.push({ id, message: rollbackError?.message ?? String(rollbackError) }); }
+    }
+    if (rollbackErrors.length) {
+      const wrapped = new Error(`材料组创建失败，且 ${rollbackErrors.length} 条材料记录回滚失败；请检查材料记录`);
+      wrapped.code = 'E_MATERIAL_GROUP_ROLLBACK';
+      wrapped.cause = error;
+      wrapped.rollbackErrors = rollbackErrors;
+      wrapped.createdIds = createdIds;
+      throw wrapped;
+    }
+    throw error;
   }
   for (const q of questions ?? []) {
     if (q.materialId && idMap.has(q.materialId)) q.materialId = idMap.get(q.materialId);
   }
-  return { created };
+  return { created, ids: createdIds };
+}
+
+/** 导入失败时清理本次刚存、且没有任何草稿/题目引用的原件；仍被引用则保留。 */
+async function cleanupUnreferencedSourceDoc(sourceDocId) {
+  if (!sourceDocId) return { removed: false };
+  try {
+    await data.hardDelete('sourceDoc', sourceDocId);
+    return { removed: true };
+  } catch (error) {
+    if (['E_REFERENCED', 'E_REFERENCED_HIDDEN', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(error?.code)) {
+      return { removed: false, kept: true, code: error.code };
+    }
+    return { removed: false, error: error?.message ?? String(error) };
+  }
 }
 
 /* ---------------- 生成草稿 ---------------- */
@@ -414,10 +448,11 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     .catch(() => []);
   const paperMeta = inferAll(`${title}\n${String(body).slice(0, 3000)}`, chapters);
 
-  // 语文管线：材料组落库（G# → 真实 materialId），与手动"1 拖 N"共用 material 表
+  // 语文管线：材料组落库（G# → 真实 materialId），与手动"1 拖 N"共用 material 表。
+  // 材料组中途失败会自行回滚并抛错，不能再 catch 成「created: 0」继续导入。
   const matAttach = materialGroups?.length
-    ? await attachMaterialGroups(uniqueQuestions, materialGroups, { images, tables }).catch(() => ({ created: 0 }))
-    : { created: 0 };
+    ? await attachMaterialGroups(uniqueQuestions, materialGroups, { images, tables })
+    : { created: 0, ids: [] };
 
   let answered = 0;
   // 整卷提示：有卷名（或来源文件名）且 ≥2 题才算整卷；单题、无卷名一律不进归档
@@ -461,13 +496,46 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     coverage: uncoveredText(lines, uniqueQuestions),
     sourceLines: lines,
   });
-  const added = await proof.addDrafts(built);
+  let added;
+  try {
+    added = await proof.addDrafts(built);
+  } catch (error) {
+    // 草稿写入失败时，本次刚创建的材料组也一起回滚，避免留下无草稿引用的孤儿材料。
+    const rollbackErrors = [];
+    for (const materialId of matAttach.ids ?? []) {
+      try { await data.hardDelete('material', materialId); }
+      catch (rollbackError) {
+        if (!['E_REFERENCED', 'E_REFERENCED_HIDDEN', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(rollbackError?.code)) {
+          rollbackErrors.push({ id: materialId, message: rollbackError?.message ?? String(rollbackError) });
+        }
+      }
+    }
+    const sourceCleanup = await cleanupUnreferencedSourceDoc(sourceDocId);
+    if (sourceCleanup.error) rollbackErrors.push({ id: sourceDocId, message: sourceCleanup.error });
+    if (rollbackErrors.length) {
+      const wrapped = new Error(`草稿创建失败，且 ${rollbackErrors.length} 项回滚未完成；请检查材料记录、原件与草稿`);
+      wrapped.code = 'E_IMPORT_ROLLBACK';
+      wrapped.cause = error;
+      wrapped.rollbackErrors = rollbackErrors;
+      throw wrapped;
+    }
+    throw error;
+  }
 
   // 跨页题：上一页末尾没写完、下一页接着写 → 合成一道。
   // 放在导入这里做，是因为「半道题」必须导入时就消失，不能等老师自己发现；
   // 合并带撤销快照，合错了校对页一点就还原。
-  const crossPage = await proof.autoMergeCrossPage()
-    .catch(() => ({ merged: [], suggestions: 0, skipped: 0, summary: '' }));
+  // 自动合并遇到数据库/权限/存储故障不能伪装成普通跳过：保留题目 ID、失败阶段和原因。
+  let crossPage = { merged: [], suggestions: 0, skipped: 0, failed: [], summary: '' };
+  try {
+    crossPage = await proof.autoMergeCrossPage();
+  } catch (error) {
+    crossPage = {
+      merged: [], suggestions: 0, skipped: 0,
+      failed: [{ aId: '', bId: '', aNo: '', bNo: '', stage: error?.stage || 'auto-merge', code: error?.code || '', reason: error?.message ?? String(error) }],
+      summary: `跨页自动合并失败：${error?.message ?? error}（原题均已保留，请到校对页手动核对）`,
+    };
+  }
 
   // 体检报告（文字导入也用同一套）
   const warnings = [];
@@ -481,6 +549,11 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
   else if (added.refreshed) warnings.push(`同题号的旧草稿有 ${added.refreshed} 条已用这次解析出的图刷新`);
   if (crossPage.summary) warnings.push(crossPage.summary);
+  if (Array.isArray(crossPage.failed) && crossPage.failed.length) {
+    const detail = crossPage.failed.slice(0, 5)
+      .map((x) => `${x.aId || '?'}↔${x.bId || '?'}（${x.stage}: ${x.reason}）`).join('；');
+    warnings.push(`跨页自动合并有 ${crossPage.failed.length} 处未完成，原题保留未丢失：${detail}${crossPage.failed.length > 5 ? ' 等' : ''}`);
+  }
   if (matAttach.created) warnings.push(`已建 ${matAttach.created} 个阅读材料组，同组题目在校对页共享材料`);
   {
     const placeholders = uniqueQuestions.filter((q) => (q.options ?? []).some((o) => /原卷公式\/图形/.test(o))).length;
@@ -542,8 +615,9 @@ function toBase64(bytes) {
 
 /**
  * 把导入的文件本身存一份，作为「原文凭证」。
- * - kind：docx / pdf / image / other，校对页据此决定「看原页」能不能用（Word 没页面图）；
- * - maxBytes：超过就不存（PDF 动辄几十 MB，别把本地库撑爆）——不存就只是没有凭证，不影响导入。
+ * - kind：docx / pdf / image / md / other，校对页据此决定「看原页」能不能用（Word 没页面图）；
+ * - maxBytes：默认 0 表示不设固定体积上限（PDF 原件按原样保存，避免「说有上限实际没限制」的误述）；
+ * - 保存失败必须抛出明确错误，不能静默返回空字符串让后续草稿失去原件关联。
  */
 async function sha256Bytes(bytes) {
   try {
@@ -553,11 +627,20 @@ async function sha256Bytes(bytes) {
 }
 
 export async function saveSourceDoc(fileName, bytes, { kind = 'docx', maxBytes = 0 } = {}) {
+  if (!(bytes instanceof Uint8Array)) {
+    const error = new Error('原始文件内容无效，未能建立原件凭证');
+    error.code = 'E_SOURCE_INVALID';
+    throw error;
+  }
+  if (maxBytes && bytes.length > maxBytes) {
+    const error = new Error(`原始文件大小 ${bytes.length} 字节，超过保存上限 ${maxBytes} 字节；请压缩或分卷后再导入`);
+    error.code = 'E_SOURCE_TOO_LARGE';
+    throw error;
+  }
   try {
-    if (maxBytes && bytes.length > maxBytes) return '';
     const dataUrl = `data:application/octet-stream;base64,${toBase64(bytes)}`;
     const sha256 = await sha256Bytes(bytes);
-    const { id } = await data.put('sourceDoc', {
+    const res = await data.put('sourceDoc', {
       name: fileName || '原文档',
       kind,
       dataUrl,
@@ -565,25 +648,41 @@ export async function saveSourceDoc(fileName, bytes, { kind = 'docx', maxBytes =
       size: bytes.length,
       importedAt: Date.now(),
     });
-    return id;
-  } catch {
-    return '';
+    if (!res?.id) throw new Error('数据层未返回原件记录编号');
+    return res.id;
+  } catch (error) {
+    const wrapped = new Error(`原始文件保存失败，未能建立原件凭证：${error?.message ?? error}`);
+    wrapped.code = 'E_SOURCE_SAVE_FAILED';
+    wrapped.cause = error;
+    throw wrapped;
   }
 }
 
-/** 图片导入的原文凭证：图本身就是「原页」，直接存下来，校对时能一眼回到原样 */
+/** 图片导入的原文凭证：图本身就是「原页」，直接存下来，校对时能一眼回到原样；失败必须明确抛出。 */
 export async function saveSourceImage(dataUrl, name = '原图', { maxBytes = 8 * 1024 * 1024 } = {}) {
+  const src = String(dataUrl ?? '');
+  if (!/^data:image\//.test(src)) {
+    const error = new Error('原始图片格式无效，未能建立原件凭证');
+    error.code = 'E_SOURCE_INVALID';
+    throw error;
+  }
+  const size = Math.round(src.length * 0.75);
+  if (maxBytes && size > maxBytes) {
+    const error = new Error(`原始图片约 ${size} 字节，超过保存上限 ${maxBytes} 字节；请压缩后再试`);
+    error.code = 'E_SOURCE_TOO_LARGE';
+    throw error;
+  }
   try {
-    const src = String(dataUrl ?? '');
-    if (!/^data:image\//.test(src)) return '';
-    const size = Math.round(src.length * 0.75);
-    if (maxBytes && size > maxBytes) return '';
-    const { id } = await data.put('sourceDoc', {
+    const res = await data.put('sourceDoc', {
       name, kind: 'image', dataUrl: src, size, importedAt: Date.now(),
     });
-    return id;
-  } catch {
-    return '';
+    if (!res?.id) throw new Error('数据层未返回原件记录编号');
+    return res.id;
+  } catch (error) {
+    const wrapped = new Error(`原始图片保存失败，未能建立原件凭证：${error?.message ?? error}`);
+    wrapped.code = 'E_SOURCE_SAVE_FAILED';
+    wrapped.cause = error;
+    throw wrapped;
   }
 }
 
@@ -839,8 +938,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   }
   // 语文管线：材料组落库（G# → 真实 materialId），与手动"1 拖 N"共用 material 表
   const matAttach = materialGroups?.length
-    ? await attachMaterialGroups(withImages, materialGroups, { tables, images }).catch(() => ({ created: 0 }))
-    : { created: 0 };
+    ? await attachMaterialGroups(withImages, materialGroups, { tables, images })
+    : { created: 0, ids: [] };
   if (matAttach.created) warnings.push(`已建 ${matAttach.created} 个阅读材料组，同组题目在校对页共享材料`);
   {
     const nos = questions.map((q) => Number(q.no)).filter((n) => Number.isFinite(n) && n > 0);
@@ -933,7 +1032,28 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     sourceLines: lines,
   });
   warnings.push(...reportWarnings(qualityReport));
-  const added = await proof.addDrafts(built);
+  let added;
+  try {
+    added = await proof.addDrafts(built);
+  } catch (error) {
+    const rollbackErrors = [];
+    for (const materialId of matAttach.ids ?? []) {
+      try { await data.hardDelete('material', materialId); }
+      catch (rollbackError) {
+        if (!['E_REFERENCED', 'E_REFERENCED_HIDDEN', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(rollbackError?.code)) {
+          rollbackErrors.push({ id: materialId, message: rollbackError?.message ?? String(rollbackError) });
+        }
+      }
+    }
+    if (rollbackErrors.length) {
+      const wrapped = new Error(`Word 草稿创建失败，且 ${rollbackErrors.length} 条材料记录回滚未完成；请检查材料记录与草稿`);
+      wrapped.code = 'E_MATERIAL_GROUP_ROLLBACK';
+      wrapped.cause = error;
+      wrapped.rollbackErrors = rollbackErrors;
+      throw wrapped;
+    }
+    throw error;
+  }
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
   else if (added.refreshed) warnings.push(`同题号的旧草稿有 ${added.refreshed} 条已用这次解析出的图刷新`);
 
@@ -1058,10 +1178,10 @@ export async function importSheet(input, {
  * @param {string} dataUrl 图片（拍照/截图/扫描）
  * @param {{source?:string, onProgress?:(msg:string)=>void}} opts
  */
-export async function importImage(dataUrl, { source = '图片识别', onProgress, enhance = false, allowManual = true, subject = 'auto' } = {}) {
+export async function importImage(dataUrl, { source = '图片识别', onProgress, enhance = false, allowManual = true, subject = 'auto', fileName = '' } = {}) {
   const { ocrPageSmart } = await import('./route.js');
   // 先留一份原文凭证（原图），再去做增强/识别——凭证必须是老师给的那张原样
-  const sourceDocId = await saveSourceImage(dataUrl, '图片导入原图');
+  const sourceDocId = await saveSourceImage(dataUrl, fileName || '图片导入原图');
   if (enhance) {
     const { enhanceForOcr } = await import('../ocr/preprocess.js');
     dataUrl = await enhanceForOcr(dataUrl);
@@ -1072,13 +1192,18 @@ export async function importImage(dataUrl, { source = '图片识别', onProgress
   if (text.length < 20) {
     if (allowManual) {
       return {
-        kind: 'image-manual', manual: true, image: dataUrl, chars: 0, questions: 0, warnings: [
+        kind: 'image-manual', manual: true, image: dataUrl, chars: 0, questions: 0,
+        sourceDocId, sourceFileName: fileName || source, page: 1, sourcePage: 1,
+        warnings: [
           `没有自动识别出文字${routed.error ? `（${routed.error}）` : ''}`,
-          '已保留原图，可存为待录入草稿，由老师手动补录。',
+          '已保留原图原件凭证，可存为待录入草稿，由老师手动补录。',
         ],
       };
     }
-    throw new Error(routed.error || '这张图里没认出文字。拍清楚一点，或者换一张试试');
+    await cleanupUnreferencedSourceDoc(sourceDocId);
+    const error = new Error(routed.error || '这张图里没认出文字。拍清楚一点，或者换一张试试');
+    error.sourceDocId = sourceDocId;
+    throw error;
   }
   // 识别结果里带 GLM-OCR 给出的图形框（page/bbox），回原页裁图按题号挂上去。
   // 以前只把文字送进切题，图框在 cleanMd 时被剥掉，所以「认出文字但一张图都没有」。
@@ -1112,7 +1237,10 @@ function bytesToBase64(bytes) {
 // A7：填 0（全部页）时给一个软上限，避免 133 页扫描书一次跑 9 小时且不可中断。
 const SOFT_PAGE_CAP = 20;
 
-export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', maxPages = 8, onProgress, enhance = false, subject = 'auto' } = {}) {
+export async function importPdfAsImages(bytes, {
+  source = 'PDF 图片识别', maxPages = 8, onProgress, enhance = false, subject = 'auto',
+  allowManual = true, fileName = '',
+} = {}) {
   const { renderPdfPages } = await import('../parser/pdf.js');
   const wantedAll = !(Number(maxPages) > 0);
   const effectiveMax = wantedAll ? SOFT_PAGE_CAP : Number(maxPages);
@@ -1130,8 +1258,8 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
     maxPages: effectiveMax,
     onPage: (i, total) => onProgress?.(`正在把 PDF 画成图片：${i}/${total}`),
   });
-  // 原文凭证：PDF 存一份（上限 20MB，超了不存，只是没有「看原页」，不影响导入）
-  const sourceDocId = await saveSourceDoc(source, bytes, { kind: 'pdf', maxBytes: 0 });
+  // 原文凭证：PDF 按原样存一份（不设固定体积上限；存储失败会明确报错并阻止继续生成无原件草稿）
+  const sourceDocId = await saveSourceDoc(fileName || source, bytes, { kind: 'pdf', maxBytes: 0 });
   const totalPages = pages.totalPages ?? pages.length;
   const truncated = pages.length < totalPages;
   const softCapped = wantedAll && truncated;
@@ -1157,8 +1285,22 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   }
   const text = texts.join('\n\n');
   if (text.trim().length < 20) {
+    if (allowManual) {
+      return {
+        kind: 'pdf-image-manual', manual: true, image: pages[0] ?? '',
+        sourceDocId, sourceFileName: fileName || source, page: 1, sourcePage: 1,
+        pages: pages.length, totalPages, chars: text.length, questions: 0,
+        failedPages,
+        warnings: [
+          '没有自动识别出可用文字，已保留 PDF 原件凭证和第 1 页原图。',
+          '可存为待录入草稿，由老师手动补录；原 PDF 仍可按页回看。',
+        ],
+      };
+    }
+    await cleanupUnreferencedSourceDoc(sourceDocId);
     const e = new Error('没认出文字：PDF 可能是空白的，或者云端识别没返回内容');
     e.failedPages = failedPages;
+    e.sourceDocId = sourceDocId;
     throw e;
   }
   onProgress?.('识别完成，正在切题…');
@@ -1255,7 +1397,8 @@ export async function importFile(fileName, bytes, opts = {}) {
     const { parseDoc } = await import('../parser/doc.js');
     const { text } = parseDoc(bytes);
     if (!text.trim()) throw new Error('这个 .doc 里没读到文字，请用 Word 另存为 .docx 再导入');
-    const r = await createDrafts(text, { source: `Word 导入 · ${fileName}`, subject: chosen() });
+    const sourceDocId = await saveSourceDoc(String(fileName || 'Word 文档'), bytes, { kind: 'doc', maxBytes: 0 });
+    const r = await createDrafts(text, { source: `Word 导入 · ${fileName}`, subject: chosen(), sourceDocId });
     const docDoc = makeDocument({ sourceType: 'doc', text, pages: 1, hasTextLayer: true });
     return { kind: 'doc', legacy: true, ...r, quality: withSplitQuality(docDoc.quality, r.splitStats) };
   }
@@ -1263,7 +1406,7 @@ export async function importFile(fileName, bytes, opts = {}) {
     const { openSource } = await import('./source.js');
     const src = await openSource(fileName, bytes, { pdfTables, pdfVectors, pdfForms });
     const r = src.doc;
-    // 原文凭证：PDF 留一份（上限 20MB），校对页「看原页」靠它按页渲染
+    // 原文凭证：PDF 按原样留一份（不设固定体积上限），校对页「看原页」靠它按页渲染
     const sourceDocId = await saveSourceDoc(String(fileName || 'PDF'), bytes, { kind: 'pdf', maxBytes: 0 });
     if (!r.hasText) {
       if (!manualFallback) {
@@ -1275,7 +1418,8 @@ export async function importFile(fileName, bytes, opts = {}) {
       const image = await renderPdfPage(bytes, 1).catch(() => '');
       return {
         kind: 'pdf-manual', manual: true, image, pages: r.pages, questions: 0,
-        warnings: ['这个 PDF 没有文字层，已保留第 1 页原图；可存为待录入草稿，由老师手动补录。'],
+        sourceDocId, sourceFileName: fileName || 'PDF', page: 1, sourcePage: 1,
+        warnings: ['这个 PDF 没有文字层，已保留 PDF 原件凭证和第 1 页原图；可存为待录入草稿，由老师手动补录。'],
       };
     }
     const outPdf = await (async () => {
@@ -1311,7 +1455,7 @@ export async function importFile(fileName, bytes, opts = {}) {
   if (/\.(png|jpg|jpeg|webp|bmp)$/.test(name)) {
     const mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.bmp') ? 'image/bmp' : 'image/jpeg';
     return await importImage('data:' + mime + ';base64,' + bytesToBase64(bytes), {
-      source: `图片导入 · ${fileName}`, enhance, allowManual: manualFallback, subject: o.subject || 'auto',
+      source: `图片导入 · ${fileName}`, enhance, allowManual: manualFallback, subject: o.subject || 'auto', fileName,
     });
   }
   throw new Error('暂不支持这种文件格式，请选择 .docx / .doc / .pdf / .md / 图片（png/jpg）');
@@ -1330,6 +1474,7 @@ export async function runImport(fileName, bytes, opts = {}) {
   if (asImage) {
     r = await importPdfAsImages(bytes, {
       source: `PDF 图片识别 · ${fileName}`,
+      fileName: String(fileName || ''),
       maxPages: pdfPages || 0,
       enhance: true,
       layout: 'auto',

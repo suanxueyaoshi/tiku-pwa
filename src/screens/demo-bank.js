@@ -254,7 +254,9 @@ export async function render(el) {
       if (tbl) makeResizable(tbl, state.showTrash ? 'demo-trash' : 'demo-list');
     }
     el.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', async () => {
-        await data.restore('question', b.dataset.restore);
+        const bankMod = await import('../modules/bank/index.js');
+        const restored = await bankMod.restore(b.dataset.restore);
+        if (restored.indexPending) toast('已恢复，但搜索索引暂未更新（已记为待补）', 6000);
         await refresh();
         el.querySelector('[data-restore]')?.focus();
       }));

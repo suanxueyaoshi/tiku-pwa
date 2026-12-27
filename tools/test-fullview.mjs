@@ -18,7 +18,7 @@ await seedDemo(auth);
 
 console.log('\n全库视图测试\n');
 
-await test('默认：管理员看不到老师的私有题', async () => {
+await test('默认：最高权限管理员按新权限口径可查看教师私有题', async () => {
   // 张老师建一道私有题
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   await data.put('question', { stem: '张老师的私有题', subject: 'math', type: 'fill', parts: [] });
@@ -26,10 +26,10 @@ await test('默认：管理员看不到老师的私有题', async () => {
 
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   data.setAdminOverride(false);
-  assert.equal((await data.list('question', {})).total, 0);
+  assert.equal((await data.list('question', {})).total, 1, '管理员默认即可查看教师私有题');
 });
 
-await test('打开全库视图：管理员能看到，并写了审计', async () => {
+await test('打开全库视图：管理员仍能看到，并写了审计', async () => {
   await account.setFullBankView(true, '了解全校题库覆盖');
   assert.equal((await data.list('question', {})).total, 1);
 
@@ -39,9 +39,9 @@ await test('打开全库视图：管理员能看到，并写了审计', async ()
   assert.equal(rec.after.reason, '了解全校题库覆盖');
 });
 
-await test('关闭全库视图：又看不到了，也写审计', async () => {
+await test('关闭全库视图：管理员仍保留题目最高权限，并写审计', async () => {
   await account.setFullBankView(false, '看完了');
-  assert.equal((await data.list('question', {})).total, 0);
+  assert.equal((await data.list('question', {})).total, 1, '关闭全库视图不降低题目最高权限');
   const log = await account.auditLog();
   assert.ok(log.some((a) => a.action === 'close_full_bank_view'));
 });

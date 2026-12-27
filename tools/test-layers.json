@@ -1855,6 +1855,60 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
+    },
+    {
+      "id": "test-a-batch-intake.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "A 批原件/人工补录/跨页合并/审批归档待补合成夹具回归"
+    },
+    {
+      "id": "test-a-batch-permissions-delete.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "A 批权限、删除引用、材料清理、索引恢复与批量回滚合成夹具回归"
+    },
+    {
+      "id": "test-a-batch-dedupe-index.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "A 批查重完整性、索引失败待补与查询故障兜底合成夹具回归"
+    },
+    {
+      "id": "test-bank-batch-remove.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "批次撤回引用预检查纯逻辑与合成夹具"
+    },
+    {
+      "id": "test-data-read-visibility.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "数据读取可见性/权限回归纯逻辑与合成夹具"
+    },
+    {
+      "id": "test-proof-approval-roundtrip.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "草稿审批入库回读端到端合成夹具"
+    },
+    {
+      "id": "test-source-page-availability.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "原页可用性与页码规则纯逻辑测试"
+    },
+    {
+      "id": "test-final4-recovery.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "最后一轮中断恢复故障注入与内存适配器回归，纯合成夹具"
+    },
+    {
+      "id": "test-final5-gaps.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "A 批最后中断空隙修复：档案/撤回/移交关键中断点逐一模拟与幂等恢复，纯合成夹具"
     }
   ]
 }

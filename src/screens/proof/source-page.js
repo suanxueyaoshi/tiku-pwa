@@ -6,7 +6,7 @@
 //
 // 铁律：**没有原始文件凭证就不显示伪造页面**。PDF/图片没有真实页面图时显示错误；
 //       Word 渲染失败时保留原始 DOCX 下载入口，不拿解析后的题目内容冒充原件。
-// 上限：PDF 超过 20MB 导入时就不存了（见 importer/saveSourceDoc），这边只看 kind。
+// 原件体积：PDF 导入时按原样保存、不设固定体积上限（见 importer/saveSourceDoc），这边只看 kind。
 import * as data from '../../modules/data/index.js';
 import { toast } from '../../modules/shell/index.js';
 import { humanError } from '../../ui/errors.js';

@@ -35,6 +35,8 @@ export function mergeSourceMapping(a = {}, b = {}) {
   const pagesOf = (d) => [
     ...(Array.isArray(d.sourcePages) ? d.sourcePages : []),
     ...(d.sourcePage ? [d.sourcePage] : []),
+    ...(d.page ? [d.page] : []),
+    ...(d.pageEnd ? [d.pageEnd] : []),
   ].map(Number).filter((page) => Number.isInteger(page) && page > 0);
   const sourcePages = sameSource
     ? [...new Set([...pagesOf(a), ...pagesOf(b)])].sort((x, y) => x - y)
@@ -92,14 +94,16 @@ export function splitSourceMapping() {
 /** 构造正式题目入库时应保留的原件来源字段，避免确认入库后丢失定位。 */
 export function sourceMappingForApproval(d = {}) {
   const bbox = Array.isArray(d.bbox) ? d.bbox.map(Number) : [];
+  const validBbox = bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : null;
   return {
     ...(d.sourceCrop ? {
       sourceCrop: d.sourceCrop,
       sourceCropPage: positiveIntegerOf(d.sourceCropPage ?? d.page),
       sourceFileName: d.sourceFileName ?? '',
-      ...(bbox.length === 4 && bbox.every(Number.isFinite) ? { bbox } : {}),
       ...(Number.isInteger(Number(d.sourceCropVersion)) && Number(d.sourceCropVersion) > 0 ? { sourceCropVersion: Number(d.sourceCropVersion) } : {}),
     } : {}),
+    // 人工确认的版面框也要随正式题保存（Word/文字层 PDF 没有切图时也能核对版面）。
+    ...(validBbox ? { bbox: validBbox } : {}),
     sourceDocId: d.sourceDocId ?? '',
     source_file: d.sourceFileName || d.source_file || d.sourceDocId || '',
     ...(Number.isInteger(Number(d.sourcePage)) && Number(d.sourcePage) > 0 ? { sourcePage: Number(d.sourcePage) } : {}),

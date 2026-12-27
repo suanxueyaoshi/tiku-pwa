@@ -96,10 +96,14 @@ const figurePatchOf = (it, old = {}) => {
   // 只有能证明来自同一份原件，才允许沿用旧的人工定位和切图。
   // 来源不同或身份缺失时，旧切图/页码/确认状态不能套到新文件上。
   const sameSource = Boolean(nextSource && oldSource && nextSource === oldSource);
+  // 同一原卷且老师已经人工确认过位置：重新导入不得用新的自动定位覆盖老师确认的页码/切图/版面。
+  const preserveConfirmed = sameSource && old.sourceMappingStatus === 'teacher-confirmed';
   const hasNewCrop = typeof it.sourceCrop === 'string' && it.sourceCrop.startsWith('data:');
   const incomingPages = Array.isArray(it.sourcePages)
     ? it.sourcePages.map(Number).filter((n) => Number.isInteger(n) && n > 0)
     : [];
+  const incomingRegions = Array.isArray(it.regions) ? it.regions : [];
+  const oldRegions = Array.isArray(old.regions) ? old.regions : [];
   return {
     id: old.id,
     images: it.images ?? [],
@@ -109,29 +113,47 @@ const figurePatchOf = (it, old = {}) => {
     optionImages: normalizeOptionImages(it.optionImages ?? old.optionImages ?? []),
     formulaImages: it.formulaImages ?? [],
     formulaLatex: it.formulaLatex ?? [],
-    regions: it.regions ?? [],
+    regions: preserveConfirmed
+      ? (oldRegions.length ? oldRegions : incomingRegions)
+      : (incomingRegions.length ? incomingRegions : (sameSource ? oldRegions : [])),
     tables: it.tables ?? [],
-    page: it.page ?? (sameSource ? old.page : null),
-    pageEnd: it.pageEnd ?? it.page ?? (sameSource ? old.pageEnd : null),
+    page: preserveConfirmed ? (old.page ?? null) : (it.page ?? (sameSource ? old.page : null)),
+    pageEnd: preserveConfirmed
+      ? (old.pageEnd ?? old.page ?? null)
+      : (it.pageEnd ?? (sameSource ? old.pageEnd : null) ?? it.page ?? (sameSource ? old.page : null)),
     // 同一原件可沿用定位；无法证明同源则必须清空旧定位，重新让老师核对。
-    sourceCrop: hasNewCrop ? it.sourceCrop : (sameSource ? old.sourceCrop : ''),
-    sourceCropPage: hasNewCrop
-      ? (it.sourceCropPage ?? it.page ?? null)
-      : (sameSource ? old.sourceCropPage : null),
-    sourceCropVersion: hasNewCrop
-      ? (it.sourceCropVersion ?? null)
-      : (sameSource ? old.sourceCropVersion : null),
-    sourcePage: Number(it.sourcePage) > 0 ? Number(it.sourcePage) : (sameSource ? old.sourcePage : null),
-    sourcePages: incomingPages.length
-      ? incomingPages
-      : (sameSource && Array.isArray(old.sourcePages) ? old.sourcePages : []),
-    sourceMappingStatus: it.sourceMappingStatus || (sameSource ? old.sourceMappingStatus : 'pending'),
-    bbox: it.bbox ?? (sameSource ? old.bbox : null),
-    sourceFileName: it.sourceFileName ?? it.source_file ?? (sameSource ? old.sourceFileName : ''),
+    sourceCrop: preserveConfirmed
+      ? (old.sourceCrop ?? '')
+      : (hasNewCrop ? it.sourceCrop : (sameSource ? (old.sourceCrop ?? '') : '')),
+    sourceCropPage: preserveConfirmed
+      ? (old.sourceCropPage ?? null)
+      : (hasNewCrop
+        ? (it.sourceCropPage ?? it.page ?? null)
+        : (sameSource ? (old.sourceCropPage ?? null) : null)),
+    sourceCropVersion: preserveConfirmed
+      ? (old.sourceCropVersion ?? null)
+      : (hasNewCrop
+        ? (it.sourceCropVersion ?? null)
+        : (sameSource ? (old.sourceCropVersion ?? null) : null)),
+    sourcePage: preserveConfirmed
+      ? (old.sourcePage ?? null)
+      : (Number(it.sourcePage) > 0 ? Number(it.sourcePage) : (sameSource ? (old.sourcePage ?? null) : null)),
+    sourcePages: preserveConfirmed
+      ? (Array.isArray(old.sourcePages) ? old.sourcePages : [])
+      : (incomingPages.length
+        ? incomingPages
+        : (sameSource && Array.isArray(old.sourcePages) ? old.sourcePages : [])),
+    sourceMappingStatus: preserveConfirmed
+      ? 'teacher-confirmed'
+      : (it.sourceMappingStatus || (sameSource ? old.sourceMappingStatus : 'pending')),
+    bbox: preserveConfirmed
+      ? (old.bbox ?? null)
+      : (it.bbox ?? (sameSource ? (old.bbox ?? null) : null)),
+    sourceFileName: it.sourceFileName ?? it.source_file ?? (sameSource ? (old.sourceFileName ?? '') : ''),
     // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
     batchId: it.batchId ?? old.batchId ?? null,
-    sourceDocId: it.sourceDocId || (sameSource ? old.sourceDocId : ''),
-    source_file: it.source_file || it.sourceDocId || (sameSource ? old.source_file : ''),
+    sourceDocId: it.sourceDocId || (sameSource ? (old.sourceDocId ?? '') : ''),
+    source_file: it.source_file || it.sourceDocId || (sameSource ? (old.source_file ?? '') : ''),
   };
 };
 
@@ -288,6 +310,7 @@ export async function stats() {
     pending: all.filter((d) => d.status === 'pending').length,
     approved: all.filter((d) => d.status === 'approved').length,
     rejected: all.filter((d) => d.status === 'rejected').length,
+    archivePending: all.filter((d) => d?.archivePending?.key).length,
     firstPass: firstPassStats(all),
   };
 }
@@ -375,17 +398,37 @@ const snapshotOf = (d) => Object.fromEntries(
 export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   const a = await get(prevId);
   const b = await get(nextId);
-  if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
-  if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
+  if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿', { stage: 'load-draft' });
+  if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿', { stage: 'validate-status' });
+  if (prevId === nextId) throw fail('E_VALIDATION', '不能把一道题合并到自己', { stage: 'validate-status' });
+
+  // 当前数据模型一道题只能回指一份原件：不能证明同源时必须阻止合并，
+  // 而不是合并后只保留其中一份原件凭证、让另一份静默丢失。
+  const sourceA = String(a.sourceDocId || a.source_file || '').trim();
+  const sourceB = String(b.sourceDocId || b.source_file || '').trim();
+  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  // 仅凭页码数字不能证明原件归属（老数据/纯文本也可能有页码）：
+  // 必须存在原件编号、切图或版面框/区域这类真正的原件凭证，才按「跨原件」拦截。
+  const proofLike = (d) => Boolean(
+    String(d?.sourceDocId || d?.source_file || '').trim()
+    || (typeof d?.sourceCrop === 'string' && d.sourceCrop.startsWith('data:'))
+    || (Array.isArray(d?.regions) && d.regions.length)
+    || Array.isArray(d?.bbox),
+  );
+  if ((sourceA && sourceB && sourceA !== sourceB) || (!sameSource && proofLike(a) && proofLike(b))) {
+    throw fail(
+      'E_CROSS_SOURCE_MERGE',
+      '这两道题的原件凭证不同，或无法证明来自同一份原始文件；当前只支持同一份原卷内跨页合并，请先核对原件，避免合并后丢失其中一份原件追溯。',
+      { stage: 'validate-source', fromSource: sourceA, toSource: sourceB },
+    );
+  }
+
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
   const sourceMapping = mergeSourceMapping(a, b);
-  const sourceA = String(a.sourceDocId || a.source_file || '');
-  const sourceB = String(b.sourceDocId || b.source_file || '');
-  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
   const primary = sourceA ? a : b;
   const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [primary.page, primary.pageEnd])
     .map(Number).filter((n) => Number.isInteger(n) && n > 0);
-  await data.put('draft', {
+  const mergedPatch = {
     id: prevId,
     stem: join(a.stem, b.stem),
     options: [...(a.options ?? []), ...(b.options ?? [])],
@@ -399,6 +442,15 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     stemImages: [...(a.stemImages ?? []), ...(b.stemImages ?? [])],
     optionImages: mergeOptionImages(a.optionImages, b.optionImages),
     formulaImages: [...(a.formulaImages ?? []), ...(b.formulaImages ?? [])],
+    // 公式 LaTeX 备份、识别风险证据和表格也要随跨页合并保留，不能只并公式图。
+    formulaLatex: [...(a.formulaLatex ?? []), ...(b.formulaLatex ?? [])],
+    figureConflict: Boolean(a.figureConflict || b.figureConflict),
+    figureConflictDetails: [...(a.figureConflictDetails ?? []), ...(b.figureConflictDetails ?? [])],
+    formulaPending: Boolean(a.formulaPending || b.formulaPending),
+    imagePending: Boolean(a.imagePending || b.imagePending),
+    mathFailed: (Number(a.mathFailed) || 0) + (Number(b.mathFailed) || 0),
+    confidenceWhy: [...new Set([...(a.confidenceWhy ?? []), ...(b.confidenceWhy ?? [])])],
+    ...(a.audio || b.audio ? { audio: a.audio || b.audio } : {}),
     tables: [...(a.tables ?? []), ...(b.tables ?? [])],
     page: pageSpan.length ? Math.min(...pageSpan) : null,
     pageEnd: pageSpan.length ? Math.max(...pageSpan) : null,
@@ -411,8 +463,40 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
       before: snapshotOf({ ...a, mergedFrom: a.mergedFrom ?? [] }),   // 合并前的 a
       other: snapshotOf({ ...b, mergedInto: null }),                  // 合并前的 b
     }],
-  });
-  await data.put('draft', { id: nextId, status: 'rejected', rejectReason: '已合并到上一题', mergedInto: prevId });
+  };
+  const rejectedPatch = { id: nextId, status: 'rejected', rejectReason: '已合并到上一题', mergedInto: prevId };
+  const restorePatch = (original, written) => {
+    const patch = { id: original.id };
+    for (const key of Object.keys(written)) patch[key] = original[key];
+    return patch;
+  };
+  let firstWritten = false;
+  try {
+    await data.put('draft', mergedPatch);
+    firstWritten = true;
+    await data.put('draft', rejectedPatch);
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.stage) error.stage = firstWritten ? 'write-target-draft' : 'write-merged-draft';
+    const rollbackErrors = [];
+    if (firstWritten) {
+      try { await data.put('draft', restorePatch(a, mergedPatch)); }
+      catch (rollbackError) { rollbackErrors.push({ action: 'restore-merged-draft', id: prevId, message: rollbackError?.message ?? String(rollbackError) }); }
+    }
+    try {
+      const currentB = await data.get('draft', nextId).catch(() => null);
+      if (currentB && currentB.status === 'rejected' && currentB.mergedInto === prevId) {
+        await data.put('draft', restorePatch(b, rejectedPatch));
+      }
+    } catch (rollbackError) {
+      rollbackErrors.push({ action: 'restore-target-draft', id: nextId, message: rollbackError?.message ?? String(rollbackError) });
+    }
+    if (rollbackErrors.length) {
+      throw fail('E_MERGE_ROLLBACK', `合并失败，且自动恢复有 ${rollbackErrors.length} 项失败；请先检查这两道草稿再重复操作`, {
+        cause: error, rollbackErrors, aId: prevId, bId: nextId, stage: error?.stage ?? 'merge',
+      });
+    }
+    throw error;
+  }
   return { ok: true, id: prevId };
 }
 
@@ -440,6 +524,51 @@ export async function unmergeDraft(id) {
     });
   }
   return { ok: true, restored: last.id ?? null };
+}
+
+/** 把一张题图从一道待校对草稿移到相邻另一道；第二步失败必须把原题图片恢复，不能图丢了。 */
+export async function moveDraftImage(fromId, index, toId) {
+  const from = await get(fromId);
+  const to = await get(toId);
+  if (!from || !to) throw fail('E_NOT_FOUND', '找不到要移动图片的草稿');
+  if (fromId === toId) throw fail('E_VALIDATION', '不能把图片移到同一道题');
+  if (from.status !== 'pending' || to.status !== 'pending') throw fail('E_CONFLICT', '只能移动待校对草稿的题图');
+  const i = Number(index);
+  const sourceImages = Array.isArray(from.images) ? from.images : [];
+  const src = Number.isInteger(i) && i >= 0 ? sourceImages[i] : null;
+  if (!src) throw fail('E_NOT_FOUND', '找不到要移动的这张题图');
+  const fromImages = sourceImages.filter((_, n) => n !== i);
+  const toImages = [...(Array.isArray(to.images) ? to.images : []), src];
+  let fromWritten = false;
+  try {
+    await data.put('draft', { id: fromId, images: fromImages });
+    fromWritten = true;
+    await data.put('draft', { id: toId, images: toImages });
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.stage) error.stage = fromWritten ? 'write-target-draft' : 'write-source-draft';
+    const rollbackErrors = [];
+    if (fromWritten) {
+      try { await data.put('draft', { id: fromId, images: sourceImages }); }
+      catch (rollbackError) {
+        rollbackErrors.push({ action: 'restore-source-images', id: fromId, message: rollbackError?.message ?? String(rollbackError) });
+      }
+    }
+    try {
+      const currentTo = await get(toId).catch(() => null);
+      if (currentTo && JSON.stringify(currentTo.images ?? []) === JSON.stringify(toImages)) {
+        await data.put('draft', { id: toId, images: to.images ?? [] });
+      }
+    } catch (rollbackError) {
+      rollbackErrors.push({ action: 'restore-target-images', id: toId, message: rollbackError?.message ?? String(rollbackError) });
+    }
+    if (rollbackErrors.length) {
+      throw fail('E_IMAGE_MOVE_ROLLBACK', `移动题图失败，且原题图片自动恢复有 ${rollbackErrors.length} 项未完成；请不要继续编辑这两道题，先核对图片`, {
+        cause: error, rollbackErrors, fromId, toId, index: i,
+      });
+    }
+    throw error;
+  }
+  return { ok: true, fromId, toId, image: src };
 }
 
 /** 这条合并了几次（界面用：>0 才显示「撤销合并」） */
@@ -510,16 +639,43 @@ export async function autoMergeCrossPage({ only = 'auto' } = {}) {
   const { auto, suggest } = partitionPairs(pairs);
   const targets = only === 'all' ? [...auto, ...suggest] : auto;
   const merged = [];
+  const failed = [];
+  const skippedItems = [];
   let skipped = 0;
   for (const p of targets) {
     try {
       await mergeDrafts(p.a.id, p.b.id, { reason: p.reason });
       merged.push({ id: p.a.id, no: p.a.no ?? '', page: p.a.page ?? null, reason: p.reason });
-    } catch {
-      skipped += 1;                       // 已被处理过 / 状态变了，跳过不算错
+    } catch (error) {
+      const info = {
+        aId: p.a?.id ?? '',
+        bId: p.b?.id ?? '',
+        aNo: p.a?.no ?? '',
+        bNo: p.b?.no ?? '',
+        stage: error?.stage || 'merge',
+        code: error?.code ?? '',
+        reason: error?.message ?? String(error),
+      };
+      // 业务冲突（已被处理/不存在/跨原件不允许）可以跳过；数据库、权限、存储故障不能伪装成普通跳过。
+      if (['E_CONFLICT', 'E_NOT_FOUND', 'E_CROSS_SOURCE_MERGE', 'E_VALIDATION'].includes(error?.code)) {
+        skipped += 1;
+        skippedItems.push(info);
+      } else {
+        failed.push(info);
+      }
     }
   }
-  return { merged, suggestions: suggest.length, skipped, summary: describePairs(pairs) };
+  const failedSummary = failed.length
+    ? `；另有 ${failed.length} 处跨页自动合并失败（原题已保留，未丢失）`
+    : '';
+  return {
+    merged,
+    suggestions: suggest.length,
+    skipped,
+    skippedItems,
+    failed,
+    summary: `${describePairs(pairs)}${failedSummary}`,
+  };
 }
 
 /**
@@ -557,9 +713,18 @@ export async function applyAnswers(pairs, { updateApproved = false } = {}) {
 
   const m = matchAnswers(pairs, await list({ status: 'pending' }));
   let pendingMatched = 0;
+  const failed = [];
   for (const hit of m.matched) {
-    await data.put('draft', { id: hit.draft.id, answer: hit.answer });
-    pendingMatched++;
+    try {
+      await data.put('draft', { id: hit.draft.id, answer: hit.answer });
+      pendingMatched++;
+    } catch (error) {
+      failed.push({
+        target: 'pending', id: hit.draft.id, no: hit.no ?? hit.draft.no ?? '',
+        stage: 'write-pending-draft', code: error?.code ?? '',
+        reason: error?.message ?? String(error),
+      });
+    }
   }
 
   let approvedMatched = 0;
@@ -579,12 +744,22 @@ export async function applyAnswers(pairs, { updateApproved = false } = {}) {
     approvedAmbiguous = am.ambiguous;
     approvedUnmatched = am.unmatched;
     for (const hit of am.matched) {
-      const q = await bank.get(hit.draft.questionId);
-      const parts = Array.isArray(q?.parts) ? q.parts.map((p) => ({ ...p })) : [];
-      if (!q || !parts.length) { approvedSkipped++; continue; }
-      parts[0] = { ...parts[0], answer: hit.answer };
-      await bank.save({ ...q, parts }, { force: true });
-      approvedMatched++;
+      let stage = 'read-question';
+      try {
+        const q = await bank.get(hit.draft.questionId);
+        const parts = Array.isArray(q?.parts) ? q.parts.map((p) => ({ ...p })) : [];
+        if (!q || !parts.length) { approvedSkipped++; continue; }
+        parts[0] = { ...parts[0], answer: hit.answer };
+        stage = 'write-approved-question';
+        await bank.save({ ...q, parts }, { force: true });
+        approvedMatched++;
+      } catch (error) {
+        failed.push({
+          target: 'approved', id: hit.draft.questionId, draftId: hit.draft.id,
+          no: hit.no ?? hit.draft.no ?? '', stage, code: error?.code ?? '',
+          reason: error?.message ?? String(error),
+        });
+      }
     }
   }
 
@@ -598,16 +773,55 @@ export async function applyAnswers(pairs, { updateApproved = false } = {}) {
     approvedAmbiguous,
     approvedUnmatched,
     approvedBatch,
+    failed,
   };
 }
 
+async function attachPendingArchive(draftId, questionId, info) {
+  const reg = await import('../standard-paper/registry.js');
+  try {
+    const archiveId = await reg.attachQuestion({
+      key: info.key, title: info.title, subject: info.subject, year: info.year,
+    }, questionId);
+    await data.put('draft', { id: draftId, archivePending: null, archiveId: archiveId || null, archiveAttachedAt: Date.now() });
+    return { ok: true, archiveId };
+  } catch (error) {
+    const pending = {
+      ...info,
+      attempts: Number(info.attempts || 0) + 1,
+      lastError: String(error?.message ?? error).slice(0, 300),
+      failedAt: Date.now(),
+      stage: error?.stage || 'attach-archive',
+    };
+    let stateSaved = true;
+    try { await data.put('draft', { id: draftId, archivePending: pending }); }
+    catch (saveError) { stateSaved = false; pending.stateSaveError = String(saveError?.message ?? saveError); }
+    return { ok: false, archivePending: pending, error, stateSaved };
+  }
+}
+
 /**
- * 完成已保存题目的审批收尾：先把草稿标为已入库，再补审计和整卷归档。
- * 若草稿状态写入失败，下次可凭 question.proofDraftId 找回同一题。
+ * 完成已保存题目的审批收尾：先把草稿标为已入库并记下归档待补状态，再补审计和整卷归档。
+ * 若草稿状态写入失败，下次可凭 question.proofDraftId 找回同一题；
+ * 若整卷归档失败，题目和草稿仍保留明确的 archivePending 待补状态，可幂等重试。
  */
-async function finishApprovedDraft({ draftId, questionId, finalApproval, merged, check = null, recovered = false }) {
+async function finishApprovedDraft({
+  draftId, questionId, finalApproval, merged, check = null, recovered = false,
+  indexPending = false, indexError = '',
+}) {
+  const archiveKey = String(merged?.paper?.key ?? '').trim();
+  const archiveInfo = archiveKey ? {
+    key: archiveKey,
+    title: String(merged.paper?.title ?? archiveKey),
+    subject: merged.subject ?? '',
+    year: merged.year ?? '',
+    questionId,
+    at: Date.now(),
+    attempts: 0,
+  } : null;
   await data.put('draft', {
     id: draftId, status: 'approved', questionId, approvedAt: Date.now(), approval: finalApproval,
+    ...(archiveInfo ? { archivePending: archiveInfo } : { archivePending: null }),
   });
   if (finalApproval.forced) {
     try {
@@ -625,17 +839,41 @@ async function finishApprovedDraft({ draftId, questionId, finalApproval, merged,
       });
     } catch { /* 审计写失败不影响已入库的题 */ }
   }
-  if (merged.paper?.key) {
-    try {
-      const reg = await import('../standard-paper/registry.js');
-      await reg.attachQuestion({
-        key: merged.paper.key, title: merged.paper.title,
-        subject: merged.subject, year: merged.year,
-      }, questionId);
-    } catch { /* 归档失败不影响入库——后续可补 */ }
+  let archivePending = null;
+  if (archiveInfo) {
+    const attached = await attachPendingArchive(draftId, questionId, archiveInfo);
+    if (!attached.ok) archivePending = attached.archivePending;
   }
   maybeRecalibrate().catch(() => {});
-  return { ok: true, questionId, check, recovered };
+  return {
+    ok: true, questionId, check, recovered,
+    ...(archivePending ? { archivePending } : {}),
+    ...(indexPending ? { indexPending: true, indexError } : {}),
+  };
+}
+
+/** 扫描并重试整卷归档挂接待补记录（幂等）；供刷新页面/重试按钮调用。 */
+export async function retryPendingArchives() {
+  await me();
+  const { rows } = await data.list('draft', { limit: 100000 });
+  const pendingRows = rows.filter((d) => d && d.archivePending?.key && d.questionId);
+  let repaired = 0;
+  const failed = [];
+  for (const d of pendingRows) {
+    if (d.status !== 'approved') {
+      failed.push({ draftId: d.id, questionId: d.questionId, stage: 'check-status', reason: '草稿不是已入库状态，未自动归档' });
+      continue;
+    }
+    const q = await data.get('question', d.questionId).catch(() => null);
+    if (!q) {
+      failed.push({ draftId: d.id, questionId: d.questionId, stage: 'check-question', reason: '找不到对应正式题目，未自动归档' });
+      continue;
+    }
+    const attached = await attachPendingArchive(d.id, d.questionId, d.archivePending);
+    if (attached.ok) repaired += 1;
+    else failed.push({ draftId: d.id, questionId: d.questionId, stage: attached.archivePending?.stage || 'attach-archive', reason: attached.archivePending?.lastError || '归档挂接失败' });
+  }
+  return { scanned: pendingRows.length, repaired, failed };
 }
 
 export async function approve(id, patch = {}, { force = false, approval = null } = {}) {
@@ -793,6 +1031,7 @@ export async function approve(id, patch = {}, { force = false, approval = null }
 
   return finishApprovedDraft({
     draftId: id, questionId: res.id, finalApproval, merged, check: res.check,
+    indexPending: Boolean(res.indexPending), indexError: res.indexError ?? '',
   });
 }
 
@@ -846,6 +1085,7 @@ export async function applyAnswerKey(answers = {}, options = {}) {
     byNo.get(no).push(d);
   }
   let filled = 0;
+  const failed = [];
   const ambiguous = new Set();
   const unmatched = [];
   for (const no of Object.keys(answers ?? {})) {
@@ -860,30 +1100,66 @@ export async function applyAnswerKey(answers = {}, options = {}) {
     }
     const a = answers[no];
     if (!a?.answer) continue;
-    const cur = await get(d.id);
-    if (!cur) continue;
-    const patch = {};
-    if (!String(cur.answer ?? '').trim()) patch.answer = a.answer;
-    if (!String(cur.solution ?? '').trim() && a.solution) patch.solution = a.solution;
-    if (!Object.keys(patch).length) continue;
-    await data.put('draft', { id: d.id, ...patch });
-    filled++;
+    try {
+      const cur = await get(d.id);
+      if (!cur) continue;
+      const patch = {};
+      if (!String(cur.answer ?? '').trim()) patch.answer = a.answer;
+      if (!String(cur.solution ?? '').trim() && a.solution) patch.solution = a.solution;
+      if (!Object.keys(patch).length) continue;
+      await data.put('draft', { id: d.id, ...patch });
+      filled++;
+    } catch (error) {
+      failed.push({
+        id: d.id, no, stage: 'write-draft', code: error?.code ?? '',
+        reason: error?.message ?? String(error),
+      });
+    }
   }
-  return { filled, total: rows.length, ambiguous: [...ambiguous], unmatched };
+  return { filled, total: rows.length, ambiguous: [...ambiguous], unmatched, failed };
 }
 
-/** 撤销整批导入：只硬删本次新建、且仍是 pending 的草稿，已确认的不动 */
+/** 删除草稿后清理不再是任何草稿/正式题目引用的材料记录；仍被引用的材料保留，不误删。 */
+async function cleanupMaterials(ids = []) {
+  const unique = [...new Set((ids ?? []).filter(Boolean).map(String))];
+  const removed = [];
+  const kept = [];
+  const errors = [];
+  for (const materialId of unique) {
+    try {
+      await data.hardDelete('material', materialId);
+      removed.push(materialId);
+    } catch (error) {
+      if (['E_REFERENCED', 'E_REFERENCED_HIDDEN', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(error?.code)) {
+        kept.push({ id: materialId, code: error.code });
+      } else {
+        errors.push({ id: materialId, message: error?.message ?? String(error) });
+      }
+    }
+  }
+  return { removed, kept, errors };
+}
+
+/** 撤销整批导入：只硬删本次新建、且仍是 pending 的草稿，已确认的不动；顺手清理无引用材料记录。 */
 export async function removeDrafts(ids = []) {
   await me();
   let removed = 0;
+  const materialIds = [];
   for (const id of ids) {
     const d = await get(id).catch(() => null);
     if (d && d.status === 'pending') {
+      if (d.materialId) materialIds.push(d.materialId);
       await data.hardDelete('draft', id);
       removed++;
     }
   }
-  return { removed };
+  const materials = materialIds.length ? await cleanupMaterials(materialIds) : { removed: [], kept: [], errors: [] };
+  return {
+    removed,
+    materialsRemoved: materials.removed.length,
+    materialsKept: materials.kept,
+    ...(materials.errors.length ? { materialErrors: materials.errors } : {}),
+  };
 }
 
 export async function reject(id, reason = '') {
@@ -893,14 +1169,20 @@ export async function reject(id, reason = '') {
   return { ok: true };
 }
 
-/** 清掉已处理的草稿（保留历史会越攒越多） */
+/** 清掉已处理的草稿（保留历史会越攒越多）；正式题目仍引用的材料记录不能被误删。 */
 export async function clearDone() {
-  const rows = await list({ status: 'all' });
+  const rows = await list({ status: 'all', limit: 100000 });
+  const done = rows.filter((d) => d.status !== 'pending');
+  const materialIds = [...new Set(done.map((d) => d.materialId).filter(Boolean))];
   let n = 0;
-  for (const d of rows) {
-    if (d.status !== 'pending') { await data.hardDelete('draft', d.id); n++; }
-  }
-  return { cleared: n };
+  for (const d of done) { await data.hardDelete('draft', d.id); n++; }
+  const materials = materialIds.length ? await cleanupMaterials(materialIds) : { removed: [], kept: [], errors: [] };
+  return {
+    cleared: n,
+    materialsRemoved: materials.removed.length,
+    materialsKept: materials.kept,
+    ...(materials.errors.length ? { materialErrors: materials.errors } : {}),
+  };
 }
 
 export function describe() {

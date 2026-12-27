@@ -254,11 +254,8 @@ export async function render(el) {
     const target = state.list[ti];
     if (!target) { toast(dir < 0 ? '已经是第一题' : '已经是最后一题'); return; }
     if (!(await confirmAction(`把这张图移到第 ${target.no ?? ti + 1} 题？`, { title: '移动题图', okText: '移动' }))) return;
-    const images = (d.images ?? []).filter((_, i) => i !== idx);
-    const targetImages = [...(target.images ?? []), src];
     try {
-      await proof.update(d.id, { images });
-      await proof.update(target.id, { images: targetImages });
+      await proof.moveDraftImage(d.id, idx, target.id);
       toast('已移动，记得核对两题');
       load();
     } catch (err) { toastError(err, 5000); }
@@ -405,7 +402,12 @@ export async function render(el) {
       const ok = await confirmAction(lines, { title: '跨页合并', okText: '合并' });
       if (!ok) return;
       const r = await proof.autoMergeCrossPage({ only: 'all' });
-      toast(`已合并 ${r.merged.length} 处${r.skipped ? `，跳过 ${r.skipped} 处` : ''}`, 5000);
+      const failed = Array.isArray(r.failed) ? r.failed : [];
+      toast(`已合并 ${r.merged.length} 处${r.skipped ? `，跳过 ${r.skipped} 处` : ''}${failed.length ? `，失败 ${failed.length} 处（原题保留，未丢失）` : ''}`, failed.length ? 8000 : 5000);
+      if (failed.length) {
+        const first = failed[0];
+        toastError(new Error(`跨页合并有 ${failed.length} 处失败：${first.aId}↔${first.bId}（${first.stage}: ${first.reason}）`));
+      }
       await load();
     } catch (e) {
       toastError(e);
@@ -471,6 +473,7 @@ export async function render(el) {
     const rq = reviewQueue(state.all);
     el.querySelector('[data-stat]').textContent =
       `待校对 ${st.pending} · 已入库 ${st.approved} · 已跳过 ${st.rejected}`
+      + (st.archivePending ? ` · 归档待补 ${st.archivePending}` : '')
       + (olderCount ? ` · 其中 ${olderCount} 条来自更早的导入` : '')
       + (rq.lowCount ? ` · 低置信度 ${rq.lowCount} 条` : '')
       + ` · ${firstPassLine(st.firstPass)}`;
@@ -1618,9 +1621,13 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
         }
         if (!res) throw new Error('确认流程没走完，题没入库');
         const lv = res.check?.level;
-        if (lv === 'duplicate') toast(`已入库，但和已有题几乎一样（${res.check.matches[0].score}%）`, 4500);
-        else if (lv === 'similar') toast(`已入库（有相似题 ${res.check.matches[0].score}%）`, 4000);
-        else toast('已入库');
+        const baseMsg = lv === 'duplicate'
+          ? `已入库，但和已有题几乎一样（${res.check.matches[0].score}%）`
+          : lv === 'similar' ? `已入库（有相似题 ${res.check.matches[0].score}%）` : '已入库';
+        const pendingNotes = [];
+        if (res.archivePending) pendingNotes.push('整卷归档挂接失败，已记为待补，刷新校对页会自动重试');
+        if (res.indexPending) pendingNotes.push('搜索索引暂未更新，已记为待补，下次搜索会自动重试');
+        toast(pendingNotes.length ? `${baseMsg}；但${pendingNotes.join('；')}` : baseMsg, pendingNotes.length ? 8000 : 4500);
         // 入库完成后后台重建改法记忆：这次确认留下的 change_log 才算数。
         // 不 await、不报错给用户——记忆坏了不影响入库。
         rebuildMemory().then((m) => { if (m) state.memory = m; }).catch(() => {});
@@ -2147,6 +2154,18 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
   };
   keyHandler = onKey;
   window.addEventListener('keydown', onKey);
+
+  // 刷新校对页时识别并重试上次未完成的整卷归档挂接（幂等，不产生重复档案/题目）
+  try {
+    const pendingArchive = await proof.retryPendingArchives();
+    if (pendingArchive.repaired) toast(`已补上 ${pendingArchive.repaired} 道题的整卷归档`, 5000);
+    if (pendingArchive.failed?.length) {
+      const detail = pendingArchive.failed.slice(0, 3).map((f) => `${f.draftId}（${f.stage}: ${f.reason}）`).join('；');
+      toast(`还有 ${pendingArchive.failed.length} 道题的整卷归档待补：${detail}`, 8000);
+    }
+  } catch (err) {
+    toast(`整卷归档待补检查未完成：${humanError(err)}`, 6000);
+  }
 
   await load();
 }

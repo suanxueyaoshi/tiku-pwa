@@ -24,14 +24,18 @@ assert.deepEqual((await data.byIndex('searchDoc', 'terms', '甲私有词')).map(
 assert.deepEqual((await data.byIndex('searchDoc', 'terms', '校本共享词')).map((row) => row.id), ['school-q'], '校本共享搜索索引仍可见');
 assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, offset: 0, limit: 20 })).some((row) => row.id === 'private-a'), false, 'scan 不得泄露教师甲私有题');
 
+data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
 await data.put('question', { id: 'shared-q', stem: '甲的校本共享题', subject: 'math', visibility: 'school' });
+data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
 await data.put('lecture', { id: 'foreign-lecture', blocks: [{ type: 'question', questionId: 'shared-q', role: 'exercise' }] });
 data.setActor({ id: 'student-1', role: 'student', name: '学生' });
 assert.equal(await data.get('question', 'private-a').then(() => true, () => false), false, '学生不能 get 教师私有题');
 assert.equal((await data.scan('searchDoc', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-a'), false, '学生不能通过 scan 看到教师私有搜索索引');
 
-data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
+// 普通教师不能调用管理员专用的强制清理；随后切到管理员才允许。
+data.setActor({ id: 'teacher-force-check', role: 'teacher', name: '普通教师' });
 await assert.rejects(() => data.hardDelete('lecture', 'foreign-lecture', { force: true }), { code: 'E_FORBIDDEN' }, '普通教师不能调用管理员专用的强制清理');
+data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
 await data.hardDelete('lecture', 'foreign-lecture', { force: true });
 data.setAdminOverride(true);
 assert.equal(await data.get('lecture', 'foreign-lecture'), null, '最高权限管理员可执行备份替换所需的强制清理');
@@ -42,6 +46,9 @@ assert.equal((await data.byIndex('searchDoc', 'terms', '乙私有词'))[0]?.id, 
 assert.equal((await data.scan('question', { index: 'updatedAt', desc: true, limit: 20 })).some((row) => row.id === 'private-b'), true, '最高权限管理员可 scan 教师私有题');
 
 // 回收站的恢复/永久删除同样不能成为绕过权限的入口。
+// 先由教师乙建立一条仍有效的私有讲义引用（上一条 foreign-lecture 已被管理员强制清理）。
+data.setActor({ id: 'teacher-b', role: 'teacher', name: '教师乙' });
+await data.put('lecture', { id: 'foreign-lecture-live', blocks: [{ type: 'question', questionId: 'shared-q', role: 'exercise' }] });
 data.setActor({ id: 'teacher-a', role: 'teacher', name: '教师甲' });
 await assert.rejects(() => data.remove('question', 'shared-q'), { code: 'E_REFERENCED_HIDDEN' }, '其他教师私有讲义引用共享题时，不能软删除导致对方讲义断链');
 await assert.rejects(() => data.hardDelete('question', 'shared-q'), { code: 'E_REFERENCED_HIDDEN' }, '其他教师私有讲义引用共享题时，不能永久删除');
@@ -78,6 +85,7 @@ await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_
 data.setActor({ id: 'admin-1', role: 'admin', name: '主管理员' });
 assert.equal((await data.restore('question', 'private-a')).ok, true, '最高权限管理员可恢复教师私有题');
 assert.equal((await data.get('question', 'private-a')).deleted, false);
+data.setAdminOverride(true); // 管理员打开全库视图后核对可见引用明细
 await assert.rejects(() => data.hardDelete('question', 'private-a'), { code: 'E_REFERENCED' }, '仍被有效讲义/档案/板书引用的题目不能永久删除');
 assert.equal((await data.get('question', 'private-a')).id, 'private-a', '永久删除被拦截后原题仍保留');
 

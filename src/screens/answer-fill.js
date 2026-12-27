@@ -198,10 +198,9 @@ export async function render(el) {
             primary: true,
             onClick: async () => {
               try {
-                const { restore } = await import('../modules/data/index.js');
-                await restore('question', q.id);
+                const restored = await bank.restore(q.id);
                 await load();
-                toast('已恢复');
+                toast(restored.indexPending ? '已恢复，但搜索索引暂未更新（已记为待补）' : '已恢复', restored.indexPending ? 6000 : 3000);
               } catch (err) { toastError(err); }
             },
           }],

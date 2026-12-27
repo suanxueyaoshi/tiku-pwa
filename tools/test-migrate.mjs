@@ -76,7 +76,8 @@ await test('校验：随便一段字节 → E_BAD_ZIP', async () => {
 
 await test('恢复：抹掉全部数据后能从备份还原', async () => {
   // 模拟"清缓存"
-  for (const t of ['question', 'paper']) {
+  // 先删卷子再删题：题目被卷子引用时按保护规则不能先被物理删除。
+  for (const t of ['paper', 'question']) {
     const rows = (await data.list(t, { limit: 1000, includeDeleted: true })).rows;
     for (const r of rows) await data.hardDelete(t, r.id);
   }

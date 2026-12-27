@@ -15,7 +15,7 @@ let pass = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); console.log('  ✓ ' + msg); pass += 1; };
 
 console.log('校对页左右双轨原卷切图守卫');
-ok(/sourceMappedPagesOf/.test(proofSrc) && /new Set\(sourceMappedPagesOf\(d\)/.test(proofSrc), 'PDF/图片原件页标记与原页预览共用页码过滤及单页回退规则');
+ok(/sourceMappedPagesOf/.test(proofSrc) && /new Set\([\s\S]{0,80}sourceMappedPagesOf\(d\)/.test(proofSrc), 'PDF/图片原件页标记与原页预览共用页码过滤及单页回退规则');
 
 ok(/class="proof-unified"/.test(proofSrc), '左右双轨在同一容器内');
 const start = proofSrc.indexOf('<div class="proof-unified">');
@@ -61,7 +61,14 @@ ok(/data-close-original-source/.test(proofSrc), '按需打开的原件预览可�
 const cropCardStart = proofSrc.indexOf('function mountSourceCropCard');
 const cropCardEnd = proofSrc.indexOf('\n  }', cropCardStart);
 const cropCard = proofSrc.slice(cropCardStart, cropCardEnd);
-ok(!/\n\s*mountOriginalSourcePanel\(root, d\);/.test(cropCard), '有逐题切图时不再自动附带整份原件预览');
+// 允许在老师主动点击「打开本题原件页面」的事件回调里调用；不允许自动直接调用。
+const directOriginalCalls = cropCard.split('\n').filter((line, i, lines) => (
+  /mountOriginalSourcePanel\(root, d\);/.test(line)
+  && !/=>\s*\{/.test(line)
+  && !/=>\s*\{/.test(lines[i - 1] ?? '')
+  && !/addEventListener\([^\n]*$/.test(lines[i - 1] ?? '')
+));
+ok(directOriginalCalls.length === 0, '有逐题切图时不再自动附带整份原件预览');
 
 ok(/countEntry\('file'\)/.test(importSrc) && /countEntry\('json'\)/.test(importSrc) && /countEntry\('answer'\)/.test(importSrc) && /countEntry\('new'\)/.test(importSrc), '首屏四个主要录题入口都记录使用次数');
 ok(/pending\.length >= 500/.test(proofSrc) && /先分批处理/.test(proofSrc), '待校对达到500条读取上限时阻止不完整的批量清空');

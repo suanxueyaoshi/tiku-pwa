@@ -91,6 +91,9 @@ export async function setRole(userId, role) {
   const user = await data.get('user', userId);
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
   if (user.role === role) return { ok: true, changed: false };
+  if (user.role === 'admin' && role !== 'admin' && (await countAdmins()) <= 1) {
+    throw fail('E_FORBIDDEN', '这是最后一个管理员，降级后就没人能管了');
+  }
 
   await data.put('user', { id: userId, role });
   await audit('set_role', userId, user.role, role);
@@ -187,6 +190,8 @@ export async function transfer(fromUserId, toUserId, scope = 'all') {
   if (fromUserId === toUserId) throw fail('E_VALIDATION', '移交对象不能是本人');
   const to = await data.get('user', toUserId);
   if (!to) throw fail('E_NOT_FOUND', '接收人不存在');
+  if (to.status && to.status !== 'active') throw fail('E_FORBIDDEN', '不能把内容移交给已停用账号');
+  if (!['teacher', 'admin'].includes(to.role)) throw fail('E_FORBIDDEN', '内容只能移交给在职教师账号，不能转给学生');
 
   const tables = scope === 'class' ? [] : (scope === 'bank' ? TRANSFERABLE : TRANSFERABLE);
   const result = [];

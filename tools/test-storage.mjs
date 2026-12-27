@@ -51,13 +51,15 @@ await test('不进文件表就删不了：清理题目表会被拒', async () =>
 });
 
 await test('回收站：能数出来，清空后题目才真没了', async () => {
-  const { rows } = await bank.list({});
-  await bank.remove(rows[0].id);
+  // 用一道没有被卷子引用的独立题验证清空；被卷子引用的题必须受保护不能永久删除。
+  const extra = await bank.save({ type: 'fill', stem: '回收站专用无引用题', parts: [{ answer: '3' }] });
+  const before = (await bank.list({})).total;
+  await bank.remove(extra.id);
   assert.equal((await migrate.trashStats()).count, 1);
-  assert.equal((await bank.list({})).total, 1);
+  assert.equal((await bank.list({})).total, before - 1);
   const r = await migrate.emptyTrash();
   assert.equal(r.removed, 1);
-  assert.equal((await bank.list({})).total, 1);
+  assert.equal((await bank.list({})).total, before - 1);
 });
 
 await test('黑板：能列出、能删，题目不受影响', async () => {
@@ -67,7 +69,7 @@ await test('黑板：能列出、能删，题目不受影响', async () => {
   assert.equal(list.length, 1);
   await migrate.deleteBoard(id);
   assert.equal((await migrate.listBoards()).length, 0);
-  assert.equal((await bank.list({})).total, 1);
+  assert.equal((await bank.list({})).total, 2, '删黑板不影响题库里的两道题');
 });
 
 console.log(`\n通过 ${passed} 项\n`);

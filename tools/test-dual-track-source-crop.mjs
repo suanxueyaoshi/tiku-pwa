@@ -1,7 +1,7 @@
 // 双轨入库守卫：原页切图随草稿确认入库，题库/讲评看到原卷那道题，文字轨只负责搜索组卷。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test, openFresh, auth } from './lib/harness.mjs';
+import { test, openFresh, auth, approveWithTeacherConfirm } from './lib/harness.mjs';
 import * as proof from '../src/modules/proof/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import * as compose from '../src/modules/compose/index.js';
@@ -29,7 +29,7 @@ await test('草稿确认入库：原卷切图 + 页码 + 版面框 + 来源文�
   assert.ok(d, '草稿进了待校对队列');
   assert.equal(d.sourceCrop, CROP, '切图留在草稿上');
 
-  const res = await proof.approve(d.id, {});
+  const res = await approveWithTeacherConfirm(d.id, {});
   const q = await bank.get(res.questionId);
   assert.equal(q.sourceCrop, CROP, '确认后切图进正式题');
   assert.equal(q.sourceCropPage, 1, '切图页码跟着走');

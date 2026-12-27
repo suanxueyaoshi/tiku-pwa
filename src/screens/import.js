@@ -833,16 +833,18 @@ export async function render(el) {
         try {
           const answerKey = Object.fromEntries(answerPairs.map((pair) => [String(pair.no), { answer: pair.answer }]));
           const res = await proof.applyAnswerKey(answerKey, { batchId: selected.batchId });
+          const failed = Array.isArray(res.failed) ? res.failed : [];
           out.innerHTML = `
-            <div class="badge ok">已填入所选来源卷 ${res.filled} 道待校对题</div>
+            <div class="badge ${failed.length ? 'warn' : 'ok'}">已填入所选来源卷 ${res.filled} 道待校对题${failed.length ? `，失败 ${failed.length} 道` : ''}</div>
             ${res.approvedMatched ? `<div class="badge ok" style="margin-left:6px">已更新 ${res.approvedMatched} 道已入库的题</div>` : ''}
             ${res.approvedSkipped ? `<p class="hint" style="margin:6px 0 0">${res.approvedSkipped} 道已入库的题没有可写的小问，已跳过。</p>` : ''}
+            ${failed.length ? `<p class="hint" style="margin:6px 0 0;color:#b42318">以下题目没有写入成功，可稍后重试：${esc(failed.slice(0, 10).map((f) => `第 ${f.no || f.id} 题（${f.reason}）`).join('；'))}${failed.length > 10 ? '…' : ''}</p>` : ''}
             ${res.unmatched.length ? `<p class="hint" style="margin:6px 0 0;color:#8a6100">这 ${res.unmatched.length} 个题号没对上：${esc(res.unmatched.slice(0, 20).join('、'))}${res.unmatched.length > 20 ? '…' : ''}</p>` : ''}
             ${res.ambiguous.length ? `<p class="hint" style="margin:6px 0 0;color:#8a6100">这 ${res.ambiguous.length} 个题号有重复，留给人工确认：${esc(res.ambiguous.slice(0, 12).join('、'))}</p>` : ''}
             <div class="row" style="margin-top:10px"><button class="btn btn-primary" data-go-proof-3>去校对看看</button></div>`;
           out.querySelector('[data-go-proof-3]')?.addEventListener('click', () => goScreen('proof'));
           await refreshStats();
-          toast(`答案已写入所选来源卷：${res.filled} 道`, 4500);
+          toast(`答案写入：成功 ${res.filled} 道${failed.length ? `，失败 ${failed.length} 道` : ''}`, 5000);
         } catch (err) {
           out.innerHTML = `<span class="badge bad">${esc(humanError(err))}</span>`;
         }
@@ -873,10 +875,12 @@ export async function render(el) {
         btn.disabled = true; btn.textContent = '写入中…';
         try {
           const res = await proof.applyAnswers(answerPairs, { updateApproved: !!el.querySelector('[data-answer-approved]')?.checked });
-          out.innerHTML = `<div class="badge ok">已填 ${res.pendingMatched} 道待校对</div>
+          const failed = Array.isArray(res.failed) ? res.failed : [];
+          out.innerHTML = `<div class="badge ${failed.length ? 'warn' : 'ok'}">已填 ${res.pendingMatched} 道待校对${failed.length ? `，失败 ${failed.length} 道` : ''}</div>
+            ${failed.length ? `<p class="hint" style="margin:6px 0 0;color:#b42318">以下题目没有写入成功，可稍后重试：${esc(failed.slice(0, 10).map((f) => `第 ${f.no || f.id} 题（${f.reason}）`).join('；'))}${failed.length > 10 ? '…' : ''}</p>` : ''}
             ${res.unmatched?.length ? `<p class="hint" style="margin:6px 0 0;color:#8a6100">${res.unmatched.length} 个题号没对上</p>` : ''}`;
           await refreshStats();
-          toast(`答案已写入：待校对 ${res.pendingMatched} 道`, 4500);
+          toast(`答案写入：待校对 ${res.pendingMatched} 道${failed.length ? `，失败 ${failed.length} 道` : ''}`, 5000);
         } catch (err) {
           out.innerHTML = `<span class="badge bad">${esc(humanError(err))}</span>`;
         }
@@ -1094,14 +1098,21 @@ export async function render(el) {
           <p class="hint" style="margin:8px 0 0">${(r.warnings ?? []).map((x) => esc(x)).join('<br>')}</p>
           <button class="btn btn-primary" data-manual-draft style="margin-top:10px">存为待录入草稿</button>`;
         out.querySelector('[data-manual-draft]')?.addEventListener('click', async () => {
-          await proof.addDrafts([{
-            stem: '（图片题，待手动录入）',
-            images: r.image ? [r.image] : [],
-            source: `手动补录 · ${file.name}`,
-            sourceText: '自动识别失败，保留原图，等待老师手动录入。',
-          }]);
-          toast('已存为待录入草稿，去「校对」补题干', 6000);
-          await goScreen('proof');
+          try {
+            if (!r.sourceDocId) throw new Error('没有保存到原始文件凭证，不能创建无原件关联的草稿');
+            await proof.addDrafts([{
+              stem: '（图片题，待手动录入）',
+              images: r.image ? [r.image] : [],
+              source: `手动补录 · ${file.name}`,
+              sourceFileName: r.sourceFileName || file.name,
+              sourceDocId: r.sourceDocId,
+              page: r.page ?? 1,
+              sourcePage: r.sourcePage ?? r.page ?? 1,
+              sourceText: '自动识别失败，保留原图原件凭证，等待老师手动录入。',
+            }]);
+            toast('已存为待录入草稿，去「校对」补题干；原件仍可回看', 6000);
+            await goScreen('proof');
+          } catch (err) { toastError(err); }
         });
         return;
       }
@@ -1173,13 +1184,15 @@ export async function render(el) {
           applyKeyBtn.textContent = '写入中…';
           try {
             const res = await proof.applyAnswerKey(r.answerKey ?? {}, { batchId: selected.batchId });
+            const failed = Array.isArray(res.failed) ? res.failed : [];
             const resultEl = out.querySelector('[data-answer-key-result]');
-            resultEl.innerHTML = `<div class="badge ${res.ambiguous.length || res.unmatched.length ? 'warn' : 'ok'}">已补 ${res.filled} 题</div>
+            resultEl.innerHTML = `<div class="badge ${res.ambiguous.length || res.unmatched.length || failed.length ? 'warn' : 'ok'}">已补 ${res.filled} 题${failed.length ? `，失败 ${failed.length} 题` : ''}</div>
+              ${failed.length ? `<p class="hint" style="margin:6px 0 0;color:#b42318">写入失败：${esc(failed.slice(0, 10).map((f) => `第 ${f.no || f.id} 题（${f.reason}）`).join('；'))}${failed.length > 10 ? '…' : ''}</p>` : ''}
               ${res.ambiguous.length ? `<p class="hint" style="margin:6px 0 0;color:#8a6100">重复题号已跳过：${esc(res.ambiguous.join('、'))}</p>` : ''}
               ${res.unmatched.length ? `<p class="hint" style="margin:6px 0 0;color:#8a6100">试卷中没有这些题号：${esc(res.unmatched.join('、'))}</p>` : ''}`;
-            applyKeyBtn.textContent = '已写入所选试卷';
+            applyKeyBtn.textContent = failed.length ? '部分失败，可重试剩余项' : '已写入所选试卷';
             await refreshStats();
-            toast(`答案文件：补到所选试卷 ${res.filled} 题`, 6000);
+            toast(`答案文件：成功 ${res.filled} 题${failed.length ? `，失败 ${failed.length} 题` : ''}`, 6000);
           } catch (err) {
             applyKeyBtn.disabled = false;
             applyKeyBtn.textContent = '重试写入';

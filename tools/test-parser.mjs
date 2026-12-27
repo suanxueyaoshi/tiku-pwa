@@ -102,7 +102,15 @@ await test('草稿：题干里的占位符被清掉，图片挂在题上', async
 
 await test('确认入库：图片跟着进题库', async () => {
   const list = await proof.list();
-  const res = await proof.approve(list[0].id);
+  let res;
+  try {
+    res = await proof.approve(list[0].id);
+  } catch (e) {
+    if (e.code !== 'E_APPROVAL_CONFIRM') throw e;
+    res = await proof.approve(list[0].id, {}, {
+      approval: { ...(e.approval ?? {}), confirmed: true, forced: false, reason: '' },
+    });
+  }
   const q = await data.get('question', res.questionId);
   assert.equal((q.images ?? []).length, 1);
   assert.ok(q.images[0].startsWith('data:image/png'));

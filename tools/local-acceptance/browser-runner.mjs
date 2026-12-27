@@ -121,6 +121,11 @@ async function clickDraftThumb(draftId) {
     "; const b=[...document.querySelectorAll('[data-thumb-strip] [data-draft-id]')].find(x => x.dataset.draftId === id); if(!b) return false; b.click(); return true; })()");
   if (!clicked) throw new Error('draft thumbnail not found for id=' + draftId);
 }
+async function openOriginalSourcePanel() {
+  const opened = await waitFor(() => cdp.evaluate("(() => { const b=document.querySelector('[data-open-original-source]'); if (b) { b.click(); return true; } return Boolean(document.querySelector('[data-original-source-panel]')); })()"), 'original source panel trigger');
+  if (!opened) throw new Error('original source panel trigger not found');
+  await waitFor(() => cdp.evaluate("Boolean(document.querySelector('[data-original-source-panel]'))"), 'original source panel');
+}
 async function offlineDraftRows() {
   return cdp.evaluate("(async () => { const db=await new Promise((resolve,reject)=>{ const r=indexedDB.open('tiku'); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); }); try { return await new Promise((resolve,reject)=>{ const tx=db.transaction(['draft'],'readonly'); const q=tx.objectStore('draft').getAll(); q.onsuccess=()=>resolve(q.result.map(d=>({stem:d.stem,status:d.status}))); q.onerror=()=>reject(q.error); }); } finally { db.close(); } })()");
 }
@@ -226,6 +231,7 @@ try {
   const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
   if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
   await clickDraftThumb(docxDraft.id);
+  await openOriginalSourcePanel();
   const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; const pages=r.querySelectorAll('section.docx').length; if(pages < 2) return null; return {pages,images:r.querySelectorAll('img').length,loadedImages:[...r.querySelectorAll('img')].filter(i=>i.complete&&i.naturalWidth>0).length,tables:r.querySelectorAll('table').length,tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
     'rich DOCX original page preview');
   if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.loadedImages < 1 || richDocx.tables < 1 || !richDocx.tableText || richDocx.math < 1 || !richDocx.formulaText || !richDocx.crossPageText) {
@@ -262,6 +268,7 @@ try {
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after DOCX reload');
   const docxIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
   await clickDraftThumb(docxDraft.id);
+  await openOriginalSourcePanel();
   await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'DOCX original preview after reload');
   const restoredDocx = await cdp.evaluate(docxMapping);
   const restoredMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
@@ -306,6 +313,7 @@ try {
   const pdfIndex = rows.findIndex((d) => d.id === pdfDraftId);
   if (pdfIndex < 0) throw new Error('synthetic PDF draft is missing from review queue');
   await clickDraftThumb(pdfDraftId);
+  await openOriginalSourcePanel();
   const pageOptions = await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.options.length || 0"), 'PDF original page selector');
   if (pageOptions !== 2) throw new Error('PDF original page selector did not expose all pages: ' + pageOptions);
   await cdp.evaluate("(() => { const s=document.querySelector('[data-original-page-picker]'); s.value='2'; s.dispatchEvent(new Event('change',{bubbles:true})); })()");
@@ -321,6 +329,7 @@ try {
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after PDF reload');
   const pdfIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === pdfDraftId);
   await clickDraftThumb(pdfDraftId);
+  await openOriginalSourcePanel();
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.value === '2'"), 'PDF confirmed page after reload');
   pass('PDF original source: all-page navigation, manual page confirmation and reload persistence');
 
@@ -354,6 +363,7 @@ try {
   }
   const offlineDocxIndex = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
   await clickDraftThumb(docxDraft.id);
+  await openOriginalSourcePanel();
   await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'offline DOCX original preview from cached vendor files', 45000);
   pass('service-worker offline reload, IndexedDB recovery and offline Word original preview');
 

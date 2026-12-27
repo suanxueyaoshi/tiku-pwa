@@ -27,7 +27,7 @@ await test('第 1 步：有回收站页，且注册了', async () => {
 await test('第 1 步：删除后能撤销（toastAction + restore）', async () => {
   assert.ok(shellSrc.includes('export function toastAction'));
   assert.ok(bankSrc.includes('toastAction('), '删除没用 toastAction');
-  assert.ok(bankSrc.includes("restore('question'"), '撤销没调 restore');
+  assert.ok(bankSrc.includes('bank.restore(id)'), '撤销没调带索引恢复的 bank.restore');
 });
 
 await test('第 1 步：删→回收站→恢复 真的通', async () => {

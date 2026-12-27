@@ -13,10 +13,26 @@ export const batch = 2;
 
 const DEFAULT_DEDUPE = { duplicate: 95, similar: 80, related: 60, enabled: true, blockExact: false };
 
-function fail(code, message) {
+function fail(code, message, extra = {}) {
   const e = new Error(message);
   e.code = code;
+  Object.assign(e, extra);
   return e;
+}
+
+/** 合并多份编号清单，去重且保持顺序（恢复以完整清单为准，不看已保存的 steps） */
+function uniqueIds(...lists) {
+  const out = [];
+  const seen = new Set();
+  for (const list of lists) {
+    for (const id of list ?? []) {
+      const k = String(id);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
 }
 
 /* ---------------- 归一化与相似度 ---------------- */
@@ -163,28 +179,65 @@ export async function dedupeSettings() {
  * 三档判定：≥95 完全重复 / 80~95 高度相似 / 60~80 疑似同源。
  * 只提示，不拦（除非把 blockExact 打开）。
  */
+/**
+ * 查重候选必须完整：分页读取当前用户能看到的全部题目；读不完整就明确报错，
+ * 绝不把「只查了前 5000 道」包装成完整查重结果。
+ */
+async function allQuestionsForDedupe() {
+  const out = [];
+  const chunk = 5000;
+  let offset = 0;
+  let total = null;
+  try {
+    for (;;) {
+      const page = await data.list('question', { limit: chunk, offset, order: 'updatedAt', desc: false });
+      total = Number(page.total) || 0;
+      out.push(...(page.rows ?? []));
+      if (!page.rows?.length) break;
+      offset += page.rows.length;
+      if (out.length >= total) break;
+      if (out.length > 1000000) break;
+    }
+  } catch (error) {
+    throw fail('E_DEDUPE_INCOMPLETE', `读取完整题库时失败，无法完成查重：${error?.message ?? error}`, { cause: error });
+  }
+  if (total === null || out.length < total) {
+    throw fail('E_DEDUPE_INCOMPLETE', `题库共 ${total ?? '未知'} 道题，本次只完整读取 ${out.length} 道，无法完成查重`);
+  }
+  return out;
+}
+
 export async function similarityCheck(draft, { limit = 3 } = {}) {
   const cfg = await dedupeSettings();
-  if (!cfg.enabled) return { enabled: false, level: 'none', matches: [] };
+  if (!cfg.enabled) return { enabled: false, level: 'none', matches: [], complete: true };
 
   const mine = stemKey(draft);
   // 大题库：先用 SimHash 四段分桶取候选，避免每次入库都全表两两比（O(N) → O(桶)）。
-  // 索引不可用 / 桶里没候选时退回原全量路径，判定结果与老算法逐条一致。
-  let candidates = [];
+  // 索引不可用 / 待补 / 桶被截断 / 桶里没候选时，退回完整分页读取题库；
+  // 读取不完整必须抛出 E_DEDUPE_INCOMPLETE，不能只有前 5000 道还报完整。
+  let candidates = null;
+  let mode = 'index';
+  let indexFallback = false;
   try {
+    const coverage = await search.ensureCoverage();
+    if (coverage && coverage.ok === false) throw new Error('搜索索引仍有待补记录');
     const sh = search.simHash(mine);
-    const lists = await Promise.all(sh.buckets.map((b) => data.byIndex('searchDoc', 'buckets', b, 1000).catch(() => [])));
+    const lists = await Promise.all(sh.buckets.map((b) => data.byIndex('searchDoc', 'buckets', b, 100000)));
+    if (lists.some((list) => (list?.length ?? 0) >= 100000)) throw new Error('查重分桶结果被截断');
     const ids = new Set();
     for (const list of lists) for (const d of list ?? []) if (d?.id && !d.deleted) ids.add(String(d.id));
-    candidates = await data.getMany('question', [...ids]);
-  } catch { candidates = []; }
-  if (!candidates.length) {
-    const { rows } = await data.list('question', { limit: 5000 });
-    candidates = rows;
+    candidates = ids.size ? await data.getMany('question', [...ids]) : [];
+  } catch {
+    candidates = null;
+    indexFallback = true;
+  }
+  if (!candidates || !candidates.length) {
+    candidates = await allQuestionsForDedupe();
+    mode = indexFallback ? 'full-fallback' : 'full';
   }
 
   const scored = candidates
-    .filter((q) => q.id !== draft.id && sameSubject(draft, q))
+    .filter((q) => q && q.id !== draft.id && !q.deleted && sameSubject(draft, q))
     .map((q) => ({ q, score: dice(mine, stemKey(q)) }))
     .filter((x) => x.score >= cfg.related)
     .sort((a, b) => b.score - a.score)
@@ -193,7 +246,7 @@ export async function similarityCheck(draft, { limit = 3 } = {}) {
 
   const top = scored[0]?.score ?? 0;
   const level = top >= cfg.duplicate ? 'duplicate' : top >= cfg.similar ? 'similar' : top >= cfg.related ? 'related' : 'none';
-  return { enabled: true, level, matches: scored, settings: cfg };
+  return { enabled: true, level, matches: scored, settings: cfg, complete: true, mode, scanned: candidates.length };
 }
 
 /** 公共题库内部去重：两两比较，返回重复对（最多 80 对，最多扫 300 道，避免卡死） */
@@ -407,6 +460,14 @@ export function validate(q) {
   return true;
 }
 
+/** 修改已入库题目后同步搜索索引；失败不抛错，返回给调用方并已落待补队列。 */
+async function syncQuestionIndex(id_) {
+  const q = await data.get('question', id_).catch(() => null);
+  if (!q) return '';
+  try { await search.indexQuestion(q); return ''; }
+  catch (error) { return error?.message ?? String(error); }
+}
+
 export async function save(q, { force = false, batchId = null } = {}) {
   validate(q);
   const check = await similarityCheck(q);
@@ -443,15 +504,50 @@ export async function save(q, { force = false, batchId = null } = {}) {
   };
   // 检索快照跟着题目一起落库：题干/标签/学科都按「入库后的最终值」算，别用原始 q（可能没 trim、没归一化学科）
   const res = await data.put('question', { ...clean, search: searchSnapshot(clean) });
-  // 大题库检索：题目写库后立刻增量维护索引文档（旁路写入靠 ensureCoverage 兜底）
-  await search.indexQuestion({ ...clean, id: res.id }).catch(() => {});
-  return { ...res, check };
+  // 大题库检索：题目写库后立刻增量维护索引文档；索引失败不静默吞掉：
+  // search.indexQuestion 会把待补记录落盘，同时把状态返回给调用方/界面提示。
+  let indexPending = false;
+  let indexError = '';
+  try {
+    // 索引文档必须带入库后的真实归属/可见性（写入后数据层才定 ownerId），否则教师本人也搜不到自己的题。
+    const stored = await data.get('question', res.id);
+    await search.indexQuestion(stored ?? {
+      ...clean, id: res.id,
+      ownerId: data.getActor?.()?.id ?? '', visibility: clean.visibility ?? 'private',
+    });
+  } catch (error) {
+    indexPending = true;
+    indexError = error?.message ?? String(error);
+  }
+  return { ...res, check, indexPending, ...(indexPending ? { indexError } : {}) };
 }
 
 export async function remove(id_) {
   const r = await data.remove('question', id_);
-  await search.removeIndex(id_).catch(() => {});
-  return r;
+  let indexPending = false;
+  let indexError = '';
+  try {
+    await search.removeIndex(id_);
+  } catch (error) {
+    indexPending = true;
+    indexError = error?.message ?? String(error);
+  }
+  return { ...r, indexPending, ...(indexPending ? { indexError } : {}) };
+}
+
+/** 从回收站恢复题目：恢复软删并同步重建搜索索引，索引失败记待补并明确返回。 */
+export async function restore(id_) {
+  const r = await data.restore('question', id_);
+  let indexPending = false;
+  let indexError = '';
+  try {
+    const q = await data.get('question', id_);
+    if (q) await search.indexQuestion(q);
+  } catch (error) {
+    indexPending = true;
+    indexError = error?.message ?? String(error);
+  }
+  return { ...r, indexPending, ...(indexPending ? { indexError } : {}) };
 }
 
 /** 提交到公共题库：别人能引用、不能改；原题仍归你（D33） */
@@ -480,7 +576,8 @@ export async function shareToSchool(id_, { force = false } = {}) {
     if (check.level !== 'none') throw fail('E_DUPLICATE_SHARE', check.level === 'duplicate' ? '公共题库里有完全重复的题' : '公共题库里有相似题', { check });
   }
   await data.put('question', { id: id_, visibility: 'school' });
-  return { ok: true };
+  const indexError = await syncQuestionIndex(id_);
+  return { ok: true, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 /** 复制公共题到我的题库：深拷贝，原题不动；新题归当前用户。 */
@@ -506,16 +603,21 @@ export async function copyQuestion(id_) {
     lineageRootId: q.lineageRootId || q.id,
   }));
   const { id } = await data.put('question', clone);
-  // 复制题也是一条新题，必须立即建立独立搜索索引；索引失败仍由覆盖度自检兜底。
-  await search.indexQuestion({ ...clone, id }).catch(() => {});
-  return get(id);
+  // 复制题也是一条新题，必须立即建立独立搜索索引；要带数据层写入后的真实归属。
+  const stored = await data.get('question', id);
+  let indexPending = false;
+  try { await search.indexQuestion(stored ?? { ...clone, id }); }
+  catch { indexPending = true; }
+  const out = stored ?? await get(id);
+  return indexPending ? { ...out, indexPending: true } : out;
 }
 
 export async function unshare(id_) {
   const q = await get(id_);
   if (q.ownerId !== (await auth.session())?.user?.id) throw fail('E_FORBIDDEN', '只能改自己的题');
   await data.put('question', { id: id_, visibility: 'private' });
-  return { ok: true };
+  const indexError = await syncQuestionIndex(id_);
+  return { ok: true, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 /** 公共题库显示共享人：只读 user 表里的名字，不暴露账号。 */
@@ -541,7 +643,8 @@ export async function markSuperseded(oldId, newId) {
   if (!newId || newId === oldId) throw fail('E_VALIDATION', '替代题号不能为空');
   await get(newId);
   await data.put('question', { id: oldId, supersededBy: newId, supersededAt: Date.now() });
-  return { ok: true };
+  const indexError = await syncQuestionIndex(oldId);
+  return { ok: true, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 /** 管理员：公共题库反馈箱 */
@@ -633,7 +736,8 @@ export async function applyAnswer(id_, { answer = '', solution = '', source = 'm
     ...(review ? { answerReview: review } : {}),
   } : p);
   await data.put('question', { id: id_, parts });
-  return { ok: true };
+  const indexError = await syncQuestionIndex(id_);
+  return { ok: true, ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 export function describe() {
@@ -742,14 +846,16 @@ export async function retire(id_) {
   const q = await get(id_);
   if (!q) throw fail('E_NOT_FOUND', '找不到这道题');
   await data.put('question', { id: id_, stage: 'retired' });
-  return { ok: true, stage: 'retired' };
+  const indexError = await syncQuestionIndex(id_);
+  return { ok: true, stage: 'retired', ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 export async function unretire(id_) {
   const q = await get(id_);
   if (!q) throw fail('E_NOT_FOUND', '找不到这道题');
   await data.put('question', { id: id_, stage: 'active' });
-  return { ok: true, stage: 'active' };
+  const indexError = await syncQuestionIndex(id_);
+  return { ok: true, stage: 'active', ...(indexError ? { indexPending: true, indexError } : {}) };
 }
 
 /** 把题挂到教材章节（path 为空 = 取消） */
@@ -769,13 +875,28 @@ export function missingFields(q) {
   return out;
 }
 
-/** 某批次的所有题（先由索引按 batchId 取题号，再批量取全文） */
+/**
+ * 某批次的所有题。
+ * 批量撤回必须拿完整清单；不再依赖可能缺失/待补的检索索引，改为分页读取当前可见题库后按 batchId 过滤。
+ */
 export async function listByBatch(batchId) {
-  const ids = await search.candidateIds({ filters: { batchId }, limit: 100000 }).catch(() => null);
-  const rows = ids === null
-    ? (await data.list('question', { limit: 100000 })).rows
-    : await data.getMany('question', ids);
-  return rows.filter((r) => r.batchId === batchId);
+  const out = [];
+  const chunk = 5000;
+  let offset = 0;
+  let total = null;
+  for (;;) {
+    const page = await data.list('question', { limit: chunk, offset, order: 'updatedAt', desc: false });
+    total = Number(page.total) || 0;
+    out.push(...(page.rows ?? []));
+    if (!page.rows?.length) break;
+    offset += page.rows.length;
+    if (out.length >= total) break;
+    if (out.length > 1000000) throw fail('E_BATCH_INCOMPLETE', '题库记录过多，未能在安全上限内完整读取批次清单；已停止批量撤回');
+  }
+  if (total !== null && out.length < total) {
+    throw fail('E_BATCH_INCOMPLETE', `题库共 ${total} 道题，本次只读到 ${out.length} 道，无法确认整批范围；已停止批量撤回`);
+  }
+  return out.filter((r) => String(r.batchId ?? '') === String(batchId ?? ''));
 }
 
 /** 最近的批次（按时间倒序，带条数）—— 只看轻量索引文档 */
@@ -793,10 +914,70 @@ export async function recentBatches() {
   return [...map.values()].sort((a, b) => b.at - a.at);
 }
 
-/** 整批撤回（进回收站，可恢复） */
+/**
+ * 回滚一次已开始但未完成的整批撤回；无论来自函数内 catch 还是浏览器中断后的恢复，
+ * 都走同一套幂等逻辑：按操作开始时的完整 ids 清单逐题核对实际状态，
+ * 把本次操作删除的题恢复回题库；索引失败一律写待补记录，绝不静默忽略。
+ */
+async function rollbackBatchRemove(op, steps = [], indexPending = []) {
+  const pending = [...(indexPending ?? [])];
+  const restored = [];
+  const failed = [];
+  // 完整 ids 清单是先于任何 data.remove 持久化的；不能只依赖 steps（可能正好断在 saveOperation 前）
+  const allIds = uniqueIds(op?.ids ?? [], steps).reverse();
+  const originals = new Map((op?.originals ?? []).map((o) => [String(o.id), o]));
+  const trashed = new Map((await data.trash('question').catch(() => [])).map((r) => [String(r.id), r]));
+  for (const id of allIds) {
+    const original = originals.get(id);
+    // 只恢复本次操作开始时仍有效的题目，绝不误恢复操作前就已删除的题目
+    if (original && original.deleted !== false) continue;
+    try {
+      if (trashed.has(id)) {
+        // data.get 会隐藏软删记录，恢复必须直接走 data.restore（内部读原始行）；
+        // 已恢复或记录不存在时抛 E_NOT_FOUND，按幂等成功处理。
+        try { await data.restore('question', id); }
+        catch (error) { if (error?.code !== 'E_NOT_FOUND') throw error; }
+      }
+      restored.push(id);
+      const q = await data.get('question', id).catch(() => null);
+      if (q) {
+        try { await search.indexQuestion(q); }
+        catch (indexError) {
+          const reason = indexError?.message ?? String(indexError);
+          pending.push({ id, reason, stage: 'rollback-index' });
+          await search.queuePendingIndex(id, 'upsert', reason).catch(() => {});
+        }
+      }
+    } catch (error) {
+      failed.push({ id, message: error?.message ?? String(error) });
+      await search.queuePendingIndex(id, 'upsert', error?.message ?? String(error)).catch(() => {});
+      pending.push({ id, reason: error?.message ?? String(error), stage: 'rollback-restore' });
+    }
+  }
+  const status = failed.length ? 'needs_recovery' : 'failed';
+  await data.saveOperation({
+    ...op,
+    steps: [...(op?.steps ?? [])],
+    status,
+    restoredIds: restored,
+    indexPending: pending,
+    rollbackErrors: failed,
+    rolledBackAt: Date.now(),
+  }).catch(() => {});
+  return { restored, failed, indexPending: pending, status };
+}
+
+/** 整批撤回（进回收站，可恢复）：先持久化完整题目清单与原始状态，再逐题执行，中断可识别恢复。 */
 export async function removeBatch(batchId) {
   const rows = await listByBatch(batchId);
-  // 先检查整批所有题的实时引用，再开始删除。不能删到一半才发现某题被引用。
+  if (!rows.length) return { removed: 0 };
+  const me = data.getActor();
+  if (!me?.id) throw fail('E_AUTH', '请先登录');
+  // 整批预检查：归属、引用、隐藏引用。任何一道不满足就整批停止，绝不先删前面几道。
+  const notOwned = rows.filter((r) => me.role !== 'admin' && r.ownerId !== me.id);
+  if (notOwned.length) {
+    throw fail('E_FORBIDDEN', `本批有 ${notOwned.length} 道题不属于当前账号，整批撤回已停止，没有删除任何题目。`);
+  }
   const blocked = [];
   for (const r of rows) {
     const refs = await data.references('question', r.id);
@@ -810,13 +991,89 @@ export async function removeBatch(batchId) {
     const hidden = hiddenCount ? '其中还有题目被其他老师的私有内容使用。' : '';
     throw fail('E_BATCH_REFERENCED', `本批有 ${blocked.length} 道题仍被使用，整批撤回已停止，没有删除任何题目。${details}${hidden}`);
   }
-  let n = 0;
-  for (const r of rows) {
-    await data.remove('question', r.id);
-    await search.removeIndex(r.id).catch(() => {});
-    n++;
+
+  // 先落持久化操作记录：完整题目清单与原始状态必须先于任何一道 data.remove。
+  const op = await data.startOperation({
+    type: 'batch-remove',
+    batchId,
+    actorId: me.id,
+    ids: rows.map((r) => r.id),
+    originals: rows.map((r) => ({
+      id: r.id, deleted: false, deletedAt: null,
+      batchId: r.batchId ?? null, ownerId: r.ownerId ?? null,
+    })),
+    steps: [],
+  });
+  const removed = [];
+  const indexPending = [];
+  try {
+    for (const r of rows) {
+      // 每改一道题之前先写明当前待执行步骤
+      await data.saveOperation({ ...op, steps: [...removed], indexPending: [...indexPending], currentStep: { id: r.id, action: 'remove' } });
+      await data.remove('question', r.id);
+      removed.push(r.id);
+      await data.saveOperation({ ...op, steps: [...removed], indexPending: [...indexPending], currentStep: null });
+      try { await search.removeIndex(r.id); }
+      catch (error) {
+        // search.removeIndex 内部已写 searchIndexPending；这里再记入批次记录，双保险。
+        const reason = error?.message ?? String(error);
+        indexPending.push({ id: r.id, reason, stage: 'remove-index' });
+        await search.queuePendingIndex(r.id, 'remove', reason).catch(() => {});
+        await data.saveOperation({ ...op, steps: [...removed], indexPending: [...indexPending] });
+      }
+    }
+    await data.finishOperation(op.id, 'done', { removed: removed.length, indexPending });
+    return { removed: removed.length, ...(indexPending.length ? { indexPending } : {}), operationId: op.opId };
+  } catch (error) {
+    const rollback = await rollbackBatchRemove(op, removed, indexPending);
+    if (rollback.failed.length) {
+      throw fail('E_BATCH_ROLLBACK', `整批撤回中断，且有 ${rollback.failed.length} 道题没有恢复成功；请核对回收站和题库`, {
+        cause: error, rollbackErrors: rollback.failed, removedIds: [...removed],
+        indexPending: rollback.indexPending, operationId: op.opId,
+      });
+    }
+    if (error && typeof error === 'object') error.operationId = op.opId;
+    throw error;
   }
-  return { removed: n };
+}
+
+/** 重新打开页面后识别并恢复一次被中断的整批撤回（幂等，可对同一记录重复调用）。 */
+export async function recoverBatchRemove(op) {
+  if (!op || op.type !== 'batch-remove') return { ok: false, reason: '不是整批撤回操作记录' };
+  if (op.status === 'done') return { ok: true, operationId: op.opId, restored: [], alreadyDone: true };
+  const rollback = await rollbackBatchRemove(op, op.steps ?? [], op.indexPending ?? []);
+  if (!rollback.failed.length) {
+    // 搜索索引仍需补写时不标记完全完成，留下可重试记录，等下次恢复再核对
+    await search.flushPendingIndex().catch(() => null);
+    const pending = (await search.pendingIndexItems().catch(() => []))
+      .filter((x) => uniqueIds(op.ids ?? [], op.steps ?? []).includes(String(x.questionId)));
+    if (pending.length) {
+      await data.saveOperation({
+        ...op, status: 'needs_recovery', recovered: true,
+        restoredIds: rollback.restored, indexPending: rollback.indexPending, pendingIndex: pending,
+      }).catch(() => {});
+      return {
+        ok: false, operationId: op.opId, recovered: true, batchId: op.batchId,
+        restored: rollback.restored, failed: [], indexPending: rollback.indexPending,
+        pendingIndex: pending, status: 'needs_recovery',
+      };
+    }
+    await data.finishOperation(op.id, 'done', {
+      recovered: true,
+      restoredIds: rollback.restored,
+      indexPending: rollback.indexPending,
+    }).catch(() => {});
+  }
+  return {
+    ok: !rollback.failed.length,
+    operationId: op.opId,
+    recovered: true,
+    batchId: op.batchId,
+    restored: rollback.restored,
+    failed: rollback.failed,
+    indexPending: rollback.indexPending,
+    status: rollback.failed.length ? 'needs_recovery' : 'done',
+  };
 }
 /* ---------------- 按知识点抽题 ---------------- */
 

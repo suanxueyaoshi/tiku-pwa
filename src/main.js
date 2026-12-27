@@ -1,6 +1,7 @@
 // 入口：挂外壳、注册屏幕、按会话决定进哪一屏
 // 原则：任何一处坏了，也要把错误显示在页面上，绝不白屏。
-import { mount, registerScreen, goScreen, initialScreen } from './modules/shell/index.js';
+import { mount, registerScreen, goScreen, initialScreen, toast } from './modules/shell/index.js';
+import * as recovery from './modules/recovery/index.js';
 import * as auth from './modules/auth/index.js';
 import * as data from './modules/data/index.js';
 import * as account from './modules/account/index.js';
@@ -161,6 +162,16 @@ try {
 
   const s = await auth.session().catch(() => null);
   if (s) await account.restoreFullBankView().catch(() => {});
+  // 中断恢复：浏览器中途关闭/刷新后，按持久化操作记录回滚未完成的整批撤回、移交与档案操作。
+  try {
+    const rec = await recovery.recoverPendingOperations();
+    const notice = recovery.recoveryNotice(rec);
+    if (notice) toast(notice, 6000);
+    window.__tikuRecoverySummary = rec;
+  } catch (recError) {
+    console.error('中断恢复失败', recError);
+    toast('检测到上次中断，但自动恢复未完成，请核对回收站、归属与待补索引', 8000);
+  }
   // URL hash 优先；没有 hash 时按角色落到默认页
   const defaultScreen = !s ? 'login' : s.role === 'student' ? 'student-home' : 'bank';
   await goScreen((await initialScreen()) || defaultScreen);

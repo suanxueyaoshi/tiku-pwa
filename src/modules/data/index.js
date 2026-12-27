@@ -37,6 +37,16 @@ const REFERENCES = {
     // 旧题标记了 supersededBy 时，新题仍是它的有效替代目标。
     { table: 'question', field: 'supersededBy' },
   ],
+  // 材料记录仍被草稿或正式题目引用时不能删，避免材料题主从关系断链。
+  material: [
+    { table: 'draft', field: 'materialId' },
+    { table: 'question', field: 'materialId' },
+  ],
+  // 原始文件仍被草稿或正式题目回指时不能当垃圾清掉。
+  sourceDoc: [
+    { table: 'draft', field: 'sourceDocId' },
+    { table: 'question', field: 'sourceDocId' },
+  ],
 };
 
 /** 归"人"的表：写的时候强制把 ownerId 改成当前身份 */
@@ -45,9 +55,10 @@ const OWNED = new Set(['question', 'material', 'paper', 'paperArchive', 'paperVe
 let adapter = null;
 let actor = { id: null, role: 'guest', name: '未登录' };
 
-function fail(code, message) {
+function fail(code, message, extra = {}) {
   const e = new Error(message);
   e.code = code;
+  Object.assign(e, extra);
   return e;
 }
 
@@ -55,6 +66,21 @@ function uid(prefix) {
   const t = Date.now().toString(36);
   const r = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${t}${r}`;
+}
+
+/** 合并多份编号清单，去重且保持顺序 */
+function uniqueIds(...lists) {
+  const out = [];
+  const seen = new Set();
+  for (const list of lists) {
+    for (const id of list ?? []) {
+      const k = String(id);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
 }
 
 /* ---------------- 身份（临时由外壳注入；批 1 后期交给 auth） ---------------- */
@@ -114,6 +140,25 @@ function canSee(row, table) {
   if (table === 'attempt' && (actor.role === 'teacher' || actor.role === 'admin')) return true;
   if (row.visibility === 'school') return true;
   return false;
+}
+
+/** 这些系统表只能走受控业务入口；通用物理删除一律拒绝（备份恢复用 force 管理员通道）。 */
+const PROTECTED_SYSTEM_HARD_DELETE = new Set([
+  'user', 'class', 'settings', 'audit', 'ledger', 'shareToken', 'questionFeedback', 'searchDoc',
+]);
+
+/** 写权限：自己的数据；最高权限管理员可管理全部；系统表沿用原有受控入口。 */
+function canWriteRow(row, table) {
+  if (!OWNED.has(table)) return true;
+  if (!actor.id) return false;
+  if (actor.role === 'admin') return true;
+  return Boolean(row) && row.ownerId === actor.id;
+}
+
+function assertWrite(table, row, action = '修改') {
+  if (OWNED.has(table) && !canWriteRow(row, table)) {
+    throw fail('E_FORBIDDEN', `只有数据所有者或最高权限管理员能${action}这条数据`);
+  }
 }
 
 function matches(row, where = {}) {
@@ -232,12 +277,25 @@ export async function put(table, obj) {
     rev: (base?.rev ?? 0) + 1,
     createdAt: base?.createdAt ?? now,
     updatedAt: now,
-    deleted: obj.deleted ?? base?.deleted ?? false,
-    deletedAt: obj.deletedAt ?? base?.deletedAt ?? null,
+    deleted: obj.deleted !== undefined ? obj.deleted : (base?.deleted ?? false),
+    deletedAt: obj.deletedAt !== undefined ? obj.deletedAt : (base?.deletedAt ?? null),
   };
 
+  if (table === 'user' && base) {
+    const removingActiveAdmin = base.role === 'admin' && base.status !== 'disabled' && !base.deleted && (
+      (obj.role && obj.role !== 'admin') || obj.status === 'disabled' || obj.deleted === true
+    );
+    if (removingActiveAdmin) {
+      if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能降级或停用管理员账号');
+      const users = await a.all('user');
+      const otherAdmins = users.filter((u) => u.id !== base.id && u.role === 'admin' && u.status !== 'disabled' && !u.deleted).length;
+      if (!otherAdmins) throw fail('E_FORBIDDEN', '不能降级或停用最后一个管理员');
+    }
+  }
   if (OWNED.has(table)) {
     if (!actor.id) throw fail('E_AUTH', '请先登录再写数据');
+    // 已有记录必须由所有者或最高权限管理员修改；不能凭知道 ID 覆盖别人的题/草稿。
+    if (base) assertWrite(table, base, '修改');
     // 服务端/地基服务写死归属：调用方传什么都不算
     row.ownerId = base?.ownerId ?? actor.id;
     if (!row.visibility) row.visibility = 'private';
@@ -293,6 +351,15 @@ export async function hasHiddenReferences(table, id_) {
 /** 软删；被引用时返回 references 提醒，保留现有题目引用数据。 */
 export async function remove(table, id_) {
   const row = await get(table, id_);
+  if (table === 'user') {
+    if (actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有管理员能删除账号');
+    if (row.role === 'admin' && row.status !== 'disabled') {
+      const users = await need().all('user');
+      const otherAdmins = users.filter((u) => u.id !== row.id && u.role === 'admin' && u.status !== 'disabled' && !u.deleted).length;
+      if (!otherAdmins || row.id === actor.id) throw fail('E_FORBIDDEN', '不能删除自己或最后一个管理员');
+    }
+  }
+  assertWrite(table, row, '删除');
   const info = await referenceInfoOf(table, id_);
   if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '这道题仍被其他老师的私有内容使用。为避免影响对方的讲义或试卷，暂时不能删除。');
   const refs = info.refs;
@@ -304,6 +371,7 @@ export async function remove(table, id_) {
 export async function restore(table, id_) {
   const raw = await need().get(table, id_);
   if (!raw || !raw.deleted || !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
+  assertWrite(table, raw, '恢复');
   const next = { ...raw, deleted: false, deletedAt: null, updatedAt: Date.now(), rev: (raw.rev ?? 0) + 1 };
   await need().put(table, next);
   return { ok: true };
@@ -312,20 +380,282 @@ export async function restore(table, id_) {
 /** 回收站（含已删） */
 export async function trash(table) {
   const all = await need().all(table);
-  return all.filter((r) => r.deleted && canSee(r, table)).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+  // 普通教师只看到自己删掉的题；最高权限管理员可看全部回收站记录。
+  return all
+    .filter((r) => r.deleted && canSee(r, table) && (!OWNED.has(table) || canWriteRow(r, table)))
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+}
+
+/* ---------------- 持久化批次操作记录（中断恢复的唯一依据） ----------------
+ * 存在 settings 表里（键前缀 op:），不新增 object store，因此老库无需额外升级。
+ * 每一步真实落盘之后立刻更新记录；浏览器中途关闭/刷新后，重新打开能识别
+ * running / needs_recovery 状态，并按记录把已做的步骤安全回滚，绝不留下
+ * 「半批换归属 / 半批删除 / 一边有一边没有」且系统无提示的状态。
+ */
+const OP_PREFIX = 'op:';
+
+export async function getOperation(id) {
+  const key = String(id ?? '').startsWith(OP_PREFIX) ? String(id) : OP_PREFIX + String(id);
+  const row = await need().get('settings', key).catch(() => null);
+  return row && row.kind === 'operation' ? row : null;
+}
+
+export async function listOperations({ type = null, status = null } = {}) {
+  const rows = await need().all('settings');
+  return rows
+    .filter((r) => r && r.kind === 'operation' && !r.deleted)
+    .filter((r) => !type || r.type === type)
+    .filter((r) => !status || (Array.isArray(status) ? status.includes(r.status) : r.status === status))
+    .sort((a, b) => (Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0)));
+}
+
+export async function startOperation({ type, ...payload }) {
+  if (!type) throw fail('E_VALIDATION', '操作记录缺少类型');
+  const opId = `op_${type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const record = {
+    id: OP_PREFIX + opId,
+    opId,
+    kind: 'operation',
+    type,
+    status: 'running',
+    actorId: actor.id,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    steps: [],
+    indexPending: [],
+    ...payload,
+  };
+  await need().put('settings', record);
+  return record;
+}
+
+export async function saveOperation(record) {
+  if (!record?.id) throw fail('E_VALIDATION', '操作记录缺少 id');
+  // 深拷贝：与 IndexedDB 的结构化克隆一致，避免内存适配器里数组引用被后续步骤原地改写
+  const next = JSON.parse(JSON.stringify({ ...record, kind: 'operation', updatedAt: Date.now() }));
+  await need().put('settings', next);
+  return next;
+}
+
+export async function finishOperation(id, status = 'done', extra = {}) {
+  const key = String(id ?? '').startsWith(OP_PREFIX) ? String(id) : OP_PREFIX + String(id);
+  const row = await need().get('settings', key).catch(() => null);
+  if (!row) return null;
+  return saveOperation({ ...row, ...extra, status, finishedAt: Date.now() });
+}
+
+/** 与 search 模块共用同一待补索引键（settings.searchIndexPending），避免循环依赖。 */
+const PENDING_INDEX_KEY = 'searchIndexPending';
+
+async function queueIndexPendingDirect(questionId, action = 'upsert', reason = '') {
+  if (!questionId) return [];
+  const row = await need().get('settings', PENDING_INDEX_KEY).catch(() => null);
+  const items = Array.isArray(row?.items) ? row.items.filter((x) => String(x.questionId) !== String(questionId)) : [];
+  items.push({
+    questionId: String(questionId),
+    action: action === 'remove' ? 'remove' : 'upsert',
+    reason: String(reason ?? '').slice(0, 300),
+    at: Date.now(),
+    attempts: 0,
+  });
+  await need().put('settings', { ...(row ?? {}), id: PENDING_INDEX_KEY, items, updatedAt: Date.now() });
+  return items;
+}
+
+/**
+ * 同步检索索引的归属并复核一致性，避免移交/恢复后教师自己的搜索视图与题库归属不一致。
+ * 同步失败或仍有不一致时写入明确的待恢复记录；strict=true 时抛 E_TRANSFER_INDEX，
+ * 调用方不得把移交标记为完全完成。
+ */
+async function syncSearchDocOwner(table, ids, ownerId, { strict = true } = {}) {
+  if (table !== 'question' || !ids?.length) return { synced: [], pending: [], errors: [] };
+  const set = new Set(ids.map(String));
+  const docs = await need().all('searchDoc').catch(() => []);
+  const errors = [];
+  const synced = [];
+  const pending = [];
+  const recordPending = async (id, reason) => {
+    pending.push({ id: String(id), reason });
+    await queueIndexPendingDirect(id, 'upsert', reason);
+  };
+  for (const doc of docs) {
+    if (!doc || !set.has(String(doc.id)) || doc.ownerId === ownerId) continue;
+    try {
+      await need().put('searchDoc', { ...doc, ownerId, updatedAt: Date.now() });
+      synced.push(doc.id);
+    } catch (error) {
+      const reason = error?.message ?? String(error);
+      errors.push({ id: doc.id, message: reason });
+      await recordPending(doc.id, `移交索引归属同步失败：${reason}`);
+    }
+  }
+  // 逐题复核：搜索索引归属必须与目标归属一致，否则留下可重试的待补记录
+  const finalDocs = await need().all('searchDoc').catch(() => []);
+  const byId = new Map(finalDocs.map((d) => [String(d.id), d]));
+  for (const id of set) {
+    const doc = byId.get(id);
+    if (doc && doc.ownerId !== ownerId) {
+      const reason = `移交后搜索索引归属不一致（索引 ownerId=${doc.ownerId ?? ''}，应为 ${ownerId}）`;
+      if (!pending.some((p) => String(p.id) === String(id))) await recordPending(id, reason);
+    }
+  }
+  if (strict && (errors.length || pending.length)) {
+    const e = new Error(`移交后搜索索引归属同步未完成（${pending.length} 条待恢复）`);
+    e.code = 'E_TRANSFER_INDEX';
+    e.indexPending = pending;
+    throw e;
+  }
+  return { synced, pending, errors };
 }
 
 /**
  * 移交归属：只改 ownerId，**不把内容交出来**。
  * 这样管理员能"移交"别人离职后的题库，但仍然看不到内容（D34 / D52）。
+ * 整批移交先落持久化操作记录，再逐条写入；无论运行中途抛错还是浏览器被关闭，
+ * 重新打开都能通过 recoverTransferOperation 识别并把已改归属的记录退回原教师。
+ * 搜索索引归属同步必须核验，未确认一致不得标记操作完全完成。
+ * 管理员/开发者沿用最高权限 admin 身份，权限不降级。
  */
 export async function transferOwner(table, fromId, toId) {
-  const all = await need().all(table);
-  const targets = all.filter((r) => r.ownerId === fromId);
-  for (const r of targets) {
-    await need().put(table, { ...r, ownerId: toId, updatedAt: Date.now(), rev: (r.rev ?? 0) + 1 });
+  if (!actor.id || actor.role !== 'admin') {
+    throw fail('E_FORBIDDEN', '只有最高权限管理员能执行数据移交');
   }
-  return { table, moved: targets.length };
+  if (!STORES.includes(table)) throw fail('E_VALIDATION', '不支持移交这张表');
+  if (!fromId || !toId) throw fail('E_VALIDATION', '移交双方不能为空');
+  if (fromId === toId) throw fail('E_VALIDATION', '移交对象不能是本人');
+  const all = await need().all(table);
+  const targets = all.filter((r) => r.ownerId === fromId && !r.deleted);
+  if (!targets.length) return { table, moved: 0 };
+
+  // 先写操作记录；记录写不进去就不开始改任何一条归属。
+  const op = await startOperation({
+    type: 'transfer-owner',
+    table, fromId, toId,
+    ids: targets.map((r) => r.id),
+    originals: targets.map((r) => ({ id: r.id, ownerId: r.ownerId, rev: r.rev ?? 0 })),
+    indexSynced: [],
+    indexPending: [],
+  });
+
+  const written = [];
+  let indexInfo = { synced: [], pending: [], errors: [] };
+  try {
+    for (const r of targets) {
+      await saveOperation({ ...op, steps: [...written], currentStep: { id: r.id, action: 'transfer-owner' } });
+      const next = { ...r, ownerId: toId, updatedAt: Date.now(), rev: (r.rev ?? 0) + 1 };
+      await need().put(table, next);
+      written.push(next.id);
+      await saveOperation({ ...op, steps: [...written], currentStep: null });
+    }
+    // 搜索索引归属同步失败不能被吞掉；未确认一致就不标记完全完成
+    indexInfo = await syncSearchDocOwner(table, written, toId, { strict: true });
+    await finishOperation(op.id, 'done', {
+      moved: written.length, indexSynced: indexInfo.synced, indexPending: [],
+    });
+    return { table, moved: targets.length, operationId: op.opId, indexSynced: indexInfo.synced.length };
+  } catch (error) {
+    // 中途失败：按完整原始清单逐条退回已改归属的记录，并把未恢复项留在操作记录里供重启后识别。
+    const rollbackErrors = [];
+    for (const original of op.originals) {
+      try {
+        const cur = await need().get(table, original.id).catch(() => null);
+        if (cur && cur.ownerId === toId) {
+          await need().put(table, { ...cur, ownerId: original.ownerId, rev: (cur.rev ?? 0) + 1, updatedAt: Date.now() });
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push({ id: original.id, message: rollbackError?.message ?? String(rollbackError) });
+      }
+    }
+    const okIds = op.ids.filter((id) => !rollbackErrors.some((e) => String(e.id) === String(id)));
+    let indexRecovery = { synced: [], pending: [], errors: [] };
+    try {
+      indexRecovery = await syncSearchDocOwner(table, okIds, fromId, { strict: false });
+    } catch (indexError) {
+      indexRecovery.pending.push({ id: '', reason: indexError?.message ?? String(indexError) });
+    }
+    const rawPending = [
+      ...(Array.isArray(error?.indexPending) ? error.indexPending : []),
+      ...(indexInfo.pending ?? []),
+      ...(indexRecovery.pending ?? []),
+    ];
+    const seenPending = new Set();
+    const pending = rawPending.filter((x) => {
+      const k = String(x?.id ?? '');
+      if (!k || seenPending.has(k)) return false;
+      seenPending.add(k);
+      return true;
+    });
+    for (const item of rollbackErrors) {
+      pending.push({ id: item.id, reason: `移交回滚失败：${item.message}` });
+      await queueIndexPendingDirect(item.id, 'upsert', `移交回滚失败：${item.message}`).catch(() => {});
+    }
+    const unresolved = rollbackErrors.length || pending.length || error?.code === 'E_TRANSFER_INDEX';
+    await saveOperation({
+      ...op,
+      status: unresolved ? 'needs_recovery' : 'failed',
+      error: { code: error?.code ?? '', message: error?.message ?? String(error) },
+      rollbackErrors,
+      movedIds: [...written],
+      indexPending: pending,
+      indexSynced: indexRecovery.synced,
+    });
+    if (rollbackErrors.length) {
+      throw fail('E_TRANSFER_ROLLBACK', `移交过程中发生错误，且 ${rollbackErrors.length} 条归属恢复失败；请核对数据归属后再重试`, {
+        cause: error, rollbackErrors, movedIds: [...written], indexPending: pending, operationId: op.opId,
+      });
+    }
+    if (error && typeof error === 'object') error.operationId = op.opId;
+    throw error;
+  }
+}
+
+/** 刷新/重开后恢复一次中断的移交：按完整清单退回已改归属，并再次核对题目与搜索索引归属，绝不删题。 */
+export async function recoverTransferOperation(op) {
+  if (!op || op.type !== 'transfer-owner') return { ok: false, reason: '不是移交操作记录' };
+  if (op.status === 'done') return { ok: true, operationId: op.opId, restored: [], alreadyDone: true };
+  if (!actor.id || actor.role !== 'admin') {
+    return { ok: false, operationId: op.opId, code: 'E_FORBIDDEN', reason: '只有最高权限管理员能恢复移交' };
+  }
+  const { table, fromId, toId } = op;
+  const originals = Array.isArray(op.originals) ? op.originals : [];
+  const allIds = uniqueIds(op.ids ?? [], originals.map((o) => o.id), op.steps ?? []);
+  const originalMap = new Map(originals.map((o) => [String(o.id), o]));
+  const restored = [];
+  const failed = [];
+  for (const id of allIds) {
+    const original = originalMap.get(String(id));
+    if (!original) { failed.push({ id, message: '缺少原始归属记录，无法确认恢复' }); continue; }
+    const cur = await need().get(table, id).catch(() => null);
+    if (!cur) { failed.push({ id, message: '记录不存在，无法确认归属' }); continue; }
+    if (cur.ownerId === original.ownerId) { restored.push(id); continue; }  // 已恢复或从未改到，幂等
+    if (cur.ownerId !== toId) {
+      failed.push({ id, message: `归属异常（当前 ${cur.ownerId ?? ''}，预期 ${toId} 或 ${original.ownerId}），需人工核对` });
+      continue;
+    }
+    try {
+      await need().put(table, { ...cur, ownerId: original.ownerId, rev: (cur.rev ?? 0) + 1, updatedAt: Date.now() });
+      restored.push(id);
+    } catch (error) {
+      failed.push({ id, message: error?.message ?? String(error) });
+    }
+  }
+  // 恢复后再次核对题目与搜索索引归属；不一致或写入失败都留下明确待恢复记录
+  const okIds = allIds.filter((id) => !failed.some((f) => String(f.id) === String(id)));
+  let indexInfo = { synced: [], pending: [], errors: [] };
+  try {
+    indexInfo = await syncSearchDocOwner(table, okIds, fromId, { strict: false });
+  } catch (indexError) {
+    indexInfo.pending.push({ id: '', reason: indexError?.message ?? String(indexError) });
+  }
+  const status = failed.length || indexInfo.pending.length ? 'needs_recovery' : 'done';
+  await saveOperation({
+    ...op, status, recovered: true, restoredIds: restored, failed,
+    indexSynced: indexInfo.synced, indexPending: indexInfo.pending, recoveredAt: Date.now(),
+  });
+  return {
+    ok: status === 'done', operationId: op.opId, recovered: true, restored, failed,
+    indexSynced: indexInfo.synced, indexPending: indexInfo.pending, status,
+  };
 }
 
 /* ---------------- 事务 ---------------- */
@@ -427,10 +757,15 @@ export async function hardPut(table, row) {
 export async function hardDelete(table, id_, { force = false } = {}) {
   const raw = await need().get(table, id_);
   if (force && actor.role !== 'admin') throw fail('E_FORBIDDEN', '只有最高权限管理员能执行强制清理');
+  if (!force && PROTECTED_SYSTEM_HARD_DELETE.has(table)) {
+    throw fail('E_FORBIDDEN', '系统表不能通过通用接口物理删除，请使用对应的受控业务入口');
+  }
   if (raw && !force && !canSee(raw, table)) throw fail('E_NOT_FOUND', '没有这条数据');
   if (raw && !force) {
+    // 普通教师不能永久删掉别人的共享题。
+    assertWrite(table, raw, '永久删除');
     const info = await referenceInfoOf(table, id_);
-    if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '这道题仍被其他老师的私有内容使用，不能永久删除。');
+    if (info.hidden) throw fail('E_REFERENCED_HIDDEN', '仍被其他老师的私有内容引用，不能永久删除。');
     if (info.refs.length) {
       const summary = info.refs.map((r) => `${r.table}（${r.count} 处）`).join('、');
       throw fail('E_REFERENCED', `这条数据仍被引用，不能永久删除：${summary}`);

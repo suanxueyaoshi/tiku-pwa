@@ -58,8 +58,9 @@ await test('2026-11-18：补答案页可删当前题，走回收站 + 确认 + �
   // 撤销：回收站恢复 + 重新拉队列
   assert.match(s, /toastAction\(/);
   assert.match(s, /label: '撤销'/);
-  assert.match(s, /restore\('question', q\.id\)/);
-  assert.match(s, /await load\(\);\s*toast\('已恢复'\)/, '撤销后重新拉队列，恢复的题要出现');
+  assert.match(s, /bank\.restore\(q\.id\)/, '撤销必须走带索引恢复的 bank.restore');
+  assert.match(s, /await load\(\);/, '撤销后重新拉队列');
+  assert.match(s, /toast\(restored\.indexPending/, '撤销后提示索引是否已恢复');
 });
 
 await test('2026-11-18：布局改版——题目+答案在左栏，实时预览在右栏，按钮在答案区右上角', () => {
