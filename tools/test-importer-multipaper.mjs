@@ -181,7 +181,13 @@ assert.equal(englishMultiLine.questions.length, 2, '英语两套卷题目不能�
 const approvalSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
 const importerSource = readFileSync(new URL('../src/modules/importer/index.js', import.meta.url), 'utf8');
 const mainSource = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-assert.match(importerSource, /return \{[\s\S]{0,80}sourceDocId,/, 'Word 导入返回值必须提供原件编号');
+const docxImporterSource = importerSource.slice(
+  importerSource.indexOf('export async function importDocx(bytes'),
+  importerSource.indexOf('/* ---------------- 统一入口：按文件类型分派 ---------------- */'),
+);
+assert.match(docxImporterSource, /return \{\s*title,\s*sourceDocId,/, 'Word 导入返回值必须提供原件编号');
+assert.match(importerSource, /namedAnswerForPaper\(answerKeys, paperTitleOf\(q0\), q0\.no\)/, '粘贴/PDF导入必须按卷名匹配答案');
+assert.match(importerSource, /namedAnswerForPaper\(answerKeys, q\.paperTitle, q\.no\)/, 'Word导入必须按卷名匹配答案');
 assert.match(mainSource, /landingState\?\.screen === landingScreen[\s\S]{0,100}landingState\.ctx/, '刷新后必须恢复批次上下文');
 assert.match(approvalSource, /paperIndex: Number\.isInteger\(merged\.paperIndex\) \? merged\.paperIndex : 0/, '确认入库时必须保存卷册编号');
 assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认入库时必须保存卷名');
