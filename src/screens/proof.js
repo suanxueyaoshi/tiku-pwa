@@ -433,7 +433,7 @@ export async function render(el, ctx = {}) {
         d.chapterPath = m.chapterPath;
       }
     }
-    const st = await proof.stats();
+    const globalStats = await proof.stats();
     // 「30 道题怎么显示 55」的答案：队列会跨批次累积，界面必须自己说清哪个是新的一批。
     // 以最新一条草稿的 batchId 当"本批"，其余算更早导入的旧草稿（不隐去、不自动删）。
     let newestBatch = state.batchFilterId;
