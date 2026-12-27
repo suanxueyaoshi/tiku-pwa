@@ -7,6 +7,7 @@ import { finalizeSplit } from './coverage.js';
 import { splitPaperChinese } from './chinese.js';
 import { splitPaperEnglish } from './english.js';
 import { parseInlineAnswerBlocks, splitAnswerKey } from './answer-split.js';
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
 
 // 题号 = 数字 + 标点 + 后面不能紧跟数字。
 // 不加 (?!\d) 的话，表格里的小数 "0.25" 会被当成"第 0 题、题干 25"，
@@ -36,27 +37,6 @@ function looksLikeTitle(line) {
   return line.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评|练习题)/.test(line);
 }
 
-/**
- * 严格识别汇编中的下一套试卷标题。
- * 只接受「四位年份 + 整行试卷/试题标题」，且向后最多 16 行内遇到的
- * 第一条题号行必须是 1；中间允许卷头说明和大题标题。
- * 这避免把普通题干中的年份文字误判成分卷边界。
- */
-function nextPaperStartLine(lines, titleIndex, profile) {
-  const title = String(lines[titleIndex] ?? '').trim();
-  if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
-  const end = Math.min(lines.length, titleIndex + 17);
-  for (let i = titleIndex + 1; i < end; i += 1) {
-    const candidate = String(lines[i] ?? '').trim();
-    if (!candidate) continue;
-    if (isNoise(candidate)) continue;
-    if (GROUP_LINE.test(candidate) && !NUM_LINE.test(candidate)) continue;
-    if (looksLikeHeading(candidate, profile)) continue;
-    const numbered = NUM_LINE.exec(candidate);
-    if (numbered) return Number(numbered[1]) === 1 ? i : -1;
-  }
-  return -1;
-}
 
 /**
  * 找出"真选项"的位置。
@@ -341,11 +321,12 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     // 汇编分界必须在普通噪声/题干兜底之前识别，否则新卷标题会挂到上一题末尾。
     // 仅在已有题目、且后续首个题号确认为 1 时触发；不删除新卷题目。
     if (sawNumber && cur) {
-      const nextStart = nextPaperStartLine(lines, lineNo, profile);
-      if (nextStart >= 0) {
+      const boundary = findNextPaperBoundary(lines, lineNo);
+      if (boundary) {
         const previousNo = String(cur.no ?? '');
         push();
-        paperBoundaries.push({ title: bare, lineStart: lineNo, firstQuestionLine: nextStart, previousQuestionNo: previousNo });
+        paperBoundaries.push({ ...boundary, previousQuestionNo: previousNo });
+        lineNo = boundary.titleEndLine;
         group = '';
         groupScore = null;
         lastNo = 0;
@@ -451,11 +432,12 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     }
   }
 
-  // 卷头第一行当卷名（比"含考试二字的那行"可靠）
+  // 卷头第一行当卷名；跳过内部页码/图片/表格标记，不能把标记显示成卷名。
   if (preamble.length) {
-    const first = preamble[0].trim();
-    if (first && first.length <= 40) title = first;
+    const first = preamble.find((line) => cleanPaperTitle(line));
+    if (first && cleanPaperTitle(first).length <= 40) title = cleanPaperTitle(first);
   }
+  title = cleanPaperTitle(title);
 
   // ---------- 体检报告：缺号 / 顺序乱 / 没答案 ----------
   const warnings = [];
