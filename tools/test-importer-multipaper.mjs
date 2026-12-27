@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { splitPaper } from '../src/modules/importer/split-rules.js';
+import { splitPaperChinese } from '../src/modules/importer/chinese.js';
+import { splitPaperEnglish } from '../src/modules/importer/english.js';
+import { pageTextMarker } from '../src/modules/importer/retry-pages.js';
 import { mergeDuplicateDrafts } from '../src/modules/importer/index.js';
 import { draftKey } from '../src/modules/proof/index.js';
 
@@ -37,4 +40,47 @@ const second = { no: '1', stem: '相同题干', paperIndex: 1, paperTitle: '2025
 assert.notEqual(draftKey(first), draftKey(second), '不同卷册不得被待校对查重吞掉');
 assert.equal(draftKey(second), draftKey({ ...second, batchId: 'a-different-random-batch' }), '重导同一卷时查重键必须稳定');
 
-console.log('B-3 multi-paper regression: 5 assertions passed');
+
+// 语文专用管线：重复题号的两卷必须识别为不同卷；无明确卷册映射的集中答案不能串填。
+const chinese = splitPaperChinese([
+  pageTextMarker(2, '2024年甲校语文试卷'),
+  '卷一',
+  '一、阅读理解',
+  '1. 甲卷阅读题题干内容',
+  '【答案】',
+  '1.A',
+  pageTextMarker(6, '2025年乙校语文试卷'),
+  '卷一',
+  '一、阅读理解',
+  '1. 乙卷阅读题题干内容',
+  '【答案】',
+  '1.B',
+].join('\n'));
+assert.equal(chinese.paperBoundaries.length, 1, '语文专用管线应识别第二套试卷边界');
+assert.equal(chinese.questions.length, 2, '语文两套卷的同号题都应保留');
+assert.ok(chinese.questions.every((q) => !q.answer && !q.solution), '语文多卷集中答案/解析不得按重复题号串填');
+assert.deepEqual(chinese.questions.map((q) => q.page), [2, 6], '语文题目必须保留原 PDF 页码');
+
+// 英语专用管线：卷末答案表没有逐卷归属时必须停止自动回填。
+const english = splitPaperEnglish([
+  pageTextMarker(3, '2024年甲校英语试卷'),
+  '卷一',
+  '一、单项选择',
+  '1. Choose the correct answer.',
+  'A. first',
+  'B. second',
+  pageTextMarker(8, '2025年乙校英语试卷'),
+  '卷一',
+  '一、单项选择',
+  '1. Choose another correct answer.',
+  'A. third',
+  'B. fourth',
+  '【答案】',
+  '1.A',
+].join('\n'));
+assert.equal(english.paperBoundaries.length, 1, '英语专用管线应识别第二套试卷边界');
+assert.equal(english.questions.length, 2, '英语两套卷的同号题都应保留');
+assert.ok(english.questions.every((q) => !q.answer && !q.solution), '英语多卷卷末答案/解析不得按重复题号串填');
+assert.deepEqual(english.questions.map((q) => q.page), [3, 8], '英语题目必须保留原 PDF 页码');
+
+console.log('B-3 multi-paper regression: 14 assertions passed');
