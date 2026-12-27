@@ -42,7 +42,7 @@ const inlineAnswer = splitPaper([
   '2. 甲卷第二题题干',
   '【答案】',
   '1.A 2.B',
-].join('\\n'), { subject: 'math' });
+].join('\n'), { subject: 'math' });
 assert.equal(inlineAnswer.questions.length, 2, '答案区行内的第二个答案不能残留成伪题');
 
 // A2：真实卷头可能把年份/地区与学科标题分成多行，中间还有说明段。
@@ -57,7 +57,7 @@ const multiLineHeader = splitPaper([
   '一、选择题',
   '1. 乙卷第一题',
   '2. 乙卷第二题',
-].join('\\n'), { subject: 'math' });
+].join('\n'), { subject: 'math' });
 assert.equal(multiLineHeader.paperBoundaries.length, 1, '多行卷头必须识别为新卷');
 assert.equal(multiLineHeader.questions.length, 4, '多行卷头前后题目都必须保留');
 assert.match(multiLineHeader.paperBoundaries[0].title, /2025年山东省春季高考.*语文试题/);
@@ -68,8 +68,8 @@ const pageTitle = splitPaper([
   '2024年甲校数学试卷',
   '一、选择题',
   '1. 甲卷第一题',
-].join('\\n'), { subject: 'math' });
-assert.doesNotMatch(pageTitle.title, /\\[\\[PAGE:/, '页码标记不能泄漏到卷名');
+].join('\n'), { subject: 'math' });
+assert.doesNotMatch(pageTitle.title, /\[\[PAGE:/, '页码标记不能泄漏到卷名');
 
 // A3：明确写出卷名的答案区必须分别保留，不能让后一个同号答案覆盖前一个。
 const namedAnswerKeys = splitAnswerKey([
@@ -81,7 +81,7 @@ const namedAnswerKeys = splitAnswerKey([
   '1.A 2.B',
   '《2025年乙校数学试卷》参考答案',
   '1.D 2.C',
-].join('\\n'));
+].join('\n'));
 assert.equal(namedAnswerKeys.answerKeys.length, 2, '两个明确卷名的答案区必须分开');
 assert.equal(namedAnswerKeys.answerKeys[0].answers['1'].answer, 'A', '甲卷答案应独立保留');
 assert.equal(namedAnswerKeys.answerKeys[1].answers['1'].answer, 'D', '乙卷答案不能覆盖甲卷');
@@ -145,8 +145,8 @@ assert.ok(english.questions.every((q) => !/\[\[PAGE:\d+\]\]/.test(q.stem)), '内
 const approvalSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
 const importerSource = readFileSync(new URL('../src/modules/importer/index.js', import.meta.url), 'utf8');
 const mainSource = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-assert.match(importerSource, /return \\{[\\s\\S]{0,80}sourceDocId,/, 'Word 导入返回值必须提供原件编号');
-assert.match(mainSource, /landingState\\?\\.screen === landingScreen[\\s\\S]{0,100}landingState\\.ctx/, '刷新后必须恢复批次上下文');
+assert.match(importerSource, /return \{[\s\S]{0,80}sourceDocId,/, 'Word 导入返回值必须提供原件编号');
+assert.match(mainSource, /landingState\?\.screen === landingScreen[\s\S]{0,100}landingState\.ctx/, '刷新后必须恢复批次上下文');
 assert.match(approvalSource, /paperIndex: Number\.isInteger\(merged\.paperIndex\) \? merged\.paperIndex : 0/, '确认入库时必须保存卷册编号');
 assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认入库时必须保存卷名');
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
