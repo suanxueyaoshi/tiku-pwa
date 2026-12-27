@@ -322,6 +322,16 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     expected: preflightCheck(body).estimate,
   });
   const { title, questions, lines, materialGroups } = split;
+  const paperBoundaries = Array.isArray(split.paperBoundaries) ? split.paperBoundaries : [];
+  const multiPaper = paperBoundaries.length > 0;
+  const importBatchId = batchId ?? ('b_' + Date.now());
+  const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
+    Number(q?.lineStart ?? -1) >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+  const paperTitleOf = (q) => {
+    const index = paperIndexOf(q);
+    return index === 0 ? title : String(paperBoundaries[index - 1]?.title ?? '').trim() || `${title || '试卷'}（第 ${index + 1} 套）`;
+  };
   if (!questions.length) throw new Error('没切出题目。检查一下题号（1. 2. 3.）在不在行首');
   const sourceOf = (q) => {
     if (!Array.isArray(lines)) return '';
@@ -332,7 +342,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   };
   // 同题号合并要在 attachUrlImages 之前：被切散的副本里可能带着选项图和 [[IMG:n]]，
   // 先合并再挂图，图才不会跟着被丢掉（2022 第18题就是这种情况）。
-  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, split.paperBoundaries ?? []).map((q0) => {
+  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, paperBoundaries).map((q0) => {
     const rawSource = sourceOf(q0);
     // 题末那一行孤立的 [[PAGE:n]] 是「下一页/答案区」的标记，不属于本题。
     // 不剥掉的话末题（如 2022 第30题）会把紧邻的答案页号 9 当成自己的来源页。
@@ -367,6 +377,8 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     const stripPage = (s) => String(s ?? '').replace(/\[\[PAGE:\d+\]\]\s*/g, '');
     return {
       ...q0,
+      paperIndex: paperIndexOf(q0),
+      paperTitle: paperTitleOf(q0),
       stem: stripPage(q0.stem),
       options: (q0.options ?? []).map(stripPage),
       sourceText,
@@ -425,16 +437,19 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 先按最终形态建好草稿，再做「渲染回读」——回读必须看真正要显示的那段文本，
   // 不能看半成品（autoWrapMath / normalizeQuestion 之后有些公式才成形）。
   const built = uniqueQuestions.map((q0) => {
-    const key = q0.no ? answers[q0.no] : null;
+    // 多卷时答案表仅按题号索引，无法确认所属卷册；禁止自动回填，避免同号串卷。
+    const key = !multiPaper && q0.no ? answers[q0.no] : null;
     if (key?.answer) answered++;
+    const paperTitle = q0.paperTitle || title;
+    const paperBatchId = q0.paperIndex > 0 ? `${importBatchId}_p${q0.paperIndex + 1}` : importBatchId;
     return buildDraft(q0, {
       source,
-      title,
-      paperMeta,
+      title: paperTitle,
+      paperMeta: inferAll(`${paperTitle}\n${String(body).slice(0, 3000)}`, chapters),
       chapters,
       answerKey: key,
-      paper: paperHint,
-      extra: { difficulty: rateToLevel(key?.rate), ...(sourceDocId ? { sourceDocId } : {}), ...(batchId ? { batchId } : {}) },
+      paper: paperHintOf({ title: paperTitle, source, count: uniqueQuestions.filter((x) => x.paperIndex === q0.paperIndex).length }),
+      extra: { difficulty: rateToLevel(key?.rate), ...(sourceDocId ? { sourceDocId } : {}), batchId: paperBatchId, paperIndex: q0.paperIndex ?? 0, paperTitle },
     });
   });
   const mathCheck = verifyQuestions(built, { render: browserKatexRenderer() });
@@ -466,13 +481,15 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 跨页题：上一页末尾没写完、下一页接着写 → 合成一道。
   // 放在导入这里做，是因为「半道题」必须导入时就消失，不能等老师自己发现；
   // 合并带撤销快照，合错了校对页一点就还原。
-  const crossPage = await proof.autoMergeCrossPage()
-    .catch(() => ({ merged: [], suggestions: 0, skipped: 0, summary: '' }));
+  // 自动跨页合并会扫描整个待校对队列；多卷导入时不能让它跨批次碰题。
+  const crossPage = multiPaper
+    ? { merged: [], suggestions: 0, skipped: 0, summary: '检测到多套试卷，已跳过全队列自动跨页合并；请在各卷批次内分别核对跨页题。' }
+    : await proof.autoMergeCrossPage().catch(() => ({ merged: [], suggestions: 0, skipped: 0, summary: '' }));
 
   // 体检报告（文字导入也用同一套）
   const warnings = [];
-  if (Array.isArray(split.paperBoundaries) && split.paperBoundaries.length) {
-    warnings.push(`检测到 ${split.paperBoundaries.length} 处疑似多套试卷分界；当前导入会保留全部题目在同一批次，请先分卷核对，不要直接整批入库`);
+  if (multiPaper) {
+    warnings.push(`检测到 ${paperBoundaries.length + 1} 套试卷，已分别建立待校对批次；因答案表无法可靠区分所属卷册，已关闭自动答案回填，请逐卷核对答案。`);
   }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
   if (unassignedFigures.length) warnings.push(`有 ${unassignedFigures.length} 张图片无法唯一归属，未挂到任何题目；候选题 ${[...conflictNos].join('、') || '未识别'} 已标记人工确认，请通过原页证据核对`);
