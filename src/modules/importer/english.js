@@ -199,7 +199,7 @@ export function splitPaperEnglish(rawText) {
     .map((l) => l.replace(/^#{1,6}\s+/, ''))
     // [[PAGE:n]] 必须保留在行数组里：后续题目的 lineStart/page 对应原 PDF 页。
     // 处理循环仍会把页标记当噪声跳过，但不能在这里提前删掉，否则整份 PDF 的页码会错位。
-    .filter((l) => l !== '' && (!/^\[\[PAGE:\d+\]\]$/.test(l)) && !NOISE.some((re) => re.test(l)));
+    .filter((l) => l !== '' && (!NOISE.some((re) => re.test(l)) || /^\[\[PAGE:\d+\]\]$/.test(l)));
 
   // P0-①：卷末答案区单独切出来。上层 splitAnswerKey 不认「【答案】」标签，
   // 若留在这里，答案行会被当成篇章正文吸进材料组；以前管线内又直接丢弃，两头落空。
@@ -500,6 +500,23 @@ export function splitPaperEnglish(rawText) {
   if (paperBoundaries.length) {
     warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
   }
+  // 保留页标记并按过滤后的 bodyLines 行号回填页码，确保 PDF/图片题目仍指向原始页。
+  const pageAt = (at) => {
+    let page = null;
+    for (let i = 0; i <= Math.min(Number(at) || 0, bodyLines.length - 1); i += 1) {
+      const mark = /^\[\[PAGE:(\d+)\]\]$/.exec(String(bodyLines[i] ?? '').trim());
+      if (mark) page = Number(mark[1]);
+    }
+    return page;
+  };
+  for (const q of questions) {
+    const start = Math.max(0, Number(q.lineStart) || 0);
+    let end = Math.min(bodyLines.length - 1, Number(q.lineEnd ?? start));
+    while (end > start && /^\[\[PAGE:\d+\]\]$/.test(String(bodyLines[end] ?? '').trim())) end -= 1;
+    q.page = pageAt(start);
+    q.pageEnd = pageAt(end) ?? q.page;
+  }
+
   return { title, questions, materialGroups, lines: bodyLines, warnings, paperBoundaries };
 }
 
