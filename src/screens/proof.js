@@ -1188,6 +1188,9 @@ export async function render(el, ctx = {}) {
         <span class="badge">${d.score ?? 5} 分</span>
         ${d.part ? `<span class="badge">${esc(d.part.includes('非选择') ? '卷二·主观' : '卷一·客观')}</span>` : ''}
         <span class="badge tier-${fc.tier}" title="题干/选项/答案分别打分后的总可信度；高≥${fc.thresholds.high}、中≥${fc.thresholds.low}、低&lt;${fc.thresholds.low}">可信度 ${fc.overall} · ${{ high: '高', mid: '中', low: '低' }[fc.tier]}档</span>
+        ${d.paperTitle ? `<span class="badge" title="当前题目所属试卷">${esc(d.paperTitle)}</span>` : ''}
+        ${Number(d.paperIndex) > 0 ? `<span class="badge">第 ${Number(d.paperIndex) + 1} 套</span>` : ''}
+        ${d.page ? `<span class="badge">原卷第 ${Number(d.page)} 页${Number(d.pageEnd) > Number(d.page) ? `–${Number(d.pageEnd)} 页` : ''}</span>` : ''}
         ${d.source ? `<span class="badge">${esc(d.source)}</span>` : ''}
 ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" data-source-mapping-badge title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
         ${(d.mergedFrom ?? []).length ? `<span class="badge warn" title="原本是两条（跨页被切开），已合并成一道">合并 ${d.mergedFrom.length} 处</span>` : ''}
