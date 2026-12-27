@@ -353,7 +353,7 @@ export async function render(el) {
       <p class="hint" style="margin:8px 0 0">可以只重导这几页，不用整卷重来；也可以拍照后在「其他导入方式 → 手动新建题目」补录。</p>
     </div>`;
   };
-  const wireFailedRetry = (out, failed = [], fileName = '') => {
+  const wireFailedRetry = (out, failed = [], fileName = '', sourceDocId = '') => {
     const btn = out.querySelector('[data-retry-failed]');
     if (!btn) return;
     btn.addEventListener('click', async () => {
@@ -366,6 +366,7 @@ export async function render(el) {
         const r = await importer.importPageImages(pages, {
           source: `失败页重导 · ${fileName}`,
           subject: el.querySelector('[data-import-subject]')?.value || 'auto',
+          sourceDocId,
           onProgress: (msg) => { if (btn.isConnected) btn.textContent = msg; },
         });
         const left = Array.isArray(r.failedPages) ? r.failedPages.length : 0;
@@ -1292,7 +1293,7 @@ export async function render(el) {
             ${r.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}
           </ul>
         </div>` : ''}`;
-      wireFailedRetry(out, failed, file.name);
+      wireFailedRetry(out, failed, file.name, r.sourceDocId);
       out.querySelector('[data-go-proof-2]').addEventListener('click', () => goScreen('proof'));
       out.querySelector('[data-pdf-retry]')?.addEventListener('click', () => retryAsImage(file));
       await refreshStats();
@@ -1328,7 +1329,7 @@ export async function render(el) {
         ? '<p class="hint" style="margin:8px 0 0">识别服务没连上。检查网络和设置页的云端 AI 连接，再试一次；Word/PDF 有文字层的不用模型。</p>'
         : '';
       out.innerHTML = `<span class="badge bad"><span class="dot bad"></span>${esc(humanError(err, '导入失败'))}</span>${hint}${failedPagesHtml(err.failedPages)}`;
-      wireFailedRetry(out, err.failedPages ?? [], file.name);
+      wireFailedRetry(out, err.failedPages ?? [], file.name, err.sourceDocId || '');
     }
   });
 
