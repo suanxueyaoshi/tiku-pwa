@@ -45,6 +45,8 @@ const inlineAnswer = splitPaper([
   '1.A 2.B',
 ].join('\n'), { subject: 'math' });
 assert.equal(inlineAnswer.questions.length, 2, '答案区行内的第二个答案不能残留成伪题');
+assert.equal(inlineAnswer.answerKey['1'].answer, 'A', '摘除答案区后仍须保留第1题答案');
+assert.equal(inlineAnswer.answerKey['2'].answer, 'B', '摘除答案区后仍须保留第2题答案');
 
 // A2：真实卷头可能把年份/地区与学科标题分成多行，中间还有说明段。
 const multiLineHeader = splitPaper([
@@ -52,7 +54,7 @@ const multiLineHeader = splitPaper([
   '一、选择题',
   '1. 甲卷第一题',
   '2. 甲卷第二题',
-  '2025年山东省春季高考',
+  '山东省2025年春季高考',
   '语文试题',
   '本试卷满分 150 分，请认真作答。',
   '一、选择题',
@@ -194,4 +196,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 40 assertions passed');
+console.log('B-3 multi-paper regression: 42 assertions passed');
