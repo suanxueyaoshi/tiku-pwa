@@ -504,7 +504,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     warnings.push('没读到参考答案：原文可能没有答案段，需要手动补');
   }
   if (paperBoundaries.length) {
-    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次；答案若无法确认所属卷册，会暂停自动回填`);
   }
 
   // 整卷模式：同题号只留第一次；章节 / 多套卷（题号重启）保留重号
