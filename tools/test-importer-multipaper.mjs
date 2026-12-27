@@ -47,6 +47,7 @@ const chinese = splitPaperChinese([
   '卷一',
   '一、阅读理解',
   '1. 甲卷阅读题题干内容',
+  pageTextMarker(4, '甲卷题目续页内容'),
   '【答案】',
   '1.A',
   pageTextMarker(6, '2025年乙校语文试卷'),
@@ -60,6 +61,7 @@ assert.equal(chinese.paperBoundaries.length, 1, '语文专用管线应识别第�
 assert.equal(chinese.questions.length, 2, '语文两套卷的同号题都应保留');
 assert.ok(chinese.questions.every((q) => !q.answer && !q.solution), '语文多卷集中答案/解析不得按重复题号串填');
 assert.deepEqual(chinese.questions.map((q) => q.page), [2, 6], '语文题目必须保留原 PDF 页码');
+assert.equal(chinese.questions[0].pageEnd, 4, '语文跨页题必须记录结束页');
 
 // 英语专用管线：卷末答案表没有逐卷归属时必须停止自动回填。
 const english = splitPaperEnglish([
@@ -68,7 +70,7 @@ const english = splitPaperEnglish([
   '一、单项选择',
   '1. Choose the correct answer.',
   'A. first',
-  'B. second',
+  pageTextMarker(4, 'B. second'),
   pageTextMarker(8, '2025年乙校英语试卷'),
   '卷一',
   '一、单项选择',
@@ -82,6 +84,7 @@ assert.equal(english.paperBoundaries.length, 1, '英语专用管线应识别第�
 assert.equal(english.questions.length, 2, '英语两套卷的同号题都应保留');
 assert.ok(english.questions.every((q) => !q.answer && !q.solution), '英语多卷卷末答案/解析不得按重复题号串填');
 assert.deepEqual(english.questions.map((q) => q.page), [3, 8], '英语题目必须保留原 PDF 页码');
+assert.equal(english.questions[0].pageEnd, 4, '英语跨页题必须记录结束页');
 assert.ok(english.questions.every((q) => !/\[\[PAGE:\d+\]\]/.test(q.stem)), '内部页码标记不能泄漏到英语题干');
 
-console.log('B-3 multi-paper regression: 15 assertions passed');
+console.log('B-3 multi-paper regression: 17 assertions passed');
