@@ -454,7 +454,17 @@ export function splitPaperEnglish(rawText) {
 
   // ---------- 卷名 ----------
   const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评|真题)/.test(cleanPaperTitle(l)));
-  const title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
+  let title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(bodyLines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
+  }
 
   // P0-④：材料出处统一回填卷名，让材料卡能追回原卷
   for (const mat of materialGroups) if (!mat.source) mat.source = title;
