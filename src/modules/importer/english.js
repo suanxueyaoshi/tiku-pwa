@@ -17,6 +17,7 @@
 //                      tableIdxs, imageIdxs, questionNos, lineStart }]
 // ---------------------------------------------------------------------------
 import { splitEnglishAnswerSection, parseEnglishAnswerLines, backfillEnglishAnswers } from './english-answers.js';
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
 
 /* ---------------- 行级正则 ---------------- */
 
@@ -220,24 +221,15 @@ export function splitPaperEnglish(rawText) {
 
   for (let li = 0; li < bodyLines.length; li += 1) {
     const line = bodyLines[li];
-    const paperTitle = /^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(line) && line.length <= 40;
-    if (paperTitle && sawQuestionBeforeBoundary) {
-      let firstQuestionLine = -1;
-      for (let j = li + 1; j < Math.min(bodyLines.length, li + 17); j += 1) {
-        const candidate = String(bodyLines[j] ?? '').trim();
-        if (!candidate || NOISE.some((re) => re.test(candidate))) continue;
-        if (PART_LINE.test(candidate) || SECTION_LINE.test(candidate)) continue;
-        const n = NUM_LINE.exec(candidate);
-        if (n) { if (Number(n[1]) === 1) firstQuestionLine = j; break; }
-      }
-      if (firstQuestionLine >= 0) {
-        if (cur) sections.push(cur);
-        cur = null;
-        part = '';
-        paperBoundaries.push({ title: line.trim(), lineStart: li, firstQuestionLine, previousQuestionNo: lastQuestionNo });
-        lastQuestionNo = '';
-        continue;
-      }
+    const boundary = sawQuestionBeforeBoundary ? findNextPaperBoundary(bodyLines, li) : null;
+    if (boundary) {
+      if (cur) sections.push(cur);
+      cur = null;
+      part = '';
+      paperBoundaries.push({ ...boundary, previousQuestionNo: lastQuestionNo });
+      lastQuestionNo = '';
+      li = boundary.titleEndLine;
+      continue;
     }
     const currentNumber = NUM_LINE.exec(line);
     if (currentNumber) { sawQuestionBeforeBoundary = true; lastQuestionNo = currentNumber[1]; }
@@ -461,8 +453,8 @@ export function splitPaperEnglish(rawText) {
   }
 
   // ---------- 卷名 ----------
-  const titleCandidate = preamble.find((l) => l.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评|真题)/.test(l));
-  const title = titleCandidate ?? (preamble[0]?.slice(0, 40) ?? '');
+  const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评|真题)/.test(cleanPaperTitle(l)));
+  const title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
 
   // P0-④：材料出处统一回填卷名，让材料卡能追回原卷
   for (const mat of materialGroups) if (!mat.source) mat.source = title;
