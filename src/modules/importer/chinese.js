@@ -15,6 +15,8 @@
 //                      tableIdxs, imageIdxs, questionNos, lineStart }]
 // ---------------------------------------------------------------------------
 
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
+
 /* ---------------- 行级正则 ---------------- */
 
 const NUM_LINE = /^(\d{1,3})\s*[.、．)）]\s*(?!\d)(.*)$/;
@@ -42,18 +44,6 @@ const NOISE = [
   /^[\d\s]+$/,
 ];
 
-function nextPaperStartLineCn(lines, titleIndex) {
-  const title = String(lines[titleIndex] ?? '').trim();
-  if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
-  for (let i = titleIndex + 1; i < Math.min(lines.length, titleIndex + 17); i += 1) {
-    const line = String(lines[i] ?? '').trim();
-    if (!line || /^\[\[PAGE:\d+\]\]$/.test(line) || NOISE.some((re) => re.test(line))) continue;
-    if (PART_LINE.test(line) || GROUP_LINE.test(line)) continue;
-    const n = NUM_LINE.exec(line);
-    if (n) return Number(n[1]) === 1 ? i : -1;
-  }
-  return -1;
-}
 
 /** 后置材料题：题干说"概括下面这则材料 / 下面是…总结"，材料跟在题后面 */
 const REAR_MAT = /下面这[则段篇个]?\s*的?(材料|文字|总结|图表|表格|语段|邮件|书信|通知|启事)|下面是.{0,24}?(总结|材料|信件|邮件|通知|启事|广告)/;
@@ -336,8 +326,8 @@ export function splitPaperChinese(rawText) {
   for (let lineNo = 0; lineNo < lines.length; lineNo += 1) {
     const raw = lines[lineNo];
     // 严格识别汇编新卷：先截断上一题，再重置题号状态，避免卷名污染题干。
-    const nextPaperLine = sawNumber ? nextPaperStartLineCn(lines, lineNo) : -1;
-    if (nextPaperLine >= 0) {
+    const boundary = sawNumber ? findNextPaperBoundary(lines, lineNo) : null;
+    if (boundary) {
       const previousQuestionNo = String(cur?.no ?? questions.at(-1)?.no ?? '');
       closeQuestion();
       sealMaterial();
@@ -346,7 +336,8 @@ export function splitPaperChinese(rawText) {
       part = '';
       sectionNo = '';
       lastNo = 0;
-      paperBoundaries.push({ title: String(raw).trim(), lineStart: lineNo, firstQuestionLine: nextPaperLine, previousQuestionNo });
+      paperBoundaries.push({ ...boundary, previousQuestionNo });
+      lineNo = boundary.titleEndLine;
       continue;
     }
     const marks = (raw.match(/\[\[(?:IMG|TBL):\d+\]\]/g) ?? []).join('');
@@ -578,8 +569,8 @@ export function splitPaperChinese(rawText) {
   }
 
   // ---------- 卷名 ----------
-  const titleCandidate = preamble.find((l) => l.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评)/.test(l));
-  title = titleCandidate ?? (preamble[0]?.slice(0, 40) ?? '');
+  const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评)/.test(cleanPaperTitle(l)));
+  title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
 
   // ---------- 体检报告 ----------
   const warnings = [];
