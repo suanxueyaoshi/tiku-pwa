@@ -451,6 +451,17 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     if (first && cleanPaperTitle(first).length <= 40) title = cleanPaperTitle(first);
   }
   title = cleanPaperTitle(title);
+  // 首套卷也可能把年份/地区与学科标题拆成多行；按第一道题的位置回找完整卷头。
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(lines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
+  }
 
   // ---------- 体检报告：缺号 / 顺序乱 / 没答案 ----------
   const warnings = [];
