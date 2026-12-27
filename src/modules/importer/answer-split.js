@@ -48,7 +48,7 @@ export function splitAnswerKey(text) {
   const src = String(text ?? '');
   // 多卷答案区若分别写明《卷名》参考答案，必须按标题拆成独立答案表，
   // 不能把后一个卷的同号答案覆盖前一个卷。
-  const namedHeads = [...src.matchAll(/(^|\\n)[ \\t]*(《[^》]{1,60}》)[ \\t]*(?:(?:19|20)\\d{2}\\s*年\\s*)?(?:参考答案|数学答案|试题答案|答案与解析|答案解析|答案速查|试题解析)[^\\n]*/g)];
+  const namedHeads = [...src.matchAll(/(^|\n)[ \t]*(《[^》]{1,60}》)[ \t]*(?:(?:19|20)\d{2}\s*年\s*)?(?:参考答案|数学答案|试题答案|答案与解析|答案解析|答案速查|试题解析)[^\n]*/g)];
   if (namedHeads.length > 1) {
     const body = src.slice(0, namedHeads[0].index + (namedHeads[0][1]?.length ?? 0)).trim();
     const answerKeys = namedHeads.map((head, index) => {
