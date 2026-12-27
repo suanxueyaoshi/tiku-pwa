@@ -45,9 +45,12 @@ export function draftKey(d = {}) {
   const no = String(d.no ?? '').trim();
   if (!no) return '';
   const stem = String(d.stem ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？]/g, '').slice(0, 260);
-  // 同一份汇编中的不同卷允许题号和题干都相同；批次不同就不是重复导入。
-  const scope = String(d.batchId ?? '').trim();
-  return stem ? `${scope}|${no}|${stem}` : '';
+  // 同一份汇编中的不同卷允许题号和题干都相同；以稳定卷册标记隔离，
+  // 不能把每次导入生成的临时 batchId 放进查重键，否则重导同一份卷无法去重。
+  const paperScope = Number(d.paperIndex) > 0
+    ? `${Number(d.paperIndex)}:${String(d.paperTitle ?? '').trim()}`
+    : '';
+  return stem ? `${paperScope}|${no}|${stem}` : '';
 }
 
 /**
