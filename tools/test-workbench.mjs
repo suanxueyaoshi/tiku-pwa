@@ -107,7 +107,7 @@ test('选中批次时，统计、清理、答案补录、OCR 和跨页合并都�
   assert.match(proofModule, /stats\(\{ batchId = null \}/, '统计模块不支持批次条件');
   assert.match(proofModule, /crossPageCandidates\(\{ batchId = null \}/, '跨页候选不支持批次条件');
   assert.match(proofModule, /clearDone\(\{ batchId = null \}/, '已处理记录清理不支持批次条件');
-  assert.match(proofScreen, /state\.batchFilterId\n      \? \{ removed: 0 \}/, '批次视图不应触发全队列自动查重');
+  assert.match(proofScreen, /state\.batchFilterId\s*\?\s*\{ removed: 0 \}/, '批次视图不应触发全队列自动查重');
   assert.doesNotMatch(proofScreen, /if \(!st\.pending\)/, '清空队列仍引用未定义的 st');
 });
 
