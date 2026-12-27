@@ -6,7 +6,7 @@
  * 抽出来给 docx 解析器共用：同一份卷里题干图和解析图常带同一个图注题号，
  * 必须先知道哪张落在答案区，才不会把解析补画的辅助点（如第27题的 G）挂进题干。
  */
-export function answerHeadStart(text) {
+export function answerHeadStart(text, { includeTaggedAnswerHead = false } = {}) {
   const src = String(text ?? '');
   // A1：强标记只认「独立成行的短标题」。
   // 旧写法是 src.search() 全文首匹配：卷头一句「本卷含参考答案」就能把整份卷子腰斩，
@@ -28,7 +28,10 @@ export function answerHeadStart(text) {
   // 关键：题目里夹着的「答案：C」是这道题的答案，不是答案段标题——不能腰斩卷子。
   // 识别独立的「【答案】」标题，避免其后的「1.A 2.B」残留正文并被误切成伪题。
   if (at < 0) {
-    for (const m of src.matchAll(/(^|\n)[ \t]*(?:【答案】|答案)[ \t]*[:：]?[ \t]*([^\n]*)/g)) {
+    const answerHeading = includeTaggedAnswerHead
+      ? /(^|\n)[ \t]*(?:【答案】|答案)[ \t]*[:：]?[ \t]*([^\n]*)/g
+      : /(^|\n)[ \t]*答案[ \t]*[:：]?[ \t]*([^\n]*)/g;
+    for (const m of src.matchAll(answerHeading)) {
       const rest = (m[2] ?? '').trim();
       const pos = m.index + (m[1] ? m[1].length : 0);
       const looksLikeList = rest.length > 0 && /^[\dA-H][\dA-H\s,，.．、:：—\-~～]{1,80}$/.test(rest);
@@ -44,7 +47,7 @@ export function answerHeadStart(text) {
  * 支持两种常见写法：① 题号/答案 两行式表格 ② 逐题 "1．C 【难度】… 【知识点】… 【详解】…"
  * 返回 { body, answers }，body 是答案之前的部分（只切这部分）。
  */
-export function splitAnswerKey(text) {
+export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
   const src = String(text ?? '');
   // 多卷答案区若分别写明《卷名》参考答案，必须按标题拆成独立答案表，
   // 不能把后一个卷的同号答案覆盖前一个卷。
@@ -57,12 +60,12 @@ export function splitAnswerKey(text) {
       const next = namedHeads[index + 1];
       const end = next ? next.index + (next[1]?.length ?? 0) : src.length;
       // 去掉原卷名标题，再用统一的【答案】入口解析本段，避免长卷名超过普通标题长度限制。
-      const parsed = splitAnswerKey(`【答案】\n${src.slice(contentStart, end).trim()}`);
+      const parsed = splitAnswerKey(`答案\n${src.slice(contentStart, end).trim()}`);
       return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
     });
     return { body, answers: answerKeys.length === 1 ? answerKeys[0].answers : {}, answerKeys };
   }
-  let at = answerHeadStart(src);
+  let at = answerHeadStart(src, { includeTaggedAnswerHead });
   // P0-A 兜底：整份文档就是答案（开头是「（卷 A）」这类卷别，没有「参考答案」标题）。
   // 判据：≥2 行紧凑区间答案（"1-5：ACBAC"），且几乎没有选项行——真卷子每题都有 A./B./C./D.
   // 实测《24级期末数学试卷A参考答案.docx》正是这种：不兜底则一条答案都取不到。
