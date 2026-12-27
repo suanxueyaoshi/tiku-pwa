@@ -1103,6 +1103,9 @@ export async function render(el) {
             stem: '（图片题，待手动录入）',
             images: r.image ? [r.image] : [],
             source: `手动补录 · ${file.name}`,
+            sourceDocId: r.sourceDocId || '',
+            page: Number(r.page) || 1,
+            pageEnd: Number(r.page) || 1,
             sourceText: '自动识别失败，保留原图，等待老师手动录入。',
           }]);
           toast('已存为待录入草稿，去「校对」补题干', 6000);
