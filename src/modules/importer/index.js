@@ -1196,6 +1196,7 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   if (text.trim().length < 20) {
     const e = new Error('没认出文字：PDF 可能是空白的，或者云端识别没返回内容');
     e.failedPages = failedPages;
+    e.sourceDocId = sourceDocId;
     throw e;
   }
   onProgress?.('识别完成，正在切题…');
@@ -1208,14 +1209,14 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
     out.warnings = [...(out.warnings ?? []), why];
   }
   const doc = makeDocument({ sourceType: 'pdf-image', text, pages: pages.length, hasTextLayer: false });
-  return { kind: 'pdf-image', pages: pages.length, totalPages, truncated, chars: text.length, blocks: blockCount, quality: withSplitQuality(doc.quality, out.splitStats), failedPages, ...out };
+  return { kind: 'pdf-image', pages: pages.length, totalPages, truncated, chars: text.length, blocks: blockCount, quality: withSplitQuality(doc.quality, out.splitStats), failedPages, sourceDocId, ...out };
 }
 
 /**
  * 只重导失败页：输入失败页的图片 dataURL（不重新读整份 PDF），识别后 createDrafts。
  * 返回与 importPdfAsImages 同形状，调用方只用 created/failedPages。
  */
-export async function importPageImages(images, { source = '失败页重导', subject = 'auto', onProgress } = {}) {
+export async function importPageImages(images, { source = '失败页重导', subject = 'auto', onProgress, sourceDocId = '' } = {}) {
   const list = normalizeRetryPages(images);
   if (!list.length) throw new Error('没有可重导的失败页图片');
   const { ocrImageBlocks } = await import('../ocr/blocks.js');
@@ -1247,7 +1248,7 @@ export async function importPageImages(images, { source = '失败页重导', sub
     throw e;
   }
   const batchId = `retry_${Date.now()}`;
-  const out = await createDrafts(text, { source, subject, batchId });
+  const out = await createDrafts(text, { source, subject, batchId, sourceDocId });
   return { kind: 'image-retry', pages: list.length, chars: text.length, failedPages, ...out };
 }
 
@@ -1341,7 +1342,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       const pdfDoc = makeDocument({ sourceType: 'pdf', text, pages: r.pages, images: r.images ?? [], tables: r.tableImages ?? [] });
       return { out, quality: withSplitQuality(pdfDoc.quality, out.splitStats) };
     })();
-    return { kind: 'pdf', pages: r.pages, ...outPdf.out, tables: r.tables?.length ?? 0, tableImages: r.tableImages ?? [], quality: outPdf.quality };
+    return { kind: 'pdf', pages: r.pages, sourceDocId, ...outPdf.out, tables: r.tables?.length ?? 0, tableImages: r.tableImages ?? [], quality: outPdf.quality };
   }
   if (/\.(png|jpg|jpeg|webp|bmp)$/.test(name)) {
     const mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.bmp') ? 'image/bmp' : 'image/jpeg';
