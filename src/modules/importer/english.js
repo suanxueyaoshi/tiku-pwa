@@ -197,7 +197,9 @@ export function splitPaperEnglish(rawText) {
     // 全落进 preamble 被丢弃（2026-11-15 实测：完整卷只切出 10 题、多份续页 0 题）。
     // 只剥离标题前缀、不删行：bodyLines 下标与原文行号仍一一对应，原文对照不受影响。
     .map((l) => l.replace(/^#{1,6}\s+/, ''))
-    .filter((l) => l !== '' && !NOISE.some((re) => re.test(l)));
+    // [[PAGE:n]] 必须保留在行数组里：后续题目的 lineStart/page 对应原 PDF 页。
+    // 处理循环仍会把页标记当噪声跳过，但不能在这里提前删掉，否则整份 PDF 的页码会错位。
+    .filter((l) => l !== '' && (!/^\[\[PAGE:\d+\]\]$/.test(l)) && !NOISE.some((re) => re.test(l)));
 
   // P0-①：卷末答案区单独切出来。上层 splitAnswerKey 不认「【答案】」标签，
   // 若留在这里，答案行会被当成篇章正文吸进材料组；以前管线内又直接丢弃，两头落空。
@@ -465,13 +467,19 @@ export function splitPaperEnglish(rawText) {
   // P0-④：材料出处统一回填卷名，让材料卡能追回原卷
   for (const mat of materialGroups) if (!mat.source) mat.source = title;
 
-  // P0-①：卷末答案/解析回填（上层 splitAnswerKey 不认英语的【答案】标签）
-  const backfill = parsedAnswers ? backfillEnglishAnswers(questions, parsedAnswers) : { filledAnswers: 0, filledSolutions: 0 };
+  // P0-①：卷末答案/解析回填（上层 splitAnswerKey 不认英语的【答案】标签）。
+  // 汇编多卷的答案区只有题号、没有可靠卷册归属时，不能把相同题号的答案复制到每一卷。
+  const backfill = parsedAnswers && !paperBoundaries.length
+    ? backfillEnglishAnswers(questions, parsedAnswers)
+    : { filledAnswers: 0, filledSolutions: 0 };
 
   // ---------- 体检报告 ----------
   const warnings = [];
-  if (answerSplit.found) {
+  if (answerSplit.found && !paperBoundaries.length) {
     warnings.push(`已读到卷末答案区：回填 ${backfill.filledAnswers} 题答案、${backfill.filledSolutions} 题解析`);
+  }
+  if (answerSplit.found && paperBoundaries.length) {
+    warnings.push('英语汇编的卷末答案/解析没有可靠的逐卷标识，已暂停按重复题号自动回填，避免答案串卷；请在各卷批次内分别补充答案和解析。');
   }
   const numbered = questions.filter((q) => /^\d+$/.test(String(q.no)));
   const nos = numbered.map((q) => Number(q.no)).filter((n) => n > 0);
