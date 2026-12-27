@@ -664,7 +664,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
   // 先把"参考答案"之后的段落摘出去，再去切题——否则答案会变成题目
   const { body, answers, answerKeys = [] } = splitAnswerKey(parsedDoc.text);
-  const answerCount = Object.keys(answers).length;
+  const answerCount = Object.keys(answers).length
+    + answerKeys.reduce((total, entry) => total + Object.keys(entry?.answers ?? {}).length, 0);
   // 单独的答案文档（含「参考答案与知识点总结」，也含没有标题、整篇就是答案表的）：
   // 不生成草稿。保留答案映射交给界面选目标试卷后再写，不能跨试卷只按题号自动回填。
   const asAnswerKey = async (answerTitle) => {
@@ -675,6 +676,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
       created: 0,
       answers: answerCount,
       answerKey: answers,
+      answerKeys,
       warnings: ['答案尚未写入；先选择对应试卷，再确认题号匹配结果。'],
     };
   };
