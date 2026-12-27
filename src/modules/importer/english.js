@@ -515,6 +515,9 @@ export function splitPaperEnglish(rawText) {
     while (end > start && /^\[\[PAGE:\d+\]\]$/.test(String(bodyLines[end] ?? '').trim())) end -= 1;
     q.page = pageAt(start);
     q.pageEnd = pageAt(end) ?? q.page;
+    // 页标记只负责溯源，不能泄漏到题干/选项或校对预览。
+    q.stem = String(q.stem ?? '').replace(/\[\[PAGE:\d+\]\]/g, '').trim();
+    q.options = (q.options ?? []).map((value) => String(value ?? '').replace(/\[\[PAGE:\d+\]\]/g, '').trim());
   }
 
   return { title, questions, materialGroups, lines: bodyLines, warnings, paperBoundaries };
