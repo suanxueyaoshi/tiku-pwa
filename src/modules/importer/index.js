@@ -342,6 +342,9 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   });
   const { title: rawTitle, questions, lines, materialGroups } = split;
   const title = cleanPaperTitle(rawTitle, source);
+  // 数学通用切题器会在内部摘出【答案】区；把这份答案表接回导入流程。
+  // 语文/英语仍由各自专用解析器处理，不能抢先截断它们的答案区。
+  const parsedAnswerKey = Object.keys(answers ?? {}).length ? answers : (split.answerKey ?? {});
   const paperBoundaries = Array.isArray(split.paperBoundaries)
     ? split.paperBoundaries.map((boundary, index) => ({
       ...boundary,
@@ -464,7 +467,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   const built = uniqueQuestions.map((q0) => {
     // 多卷时答案表仅按题号索引，无法确认所属卷册；禁止自动回填，避免同号串卷。
     const key = namedAnswerForPaper(answerKeys, paperTitleOf(q0), q0.no)
-      ?? (!multiPaper && q0.no ? answers[q0.no] : null);
+      ?? (!multiPaper && q0.no ? parsedAnswerKey[q0.no] : null);
     if (key?.answer) answered++;
     const paperTitle = q0.paperTitle || title;
     const paperBatchId = q0.paperIndex > 0 ? `${importBatchId}_p${q0.paperIndex + 1}` : importBatchId;
@@ -693,6 +696,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   });
   const { title: rawTitle, questions, lines, materialGroups } = split;
   const title = cleanPaperTitle(rawTitle, source);
+  // 数学通用切题器会在内部摘出【答案】区；把这份答案表接回导入流程。
+  // 语文/英语仍由各自专用解析器处理，不能抢先截断它们的答案区。
+  const parsedAnswerKey = Object.keys(answers ?? {}).length ? answers : (split.answerKey ?? {});
   const paperBoundaries = Array.isArray(split.paperBoundaries)
     ? split.paperBoundaries.map((boundary, index) => ({
       ...boundary,
@@ -832,7 +838,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     // 多套卷的题号会重复；现有答案解析表只按题号建索引，无法证明答案属于哪一套。
     // 宁可暂不自动填答案，也不能把甲卷答案写进乙卷同号题。
     const key = namedAnswerForPaper(answerKeys, q.paperTitle, q.no)
-      ?? (!multiPaper && q.no ? answers[q.no] : null);
+      ?? (!multiPaper && q.no ? parsedAnswerKey[q.no] : null);
     if (key?.answer) answered++;
     const answer = q.answer || key?.answer || tableAnswers[String(q.no ?? '')] || guessAnswerFromSolution(q.solution || key?.solution || key?.analysis || '');
     // 答案驱动的多选纠正：choice 但答案为 2+ 字母（AB/ACD）即升级 multi——最强信号，
