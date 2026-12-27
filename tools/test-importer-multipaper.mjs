@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { splitPaper } from '../src/modules/importer/split-rules.js';
 import { splitAnswerKey } from '../src/modules/importer/answer-split.js';
+import { namedAnswerForPaper } from '../src/modules/importer/index.js';
 import { splitPaperChinese } from '../src/modules/importer/chinese.js';
 import { splitPaperEnglish } from '../src/modules/importer/english.js';
 import { pageTextMarker } from '../src/modules/importer/retry-pages.js';
@@ -85,6 +86,9 @@ const namedAnswerKeys = splitAnswerKey([
 assert.equal(namedAnswerKeys.answerKeys.length, 2, '两个明确卷名的答案区必须分开');
 assert.equal(namedAnswerKeys.answerKeys[0].answers['1'].answer, 'A', '甲卷答案应独立保留');
 assert.equal(namedAnswerKeys.answerKeys[1].answers['1'].answer, 'D', '乙卷答案不能覆盖甲卷');
+assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '2024年甲校数学试卷', '1').answer, 'A', '甲卷只能匹配甲卷答案');
+assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '2025年乙校数学试卷', '1').answer, 'D', '乙卷只能匹配乙卷答案');
+assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '未标明的丙卷', '1'), null, '无法唯一匹配的答案不得猜测回填');
 
 const merged = mergeDuplicateDrafts(split.questions, split.paperBoundaries);
 assert.equal(merged.length, 4, '不同卷中相同题号、相同题干不得合并');
