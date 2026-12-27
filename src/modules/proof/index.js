@@ -200,8 +200,11 @@ export async function list({ status = 'pending', limit = 500, strict = false } =
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 }
 
-export async function stats() {
-  const all = await list({ status: 'all' });
+export async function stats({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const all = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   return {
     pending: all.filter((d) => d.status === 'pending').length,
     approved: all.filter((d) => d.status === 'approved').length,
@@ -413,18 +416,20 @@ export async function splitDraft(id, atLine) {
  * 列表必须按原卷顺序（sortByPaperOrder）——「相邻」只在原卷顺序里有意义，
  * 按可信度排会把不相邻的两道题凑成一对。
  */
-export async function crossPageCandidates() {
-  const all = sortByPaperOrder(await list({ status: 'pending' }));
-  return findCrossPagePairs(all);
-}
+export async function crossPageCandidates({ batchId = null } = {}) {
+  const rows = await list({ status: 'pending', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
+  return findCrossPagePairs(sortByPaperOrder(scoped));
 
 /**
  * 跨页题自动合并。
  * @param {'auto'|'all'} only  auto = 只合并证据充分的（默认）；all = 连「疑似」一起合
  * @returns {{merged:Array, suggestions:number, skipped:number}}
  */
-export async function autoMergeCrossPage({ only = 'auto' } = {}) {
-  const pairs = await crossPageCandidates();
+export async function autoMergeCrossPage({ only = 'auto', batchId = null } = {}) {
+  const pairs = await crossPageCandidates({ batchId });
   const { auto, suggest } = partitionPairs(pairs);
   const targets = only === 'all' ? [...auto, ...suggest] : auto;
   const merged = [];
@@ -771,10 +776,13 @@ export async function reject(id, reason = '') {
 }
 
 /** 清掉已处理的草稿（保留历史会越攒越多） */
-export async function clearDone() {
-  const rows = await list({ status: 'all' });
+export async function clearDone({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   let n = 0;
-  for (const d of rows) {
+  for (const d of scoped) {
     if (d.status !== 'pending') { await data.hardDelete('draft', d.id); n++; }
   }
   return { cleared: n };
