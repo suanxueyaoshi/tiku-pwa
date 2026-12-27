@@ -1173,12 +1173,10 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   const softCapped = wantedAll && truncated;
   if (softCapped) onProgress?.(`这份 PDF 共 ${totalPages} 页，一次最多自动识别 ${SOFT_PAGE_CAP} 页；剩下的请用「批量导入」分批做`);
   const texts = [];
-  const pageStarts = [];
   const failedPages = [];
   let blockCount = 0;
   for (let i = 0; i < pages.length; i++) {
     onProgress?.(`正在识别第 ${i + 1}/${pages.length} 页（每页 10~40 秒）`);
-    pageStarts.push(texts.reduce((n, t) => n + String(t).split('\n').length + 1, 0));
     try {
       const pageImage = enhance ? await enhanceForOcr(pages[i]) : pages[i];
       const r = await ocrImageBlocks(pageImage, {
@@ -1228,11 +1226,9 @@ export async function importPageImages(images, { source = '失败页重导', sub
     return { text: page.text };
   };
   const texts = [];
-  const pageStarts = [];
   const failedPages = [];
   for (let i = 0; i < list.length; i += 1) {
     onProgress?.(`正在重导第 ${i + 1}/${list.length} 页（每页 10~40 秒）`);
-    pageStarts.push(texts.reduce((n, t) => n + String(t).split('\n').length + 1, 0));
     try {
       const r = await ocrImageBlocks(list[i].image, {
         ocr,
