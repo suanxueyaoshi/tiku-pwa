@@ -262,9 +262,10 @@ export function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
   if (!target) return null;
   const matches = answerKeys.filter((entry) => {
     const candidate = normalize(entry?.title);
-    return candidate && (candidate === target || candidate.includes(target) || target.includes(candidate));
+    // 必须完整标题相同；不能用「数学试卷」这种短标题去匹配多个年份/学校的卷子。
+    return candidate && candidate === target;
   });
-  // 标题必须唯一匹配；多个候选时宁可留空，也不猜答案归属。
+  // 标题必须完整且唯一匹配；不做包含式猜测，避免一份答案被复制到多套卷。
   if (matches.length !== 1) return null;
   return matches[0]?.answers?.[String(questionNo)] ?? null;
 }
