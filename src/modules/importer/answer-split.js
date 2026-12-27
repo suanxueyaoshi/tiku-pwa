@@ -47,6 +47,21 @@ export function answerHeadStart(text, { includeTaggedAnswerHead = false } = {}) 
  * 支持两种常见写法：① 题号/答案 两行式表格 ② 逐题 "1．C 【难度】… 【知识点】… 【详解】…"
  * 返回 { body, answers }，body 是答案之前的部分（只切这部分）。
  */
+/** 解析独立的「答案解析/【解析】」区：按题号收集解析。 */
+function parseNumberedSolutions(text) {
+  const src = String(text ?? '');
+  const out = {};
+  const re = /(?:^|\n)[ \t]*(\d{1,3})\s*[.．、)）]\s*([\s\S]*?)(?=(?:\n[ \t]*\d{1,3}\s*[.．、)）])|$)/g;
+  for (const m of src.matchAll(re)) {
+    const no = String(m[1]);
+    const detail = String(m[2] ?? '').trim()
+      .replace(/^【(?:解析|详解)】\s*/, '')
+      .replace(/^(?:解析|详解)[:：]\s*/, '').trim();
+    if (detail) out[no] = { ...(out[no] ?? {}), solution: detail };
+  }
+  return out;
+}
+
 export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
   const src = String(text ?? '');
   // 多卷答案区若分别写明《卷名》参考答案，必须按标题拆成独立答案表，
@@ -60,7 +75,11 @@ export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
       const next = namedHeads[index + 1];
       const end = next ? next.index + (next[1]?.length ?? 0) : src.length;
       // 去掉原卷名标题，再用统一的【答案】入口解析本段，避免长卷名超过普通标题长度限制。
-      const parsed = splitAnswerKey(`答案\n${src.slice(contentStart, end).trim()}`);
+      const sectionText = src.slice(contentStart, end).trim();
+      const isSolutionSection = /(?:答案解析|试题解析)/.test(String(head[0] ?? ''));
+      const parsed = isSolutionSection
+        ? { answers: parseNumberedSolutions(sectionText) }
+        : splitAnswerKey(\`答案\n\${sectionText}\`);
       return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
     });
     return { body, answers: answerKeys.length === 1 ? answerKeys[0].answers : {}, answerKeys };
@@ -192,6 +211,16 @@ export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
     const [ans, ...rest] = rec.answer.split(/【(?:解析|详解)】/);
     rec.answer = ans.trim();
     if (!rec.solution) rec.solution = rest.join('').trim();
+  }
+
+  // 独立【解析】区按题号排列时，与前面的答案表按题号合并。
+  const standaloneAnalysis = /(?:^|\n)[ \t]*(?:【解析】|【详解】|答案解析|试题解析)[ \t]*(?:\n|$)/.exec(key);
+  if (standaloneAnalysis) {
+    const section = key.slice(standaloneAnalysis.index + standaloneAnalysis[0].length);
+    const solutions = parseNumberedSolutions(section);
+    for (const [no, value] of Object.entries(solutions)) {
+      answers[no] = { ...(answers[no] ?? {}), ...value };
+    }
   }
 
   return { body, answers, answerKeys: [] };
