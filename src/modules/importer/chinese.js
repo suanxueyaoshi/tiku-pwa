@@ -520,14 +520,18 @@ export function splitPaperChinese(rawText) {
   }
 
   // ---------- 组装：答案 / 解析回填 ----------
-  for (const q of questions) {
-    q.answer = normalizeAnswerCn((ansMap.get(Number(q.no)) ?? []).join('\n'));
-    q.solution = (solMap.get(Number(q.no)) ?? []).join('\n').trim();
-    // 作文（D4）：例文不是答案 → 挪进解析的【例文】块
-    if (q.type === 'essay' && q.answer) {
-      const sample = q.answer.replace(/^例文[:：]?\s*\n?/, '').trim();
-      q.solution = ['【例文】', sample, q.solution].filter(Boolean).join('\n');
-      q.answer = '';
+  // 汇编多卷的集中答案区若没有逐卷标识，单凭题号无法判断属于哪一卷。
+  // 宁可留空让老师按卷补，也不能把甲卷第 1 题答案填到乙卷第 1 题。
+  if (!paperBoundaries.length) {
+    for (const q of questions) {
+      q.answer = normalizeAnswerCn((ansMap.get(Number(q.no)) ?? []).join('\n'));
+      q.solution = (solMap.get(Number(q.no)) ?? []).join('\n').trim();
+      // 作文（D4）：例文不是答案 → 挪进解析的【例文】块
+      if (q.type === 'essay' && q.answer) {
+        const sample = q.answer.replace(/^例文[:：]?\s*\n?/, '').trim();
+        q.solution = ['【例文】', sample, q.solution].filter(Boolean).join('\n');
+        q.answer = '';
+      }
     }
   }
   // 大题只有一道题且只给了总分（"六、本大题45分"）→ 总分就是这题的分（R6）
@@ -579,7 +583,10 @@ export function splitPaperChinese(rawText) {
 
   // ---------- 体检报告 ----------
   const warnings = [];
-  if (paperBoundaries.length) warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+  if (paperBoundaries.length) {
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+    warnings.push('语文汇编的集中答案/解析没有可靠的逐卷标识，已暂停按重复题号自动回填，避免答案串卷；请在各卷批次内分别补充答案和解析。');
+  }
   const nos = questions.map((q) => Number(q.no)).filter((n) => Number.isFinite(n) && n > 0);
   if (nos.length) {
     const max = Math.max(...nos);
