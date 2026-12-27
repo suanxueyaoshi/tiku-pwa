@@ -63,7 +63,35 @@ const multiLineHeader = splitPaper([
 ].join('\n'), { subject: 'math' });
 assert.equal(multiLineHeader.paperBoundaries.length, 1, '多行卷头必须识别为新卷');
 assert.equal(multiLineHeader.questions.length, 4, '多行卷头前后题目都必须保留');
-assert.match(multiLineHeader.paperBoundaries[0].title, /2025年山东省春季高考.*语文试题/);
+
+// A6：真实 OCR 卷头可能以「数 学」结束，不一定出现「试卷/试题」字样。
+const spacedSubjectHeader = splitPaper([
+  '山东省2026年普通高校招生（春季）考试', '语文试题', '一、阅读题', '1. 第一套卷题目',
+  '2025年普通高校招生（春季）全省统一考试', '英语试题', '一、阅读题', '1. 第二套卷题目',
+  '山东省2023年普通高校招生（春季）考试', '数 学', '一、选择题', '1. 第三套卷题目',
+].join('\n'), { subject: 'math' });
+assert.equal(spacedSubjectHeader.paperBoundaries.length, 2, '「数 学」卷头必须识别为第三套卷');
+assert.equal(spacedSubjectHeader.questions.length, 3, '三套卷题目都必须保留');
+assert.match(spacedSubjectHeader.paperBoundaries[1].title, /2023年.*数学/);
+
+// A7：答案与解析分成两个独立区块时，必须按题号合并。
+const separatedSolution = splitAnswerKey([
+  '2026年甲校数学试卷', '1. 第一题', '2. 第二题', '参考答案', '1.A 2.B', '【解析】',
+  '1. 第一题解析内容', '2. 第二题解析内容',
+].join('\n'));
+assert.equal(separatedSolution.answers['1'].answer, 'A');
+assert.match(separatedSolution.answers['1'].solution, /第一题解析内容/);
+assert.equal(separatedSolution.answers['2'].answer, 'B');
+assert.match(separatedSolution.answers['2'].solution, /第二题解析内容/);
+const samePaperSections = splitAnswerKey([
+  '2026年甲校数学试卷', '1. 第一题', '《2026年甲校数学试卷》参考答案', '1.A',
+  '《2026年甲校数学试卷》答案解析', '1. 第一题详细解析',
+].join('\n'));
+assert.equal(samePaperSections.answerKeys.length, 2, '同卷名的答案和解析区分别保留');
+assert.equal(namedAnswerForPaper(samePaperSections.answerKeys, '2026年甲校数学试卷', '1').answer, 'A');
+assert.match(namedAnswerForPaper(samePaperSections.answerKeys, '2026年甲校数学试卷', '1').solution, /第一题详细解析/);
+
+assert.match(multiLineHeader.paperBoundaries[0].title, /山东省2025年春季高考.*语文试题/);
 
 // A4：内部页码标记不能成为卷名。
 const pageTitle = splitPaper([
@@ -225,4 +253,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 46 assertions passed');
+console.log('B-3 multi-paper regression: expanded assertions passed');
