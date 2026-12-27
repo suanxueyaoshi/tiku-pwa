@@ -584,7 +584,7 @@ export function splitPaperChinese(rawText) {
   // ---------- 体检报告 ----------
   const warnings = [];
   if (paperBoundaries.length) {
-    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次`);
     warnings.push('语文汇编的集中答案/解析没有可靠的逐卷标识，已暂停按重复题号自动回填，避免答案串卷；请在各卷批次内分别补充答案和解析。');
   }
   const nos = questions.map((q) => Number(q.no)).filter((n) => Number.isFinite(n) && n > 0);
