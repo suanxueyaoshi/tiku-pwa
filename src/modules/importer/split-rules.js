@@ -219,11 +219,6 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   const srcText = String(rawText ?? '');
   const { body: cutBody, answers: answerKey } = splitAnswerKey(srcText, { includeTaggedAnswerHead: true });
   const answerBlockRemoved = cutBody !== srcText;
-  // A2：调用方没显式指定时，按题号是否重启自动决定，别一刀切关去重。
-  // 显式传 true/false 的旧调用（如「章节模式」）行为完全不变。
-  const keepDuplicateNos = dedupeByNo === undefined
-    ? shouldKeepDuplicateNos(cutBody)
-    : !dedupeByNo;
   const profile = profileOf(resolvedSubject, cutBody);
   // P0：切题档位（可能物理/化学/通用）不等于可入库科目，打标签统一收口
   const tag = cutSubjectTag(profile.id);
@@ -234,6 +229,25 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     .flatMap((l) => l.split(/(?=\s{3,}\d{1,3}\s*[.．、])/))
     .map((l) => l.trim())
     .filter((l) => l !== '');
+
+  // A8：即使每套卷只有一道题，题号也可能始终是 1、1、1，没有「题号下降重启」。
+  // 先依据真实卷头扫描已确认的跨卷边界；只要题目之后出现有效新卷边界，就必须保留重号。
+  // 不能仅靠题号是否下降判断，否则会把后续卷头吞进上一题并把同号题去重。
+  let hasPaperBoundaryAfterQuestion = false;
+  let sawQuestionBeforeBoundary = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (sawQuestionBeforeBoundary && findNextPaperBoundary(lines, i)) {
+      hasPaperBoundaryAfterQuestion = true;
+      break;
+    }
+    if (NUM_LINE.test(lines[i])) sawQuestionBeforeBoundary = true;
+  }
+
+  // A2：调用方没显式指定时，按题号重启或已确认的多卷边界决定是否保留重号。
+  // 显式传 true/false 的旧调用（如「章节模式」）行为完全不变。
+  const keepDuplicateNos = dedupeByNo === undefined
+    ? (shouldKeepDuplicateNos(cutBody) || hasPaperBoundaryAfterQuestion)
+    : !dedupeByNo;
   const questions = [];
   let title = '';
   let cur = null;
