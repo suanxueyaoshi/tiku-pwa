@@ -571,6 +571,16 @@ export function splitPaperChinese(rawText) {
   // ---------- 卷名 ----------
   const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评)/.test(cleanPaperTitle(l)));
   title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(lines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
+  }
 
   // ---------- 体检报告 ----------
   const warnings = [];
