@@ -498,7 +498,7 @@ export function splitPaperEnglish(rawText) {
   // lines 用「剥离答案区后的正文」，题目 lineStart/lineEnd 就是按它算的；
   // 若返回原始 rawLines，校对页原文对照会整体错位。
   if (paperBoundaries.length) {
-    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次`);
   }
   // 保留页标记并按过滤后的 bodyLines 行号回填页码，确保 PDF/图片题目仍指向原始页。
   const pageAt = (at) => {
