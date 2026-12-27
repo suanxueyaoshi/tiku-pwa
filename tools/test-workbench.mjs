@@ -89,6 +89,8 @@ test('题干预览：长题截断不切半公式，填空横线与占位符不�
 test('批次上下文能通过外壳导航传到页面，统计变量不重复声明', () => {
   assert.match(shell, /export async function goScreen\(screenId, ctx = \{\}, opts = \{\}\)/, '导航没有接收页面上下文');
   assert.match(shell, /await screen\.render\(contentEl, ctx\)/, '导航没有把上下文传给页面');
+  assert.match(shell, /history\.pushState\(\{ screen: screenId, ctx \}/, '浏览器历史没有保存批次上下文');
+  assert.match(shell, /goScreen\(id, e\.state\?\.ctx \?\? \{\}, \{ fromHistory: true \}\)/, '浏览器前进后退没有恢复批次上下文');
   const proof = readFileSync('src/screens/proof.js', 'utf8');
   assert.match(proof, /const st = await proof\.stats\(\{ batchId: state\.batchFilterId \}\)/, '统计必须按当前批次读取');
   assert.doesNotMatch(proof, /if \(!st\.pending\)/, '不得引用未定义的 st');
