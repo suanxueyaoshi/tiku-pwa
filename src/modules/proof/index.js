@@ -45,7 +45,9 @@ export function draftKey(d = {}) {
   const no = String(d.no ?? '').trim();
   if (!no) return '';
   const stem = String(d.stem ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？]/g, '').slice(0, 260);
-  return stem ? `${no}|${stem}` : '';
+  // 同一份汇编中的不同卷允许题号和题干都相同；批次不同就不是重复导入。
+  const scope = String(d.batchId ?? '').trim();
+  return stem ? `${scope}|${no}|${stem}` : '';
 }
 
 /**
@@ -77,6 +79,8 @@ const figurePatchOf = (it, old = {}) => ({
   sourceFileName: it.sourceFileName ?? old.sourceFileName ?? '',
   // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
   batchId: it.batchId ?? old.batchId ?? null,
+  paperIndex: it.paperIndex ?? old.paperIndex ?? 0,
+  paperTitle: it.paperTitle ?? old.paperTitle ?? '',
   sourceDocId: it.sourceDocId ?? old.sourceDocId ?? '',
   source_file: it.sourceDocId ?? old.source_file ?? '',
 });
@@ -152,6 +156,8 @@ export async function addDrafts(items) {
       blankNo: it.blankNo ?? null,
       part: it.part ?? '',
       batchId: it.batchId ?? null,
+      paperIndex: Number.isInteger(it.paperIndex) ? it.paperIndex : 0,
+      paperTitle: it.paperTitle ?? '',
       sourceDocId: it.sourceDocId ?? '',
       confidence: it.confidence ?? null,   // 导入时的可信度（低分排前面让老师先看）
       ...(Array.isArray(it.confidenceWhy) && it.confidenceWhy.length ? { confidenceWhy: [...it.confidenceWhy] } : {}),
