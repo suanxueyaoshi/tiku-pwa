@@ -121,6 +121,22 @@ assert.ok(chinese.questions.every((q) => !q.answer && !q.solution), '语文多�
 assert.deepEqual(chinese.questions.map((q) => q.page), [2, 6], '语文题目必须保留原 PDF 页码');
 assert.equal(chinese.questions[0].pageEnd, 4, '语文跨页题必须记录结束页');
 
+// A2：语文专用切题器也必须识别多行卷头。
+const chineseMultiLine = splitPaperChinese([
+  '2024年甲校语文试卷',
+  '卷一',
+  '一、阅读理解',
+  '1. 甲卷阅读题题干内容',
+  '2025年山东省春季高考',
+  '语文试题',
+  '本试卷满分 150 分。',
+  '卷一',
+  '一、阅读理解',
+  '1. 乙卷阅读题题干内容',
+].join('\n'));
+assert.equal(chineseMultiLine.paperBoundaries.length, 1, '语文多行卷头必须识别新卷');
+assert.equal(chineseMultiLine.questions.length, 2, '语文两套卷题目不能混批');
+
 // 英语专用管线：卷末答案表没有逐卷归属时必须停止自动回填。
 const english = splitPaperEnglish([
   pageTextMarker(3, '2024年甲校英语试卷'),
@@ -145,6 +161,22 @@ assert.deepEqual(english.questions.map((q) => q.page), [3, 8], '英语题目必�
 assert.equal(english.questions[0].pageEnd, 4, '英语跨页题必须记录结束页');
 assert.ok(english.questions.every((q) => !/\[\[PAGE:\d+\]\]/.test(q.stem)), '内部页码标记不能泄漏到英语题干');
 
+// A2：英语专用切题器同样兼容年份/地区与学科标题分行。
+const englishMultiLine = splitPaperEnglish([
+  '2024年甲校英语试卷',
+  '卷一',
+  '一、单项选择',
+  '1. Choose the first answer.',
+  '2025年山东省春季高考',
+  '英语试题',
+  '本试卷共三部分。',
+  '卷一',
+  '一、单项选择',
+  '1. Choose the second answer.',
+].join('\n'));
+assert.equal(englishMultiLine.paperBoundaries.length, 1, '英语多行卷头必须识别新卷');
+assert.equal(englishMultiLine.questions.length, 2, '英语两套卷题目不能混批');
+
 // 正式入库后也必须保留卷册身份和原页定位，不能只在草稿阶段显示。
 const approvalSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
 const importerSource = readFileSync(new URL('../src/modules/importer/index.js', import.meta.url), 'utf8');
@@ -156,4 +188,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 29 assertions passed');
+console.log('B-3 multi-paper regression: 38 assertions passed');
