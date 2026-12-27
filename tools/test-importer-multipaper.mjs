@@ -74,6 +74,16 @@ const pageTitle = splitPaper([
 ].join('\n'), { subject: 'math' });
 assert.doesNotMatch(pageTitle.title, /\[\[PAGE:/, '页码标记不能泄漏到卷名');
 
+// 首套卷的年份/地区与学科标题分行时，也要组合成完整卷名。
+const firstMultiLine = splitPaper([
+  '山东省2024年春季高考',
+  '数学试题',
+  '本试卷满分 150 分。',
+  '一、选择题',
+  '1. 首套卷第一题题干',
+].join('\n'), { subject: 'math' });
+assert.match(firstMultiLine.title, /山东省2024年春季高考.*数学试题/);
+
 // A3：明确写出卷名的答案区必须分别保留，不能让后一个同号答案覆盖前一个。
 const namedAnswerKeys = splitAnswerKey([
   '2024年甲校数学试卷',
@@ -138,6 +148,15 @@ const chineseMultiLine = splitPaperChinese([
 ].join('\n'));
 assert.equal(chineseMultiLine.paperBoundaries.length, 1, '语文多行卷头必须识别新卷');
 assert.equal(chineseMultiLine.questions.length, 2, '语文两套卷题目不能混批');
+const chineseFirstTitle = splitPaperChinese([
+  '山东省2024年春季高考',
+  '语文试题',
+  '本试卷满分 150 分。',
+  '卷一',
+  '一、阅读理解',
+  '1. 首套语文阅读题题干内容',
+].join('\n'));
+assert.match(chineseFirstTitle.title, /山东省2024年春季高考.*语文试题/);
 
 // 英语专用管线：卷末答案表没有逐卷归属时必须停止自动回填。
 const english = splitPaperEnglish([
@@ -178,6 +197,15 @@ const englishMultiLine = splitPaperEnglish([
 ].join('\n'));
 assert.equal(englishMultiLine.paperBoundaries.length, 1, '英语多行卷头必须识别新卷');
 assert.equal(englishMultiLine.questions.length, 2, '英语两套卷题目不能混批');
+const englishFirstTitle = splitPaperEnglish([
+  '山东省2024年春季高考',
+  '英语试题',
+  '本试卷共三部分。',
+  '卷一',
+  '一、单项选择',
+  '1. First paper question.',
+].join('\n'));
+assert.match(englishFirstTitle.title, /山东省2024年春季高考.*英语试题/);
 
 // 正式入库后也必须保留卷册身份和原页定位，不能只在草稿阶段显示。
 const approvalSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
@@ -196,4 +224,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 42 assertions passed');
+console.log('B-3 multi-paper regression: 45 assertions passed');
