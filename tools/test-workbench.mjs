@@ -86,4 +86,14 @@ test('题干预览：长题截断不切半公式，填空横线与占位符不�
   assert.equal(previewStem('A<b>&C'), 'A&lt;b&gt;&amp;C');
 });
 
+test('批次上下文能通过外壳导航传到页面，统计变量不重复声明', () => {
+  assert.match(shell, /export async function goScreen\(screenId, ctx = \{\}, opts = \{\}\)/, '导航没有接收页面上下文');
+  assert.match(shell, /await screen\.render\(contentEl, ctx\)/, '导航没有把上下文传给页面');
+  const proof = readFileSync('src/screens/proof.js', 'utf8');
+  assert.match(proof, /const globalStats = await proof\.stats\(\)/, '全局统计变量未正确命名');
+  assert.match(proof, /const st = state\.batchFilterId \?/, '批次统计没有独立计算');
+  assert.doesNotMatch(proof, /const st = await proof\.stats\(\)[\s\S]{0,180}const st = state\.batchFilterId/, '同一作用域重复声明 st');
+  assert.match(proof, /batchRows = newestBatch[\s\S]{0,100}state\.allRows\.filter/, '批次汇总必须包含该批次全部状态记录');
+});
+
 console.log(`\n通过 ${passed} 项\n`);
