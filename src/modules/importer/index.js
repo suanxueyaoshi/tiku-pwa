@@ -1185,8 +1185,11 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
         ocr,
         onProgress: (msg) => onProgress?.(`第 ${i + 1}/${pages.length} 页：${msg}`),
       });
-      if (r?.text) { texts.push(r.text); blockCount += r.blocks; }
-      else failedPages.push({ page: i + 1, reason: '这一页没识别出文字', image: pages[i] });
+      if (r?.text) {
+        // 用原 PDF 页码直接标记成功识别的页；失败页不能挤占后续页码。
+        texts.push(pageTextMarker(i + 1, r.text));
+        blockCount += r.blocks;
+      } else failedPages.push({ page: i + 1, reason: '这一页没识别出文字', image: pages[i] });
     } catch (e) {
       failedPages.push({ page: i + 1, reason: humanError(e, '这一页识别失败'), image: pages[i] });
     }
@@ -1199,7 +1202,7 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   }
   onProgress?.('识别完成，正在切题…');
 
-  const out = await createDrafts(text, { source, pageStarts, subject, sourceDocId });
+  const out = await createDrafts(text, { source, subject, sourceDocId });
   if (truncated) {
     const why = softCapped
       ? `一次最多自动识别 ${SOFT_PAGE_CAP} 页（防止百页扫描书跑几个小时）；原 PDF 共 ${totalPages} 页，本次只做了前 ${pages.length} 页。剩下的请用「批量导入」分批做，已完成的文件会自动跳过`
@@ -1248,7 +1251,7 @@ export async function importPageImages(images, { source = '失败页重导', sub
     throw e;
   }
   const batchId = `retry_${Date.now()}`;
-  const out = await createDrafts(text, { source, subject, pageStarts, batchId });
+  const out = await createDrafts(text, { source, subject, batchId });
   return { kind: 'image-retry', pages: list.length, chars: text.length, failedPages, ...out };
 }
 
