@@ -57,7 +57,7 @@ export function splitAnswerKey(text) {
       const next = namedHeads[index + 1];
       const end = next ? next.index + (next[1]?.length ?? 0) : src.length;
       // 去掉原卷名标题，再用统一的【答案】入口解析本段，避免长卷名超过普通标题长度限制。
-      const parsed = splitAnswerKey(`【答案】\\n${src.slice(contentStart, end).trim()}`);
+      const parsed = splitAnswerKey(`【答案】\n${src.slice(contentStart, end).trim()}`);
       return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
     });
     return { body, answers: answerKeys.length === 1 ? answerKeys[0].answers : {}, answerKeys };
