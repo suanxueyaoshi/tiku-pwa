@@ -422,6 +422,7 @@ export async function crossPageCandidates({ batchId = null } = {}) {
     ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
     : rows;
   return findCrossPagePairs(sortByPaperOrder(scoped));
+}
 
 /**
  * 跨页题自动合并。

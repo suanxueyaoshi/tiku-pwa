@@ -90,9 +90,8 @@ test('批次上下文能通过外壳导航传到页面，统计变量不重复�
   assert.match(shell, /export async function goScreen\(screenId, ctx = \{\}, opts = \{\}\)/, '导航没有接收页面上下文');
   assert.match(shell, /await screen\.render\(contentEl, ctx\)/, '导航没有把上下文传给页面');
   const proof = readFileSync('src/screens/proof.js', 'utf8');
-  assert.match(proof, /const globalStats = await proof\.stats\(\)/, '全局统计变量未正确命名');
-  assert.match(proof, /const st = state\.batchFilterId \?/, '批次统计没有独立计算');
-  assert.doesNotMatch(proof, /const st = await proof\.stats\(\)[\s\S]{0,180}const st = state\.batchFilterId/, '同一作用域重复声明 st');
+  assert.match(proof, /const st = await proof\.stats\(\{ batchId: state\.batchFilterId \}\)/, '统计必须按当前批次读取');
+  assert.doesNotMatch(proof, /if \(!st\.pending\)/, '不得引用未定义的 st');
   assert.match(proof, /batchRows = newestBatch[\s\S]{0,100}state\.allRows\.filter/, '批次汇总必须包含该批次全部状态记录');
 });
 
