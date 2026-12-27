@@ -46,6 +46,20 @@ export function answerHeadStart(text) {
  */
 export function splitAnswerKey(text) {
   const src = String(text ?? '');
+  // 多卷答案区若分别写明《卷名》参考答案，必须按标题拆成独立答案表，
+  // 不能把后一个卷的同号答案覆盖前一个卷。
+  const namedHeads = [...src.matchAll(/(^|\\n)[ \\t]*(《[^》]{1,60}》)[ \\t]*(?:(?:19|20)\\d{2}\\s*年\\s*)?(?:参考答案|数学答案|试题答案|答案与解析|答案解析|答案速查|试题解析)[^\\n]*/g)];
+  if (namedHeads.length > 1) {
+    const body = src.slice(0, namedHeads[0].index + (namedHeads[0][1]?.length ?? 0)).trim();
+    const answerKeys = namedHeads.map((head, index) => {
+      const start = head.index + (head[1]?.length ?? 0);
+      const next = namedHeads[index + 1];
+      const end = next ? next.index + (next[1]?.length ?? 0) : src.length;
+      const parsed = splitAnswerKey(src.slice(start, end));
+      return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
+    });
+    return { body, answers: {}, answerKeys };
+  }
   let at = answerHeadStart(src);
   // P0-A 兜底：整份文档就是答案（开头是「（卷 A）」这类卷别，没有「参考答案」标题）。
   // 判据：≥2 行紧凑区间答案（"1-5：ACBAC"），且几乎没有选项行——真卷子每题都有 A./B./C./D.
@@ -175,7 +189,10 @@ export function splitAnswerKey(text) {
     if (!rec.solution) rec.solution = rest.join('').trim();
   }
 
-  return { body, answers };
+  const namedTitle = namedHeads.length === 1
+    ? String(namedHeads[0][2] ?? '').replace(/^《|》$/g, '').trim()
+    : '';
+  return { body, answers, answerKeys: namedTitle ? [{ title: namedTitle, answers }] : [] };
 }
 
 /** 从解析文字里找"故答案为：X / 故填 X / 答案为 X"这类结论（填空题答案常藏在这里） */
