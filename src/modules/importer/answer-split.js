@@ -24,10 +24,11 @@ export function answerHeadStart(text) {
     if (line.length <= 30) { at = m.index + (m[1]?.length ?? 0); break; }
   }
 
-  // 再找"答案"单独成行（或后面只跟一串答案）
-  // 关键：题目里夹着的"答案：C"是这道题的答案，不是答案段标题——不能腰斩卷子
+  // 再找「【答案】」或「答案」单独成行（或后面只跟一串答案）。
+  // 关键：题目里夹着的「答案：C」是这道题的答案，不是答案段标题——不能腰斩卷子。
+  // 识别独立的「【答案】」标题，避免其后的「1.A 2.B」残留正文并被误切成伪题。
   if (at < 0) {
-    for (const m of src.matchAll(/(^|\n)[ \t]*答案[ \t]*[:：]?[ \t]*([^\n]*)/g)) {
+    for (const m of src.matchAll(/(^|\n)[ \t]*(?:【答案】|答案)[ \t]*[:：]?[ \t]*([^\n]*)/g)) {
       const rest = (m[2] ?? '').trim();
       const pos = m.index + (m[1] ? m[1].length : 0);
       const looksLikeList = rest.length > 0 && /^[\dA-H][\dA-H\s,，.．、:：—\-~～]{1,80}$/.test(rest);
