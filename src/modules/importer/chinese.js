@@ -615,6 +615,23 @@ export function splitPaperChinese(rawText) {
     }
   }
 
+  // 专用语文切题器也要把原文页标记落实到每道题；不能依赖过滤空行前的旧行号。
+  const pageAt = (at) => {
+    let page = null;
+    for (let i = 0; i <= Math.min(Number(at) || 0, lines.length - 1); i += 1) {
+      const mark = /^\[\[PAGE:(\d+)\]\]$/.exec(String(lines[i] ?? '').trim());
+      if (mark) page = Number(mark[1]);
+    }
+    return page;
+  };
+  for (const q of questions) {
+    const start = Math.max(0, Number(q.lineStart) || 0);
+    let end = Math.min(lines.length - 1, Number(q.lineEnd ?? start));
+    while (end > start && /^\[\[PAGE:\d+\]\]$/.test(String(lines[end] ?? '').trim())) end -= 1;
+    q.page = pageAt(start);
+    q.pageEnd = pageAt(end) ?? q.page;
+  }
+
   return { title, questions, materialGroups, lines, warnings, paperBoundaries };
 }
 
