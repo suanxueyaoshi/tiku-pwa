@@ -209,8 +209,8 @@ const toolbarSrc = readFileSync(new URL('../src/screens/proof/toolbar.js', impor
 const screenSrc = readFileSync(new URL('../src/screens/proof.js', import.meta.url), 'utf8');
 
 await test('接线：crossPageCandidates 改成按原卷顺序配对', () => {
-  assert.match(proofSrc, /sortByPaperOrder\(await list\(\{ status: 'pending' \}\)\)/);
-  assert.match(proofSrc, /findCrossPagePairs/);
+  assert.match(proofSrc, /const scoped = batchId[\s\S]{0,180}rows\.filter/);
+  assert.match(proofSrc, /findCrossPagePairs\(sortByPaperOrder\(scoped\)\)/);
 });
 
 await test('接线：合并带撤销快照，且能撤销', () => {
