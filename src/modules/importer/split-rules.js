@@ -241,6 +241,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   let groupScore = null;   // 分组说明里的「每小题 N 分」
   let mode = 'stem';      // stem | options | answer | analysis
   let sawNumber = false;
+  let awaitingPaperQuestion = false; // 识别新卷后，卷头说明只跳过，不得生成无题号草稿
   // 来源页码：createDrafts 依 pageStarts 在每页首行注入 [[PAGE:n]]。
   // 用「最近一个标记」给其后切出的题打页码，避免拿正文行号去套全文行号而错位。
   let pageMark = null;
@@ -327,6 +328,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
         push();
         paperBoundaries.push({ ...boundary, previousQuestionNo: previousNo });
         lineNo = boundary.titleEndLine;
+        awaitingPaperQuestion = true;
         group = '';
         groupScore = null;
         lastNo = 0;
@@ -336,6 +338,17 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     }
 
     if (isNoise(bare)) continue;
+    if (awaitingPaperQuestion) {
+      const section = GROUP_LINE.exec(bare);
+      if (section && !NUM_LINE.test(bare)) {
+        group = cleanGroup(section[1]);
+        const gs = /每小题\s*(\d{1,3})\s*分/.exec(section[1]);
+        groupScore = gs ? Number(gs[1]) : null;
+        continue;
+      }
+      if (!NUM_LINE.test(bare)) continue; // 新卷卷头说明不属于上一题，也不是一道无题号题
+      awaitingPaperQuestion = false;
+    }
     if (!cur && looksLikeHeading(bare, profile)) { group = bare; continue; }
     if (!title && !cur && looksLikeTitle(bare)) { title = bare; continue; }
 
