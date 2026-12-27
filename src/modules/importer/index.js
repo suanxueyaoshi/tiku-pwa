@@ -21,6 +21,7 @@ import { UNCLASSIFIED_SUBJECT, subjectName } from '../subject/index.js';
 import { attachUrlImages, attachFigureMarkers, figureIndexes, imageIndexes, stripImageMarkers, stripTableMarkers, attachTables, replaceImageMarkersWithLatex, replaceFormulaMarkers } from './markers.js';
 import { buildDraft } from './build-draft.js';
 import { answerHeadStart, splitAnswerKey, guessAnswerFromSolution, rateToLevel, parseInlineAnswerBlocks } from './answer-split.js';
+import { cleanPaperTitle } from './paper-boundaries.js';
 import { evaluateQuestions } from './evaluate.js';
 import { rescueSplitResult } from './ai-rescue.js';
 import { loadCalibration, preflight as preflightCheck } from './rules.js';
@@ -250,6 +251,24 @@ export async function attachMaterialGroups(questions, groups, { tables = [], ima
   return { created };
 }
 
+function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
+  if (!Array.isArray(answerKeys) || !questionNo) return null;
+  const normalize = (value) => String(value ?? '')
+    .replace(/^《|》$/g, '')
+    .replace(/(?:参考答案|答案与解析|答案解析|答案速查|试题答案|试题解析)/g, '')
+    .replace(/[\\s\\p{P}\\p{S}]/gu, '')
+    .toLowerCase();
+  const target = normalize(paperTitle);
+  if (!target) return null;
+  const matches = answerKeys.filter((entry) => {
+    const candidate = normalize(entry?.title);
+    return candidate && (candidate === target || candidate.includes(target) || target.includes(candidate));
+  });
+  // 标题必须唯一匹配；多个候选时宁可留空，也不猜答案归属。
+  if (matches.length !== 1) return null;
+  return matches[0]?.answers?.[String(questionNo)] ?? null;
+}
+
 /* ---------------- 生成草稿 ---------------- */
 
 /** 同一份卷导两遍时，队列会翻倍。addDrafts 跳过重复但会刷新图，这里把话说明白 */
@@ -313,7 +332,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   }
 
   // 和导文件一样：先把"参考答案/解析"那一段摘出去，否则答案会被当成题目
-  const { body, answers } = splitAnswerKey(rawText);
+  const { body, answers, answerKeys = [] } = splitAnswerKey(rawText);
   // P0/P1：切题出口统一走"规则全量 + 独立评估 + 低分 AI 兜底"。
   // 预览页传进 splitResult 复用同一次结果，避免同一份卷子联网跑两遍。
   const split = splitResult ?? await splitPaperAssisted(body, {
@@ -321,8 +340,14 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     dedupeByNo: !shouldKeepDuplicateNos(body),
     expected: preflightCheck(body).estimate,
   });
-  const { title, questions, lines, materialGroups } = split;
-  const paperBoundaries = Array.isArray(split.paperBoundaries) ? split.paperBoundaries : [];
+  const { title: rawTitle, questions, lines, materialGroups } = split;
+  const title = cleanPaperTitle(rawTitle, source);
+  const paperBoundaries = Array.isArray(split.paperBoundaries)
+    ? split.paperBoundaries.map((boundary, index) => ({
+      ...boundary,
+      title: cleanPaperTitle(boundary?.title, `${title || '试卷'}（第 ${index + 2} 套）`),
+    }))
+    : [];
   const multiPaper = paperBoundaries.length > 0;
   const importBatchId = batchId ?? ('b_' + Date.now());
   const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
@@ -438,7 +463,8 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 不能看半成品（autoWrapMath / normalizeQuestion 之后有些公式才成形）。
   const built = uniqueQuestions.map((q0) => {
     // 多卷时答案表仅按题号索引，无法确认所属卷册；禁止自动回填，避免同号串卷。
-    const key = !multiPaper && q0.no ? answers[q0.no] : null;
+    const key = namedAnswerForPaper(answerKeys, paperTitleOf(q0), q0.no)
+      ?? (!multiPaper && q0.no ? answers[q0.no] : null);
     if (key?.answer) answered++;
     const paperTitle = q0.paperTitle || title;
     const paperBatchId = q0.paperIndex > 0 ? `${importBatchId}_p${q0.paperIndex + 1}` : importBatchId;
@@ -489,7 +515,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 体检报告（文字导入也用同一套）
   const warnings = [];
   if (multiPaper) {
-    warnings.push(`检测到 ${paperBoundaries.length + 1} 套试卷，已分别建立待校对批次；因答案表无法可靠区分所属卷册，已关闭自动答案回填，请逐卷核对答案。`);
+    warnings.push(`检测到 ${paperBoundaries.length + 1} 套试卷；仅对标题能唯一对应的逐卷答案表自动回填，其余答案保持空白，避免同号串卷。`);
   }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
   if (unassignedFigures.length) warnings.push(`有 ${unassignedFigures.length} 张图片无法唯一归属，未挂到任何题目；候选题 ${[...conflictNos].join('、') || '未识别'} 已标记人工确认，请通过原页证据核对`);
@@ -637,7 +663,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const figuresByNo = figuresByNumber(figures);
 
   // 先把"参考答案"之后的段落摘出去，再去切题——否则答案会变成题目
-  const { body, answers } = splitAnswerKey(parsedDoc.text);
+  const { body, answers, answerKeys = [] } = splitAnswerKey(parsedDoc.text);
   const answerCount = Object.keys(answers).length;
   // 单独的答案文档（含「参考答案与知识点总结」，也含没有标题、整篇就是答案表的）：
   // 不生成草稿。保留答案映射交给界面选目标试卷后再写，不能跨试卷只按题号自动回填。
@@ -663,8 +689,14 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     dedupeByNo: !shouldKeepDuplicateNos(body),
     expected: preflightCheck(body).estimate,
   });
-  const { title, questions, lines, materialGroups } = split;
-  const paperBoundaries = Array.isArray(split.paperBoundaries) ? split.paperBoundaries : [];
+  const { title: rawTitle, questions, lines, materialGroups } = split;
+  const title = cleanPaperTitle(rawTitle, source);
+  const paperBoundaries = Array.isArray(split.paperBoundaries)
+    ? split.paperBoundaries.map((boundary, index) => ({
+      ...boundary,
+      title: cleanPaperTitle(boundary?.title, `${title || '试卷'}（第 ${index + 2} 套）`),
+    }))
+    : [];
   const multiPaper = paperBoundaries.length > 0;
   const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
     Number(q?.lineStart ?? -1) >= Number(boundary?.firstQuestionLine) ? index + 1 : index
@@ -797,7 +829,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
     // 多套卷的题号会重复；现有答案解析表只按题号建索引，无法证明答案属于哪一套。
     // 宁可暂不自动填答案，也不能把甲卷答案写进乙卷同号题。
-    const key = !multiPaper && q.no ? answers[q.no] : null;
+    const key = namedAnswerForPaper(answerKeys, q.paperTitle, q.no)
+      ?? (!multiPaper && q.no ? answers[q.no] : null);
     if (key?.answer) answered++;
     const answer = q.answer || key?.answer || tableAnswers[String(q.no ?? '')] || guessAnswerFromSolution(q.solution || key?.solution || key?.analysis || '');
     // 答案驱动的多选纠正：choice 但答案为 2+ 字母（AB/ACD）即升级 multi——最强信号，
@@ -968,7 +1001,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   warnings.push(...reportWarnings(qualityReport));
   const added = await proof.addDrafts(built);
   if (multiPaper) {
-    warnings.unshift(`检测到 ${paperBoundaries.length + 1} 套试卷，已按卷册拆成独立待校对批次；由于答案区/答案表目前不能可靠区分所属卷册，本次已关闭自动答案回填，请逐卷核对答案。`);
+    warnings.unshift(`检测到 ${paperBoundaries.length + 1} 套试卷；仅对标题能唯一对应的逐卷答案表自动回填，其余答案保持空白，避免同号串卷。`);
   }
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
   else if (added.refreshed) warnings.push(`同题号的旧草稿有 ${added.refreshed} 条已用这次解析出的图刷新`);
