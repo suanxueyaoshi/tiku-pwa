@@ -985,6 +985,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const splitStats = collectSplitStats(withImages, parsedDoc.text);
   return {
     title,
+    sourceDocId,
     batchId: batch,
     warnings,
     quality: withSplitQuality(docxDoc.quality, splitStats),
