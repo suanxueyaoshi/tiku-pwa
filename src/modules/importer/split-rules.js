@@ -518,7 +518,9 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     out.push(q);
   }
   const cleaned = out.filter((q) => q.no || !/完成下面小题|完成下列小题/.test(q.stem));
-  const inlineAnswers = parseInlineAnswerBlocks(cutBody);
+  // 多套卷可能各自从第 1 题重新编号。跨整份汇编按题号建立的答案表无法判断卷册，
+  // 把它应用到每一道同号题会造成串卷。多卷场景只保留切题时明确挂在该题上的答案。
+  const inlineAnswers = paperBoundaries.length ? {} : parseInlineAnswerBlocks(cutBody);
   for (const q of cleaned) {
     if (inlineAnswers[String(q.no)]) q.answer = inlineAnswers[String(q.no)];
   }
