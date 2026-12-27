@@ -21,9 +21,12 @@ function isYearHeader(line) {
 
 function isPaperTitle(line) {
   const value = cleanTitle(line);
+  const hasSubject = /(?:语文|数学|英语|物理|化学|生物|历史|地理|政治|综合)/.test(value);
+  const hasYearAndPaperWord = /(?:19|20)\\d{2}年.{0,30}(?:试卷|试题)/.test(value);
   return value.length <= 60
-    && /(?:语文|数学|英语|物理|化学|生物|历史|地理|政治|综合|试卷|试题)/.test(value)
-    && /(?:试卷|试题|考试|真题)/.test(value);
+    && /(?:试卷|试题)/.test(value)
+    && (hasSubject || hasYearAndPaperWord)
+    && !/(?:本试卷|本次考试|满分|共\\d+\\s*题)/.test(value);
 }
 
 /**
