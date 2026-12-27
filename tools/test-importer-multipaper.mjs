@@ -82,5 +82,6 @@ assert.equal(english.paperBoundaries.length, 1, '英语专用管线应识别第�
 assert.equal(english.questions.length, 2, '英语两套卷的同号题都应保留');
 assert.ok(english.questions.every((q) => !q.answer && !q.solution), '英语多卷卷末答案/解析不得按重复题号串填');
 assert.deepEqual(english.questions.map((q) => q.page), [3, 8], '英语题目必须保留原 PDF 页码');
+assert.ok(english.questions.every((q) => !/\[\[PAGE:\d+\]\]/.test(q.stem)), '内部页码标记不能泄漏到英语题干');
 
-console.log('B-3 multi-paper regression: 14 assertions passed');
+console.log('B-3 multi-paper regression: 15 assertions passed');
