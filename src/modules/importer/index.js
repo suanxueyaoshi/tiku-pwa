@@ -256,7 +256,7 @@ function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
   const normalize = (value) => String(value ?? '')
     .replace(/^《|》$/g, '')
     .replace(/(?:参考答案|答案与解析|答案解析|答案速查|试题答案|试题解析)/g, '')
-    .replace(/[\\s\\p{P}\\p{S}]/gu, '')
+    .replace(/[\s\p{P}\p{S}]/gu, '')
     .toLowerCase();
   const target = normalize(paperTitle);
   if (!target) return null;
