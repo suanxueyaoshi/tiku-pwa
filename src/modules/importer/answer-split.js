@@ -79,7 +79,7 @@ export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
       const isSolutionSection = /(?:答案解析|试题解析)/.test(String(head[0] ?? ''));
       const parsed = isSolutionSection
         ? { answers: parseNumberedSolutions(sectionText) }
-        : splitAnswerKey('答案\\n' + sectionText);
+        : splitAnswerKey('答案' + String.fromCharCode(10) + sectionText);
       return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
     });
     return { body, answers: answerKeys.length === 1 ? answerKeys[0].answers : {}, answerKeys };
