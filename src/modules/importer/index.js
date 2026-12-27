@@ -265,9 +265,10 @@ export function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
     // 必须完整标题相同；不能用「数学试卷」这种短标题去匹配多个年份/学校的卷子。
     return candidate && candidate === target;
   });
-  // 标题必须完整且唯一匹配；不做包含式猜测，避免一份答案被复制到多套卷。
-  if (matches.length !== 1) return null;
-  return matches[0]?.answers?.[String(questionNo)] ?? null;
+  // 同一卷名可能分别出现「参考答案」和「答案解析」两个区块。
+  // 允许合并完全同名的区块，但仍禁止短标题/近似标题跨卷匹配。
+  if (!matches.length) return null;
+  return matches.reduce((merged, entry) => ({ ...(merged ?? {}), ...(entry?.answers?.[String(questionNo)] ?? {}) }), null);
 }
 
 /* ---------------- 生成草稿 ---------------- */
