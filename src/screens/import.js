@@ -1456,7 +1456,7 @@ export async function render(el) {
       const paperBoundaryHtml = Array.isArray(split.paperBoundaries) && split.paperBoundaries.length
         ? `<div class="intake-warn" role="alert" style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--warn);border-radius:9px">
             <b>发现疑似多套试卷（${split.paperBoundaries.length} 处边界）</b>
-            <div style="margin-top:4px">当前仍会保留全部题目，但它们暂时属于同一批草稿。请先确认每套试卷的范围，不要把不同年份的题当成同一套卷。</div>
+            <div style="margin-top:4px">全部题目都会保留，并按卷册分别进入待校对批次。请先核对每套试卷的范围；答案表若没有卷册标识，不会自动猜答案归属。</div>
             <ul style="margin:6px 0 0;padding-left:20px">${split.paperBoundaries.map((b) => `<li>${esc(b.title)}（上一题 ${esc(b.previousQuestionNo || '—')} 后开始；新卷首题行 ${Number(b.firstQuestionLine) + 1}）</li>`).join('')}</ul>
           </div>`
         : '';
