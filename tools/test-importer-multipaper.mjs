@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { splitPaper } from '../src/modules/importer/split-rules.js';
 import { splitPaperChinese } from '../src/modules/importer/chinese.js';
 import { splitPaperEnglish } from '../src/modules/importer/english.js';
@@ -87,4 +88,11 @@ assert.deepEqual(english.questions.map((q) => q.page), [3, 8], '英语题目必�
 assert.equal(english.questions[0].pageEnd, 4, '英语跨页题必须记录结束页');
 assert.ok(english.questions.every((q) => !/\[\[PAGE:\d+\]\]/.test(q.stem)), '内部页码标记不能泄漏到英语题干');
 
-console.log('B-3 multi-paper regression: 17 assertions passed');
+// 正式入库后也必须保留卷册身份和原页定位，不能只在草稿阶段显示。
+const approvalSource = readFileSync(new URL('../src/modules/proof/index.js', import.meta.url), 'utf8');
+assert.match(approvalSource, /paperIndex: Number\.isInteger\(merged\.paperIndex\) \? merged\.paperIndex : 0/, '确认入库时必须保存卷册编号');
+assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认入库时必须保存卷名');
+assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
+assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
+
+console.log('B-3 multi-paper regression: 21 assertions passed');
