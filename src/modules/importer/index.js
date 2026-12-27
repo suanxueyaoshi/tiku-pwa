@@ -251,7 +251,7 @@ export async function attachMaterialGroups(questions, groups, { tables = [], ima
   return { created };
 }
 
-function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
+export function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
   if (!Array.isArray(answerKeys) || !questionNo) return null;
   const normalize = (value) => String(value ?? '')
     .replace(/^《|》$/g, '')
