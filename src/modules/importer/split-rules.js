@@ -217,7 +217,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   // 语文/英语在上面已走各自的专用管线（自带答案回填），这里只管数学及其它。
   // 外层 importDocx/createDrafts 仍会摘一次拿 answers，这里幂等，不会重复切。
   const srcText = String(rawText ?? '');
-  const { body: cutBody, answers: answerKey } = splitAnswerKey(srcText);
+  const { body: cutBody, answers: answerKey } = splitAnswerKey(srcText, { includeTaggedAnswerHead: true });
   const answerBlockRemoved = cutBody !== srcText;
   // A2：调用方没显式指定时，按题号是否重启自动决定，别一刀切关去重。
   // 显式传 true/false 的旧调用（如「章节模式」）行为完全不变。
