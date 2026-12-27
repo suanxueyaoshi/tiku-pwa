@@ -194,4 +194,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 38 assertions passed');
+console.log('B-3 multi-paper regression: 40 assertions passed');
