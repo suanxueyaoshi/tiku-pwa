@@ -1245,6 +1245,8 @@ export async function importPageImages(images, { source = '失败页重导', sub
   if (text.trim().length < 10) {
     const e = new Error('失败页还是没有识别出可用文字');
     e.failedPages = failedPages;
+    // 重试仍失败时也要保留原 PDF 的身份，后续再次重试不能变成一份无来源的新文件。
+    e.sourceDocId = sourceDocId;
     throw e;
   }
   const batchId = `retry_${Date.now()}`;
