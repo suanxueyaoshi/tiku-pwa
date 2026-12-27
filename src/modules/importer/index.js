@@ -1108,7 +1108,7 @@ export async function importImage(dataUrl, { source = '图片识别', onProgress
   if (text.length < 20) {
     if (allowManual) {
       return {
-        kind: 'image-manual', manual: true, image: dataUrl, chars: 0, questions: 0, warnings: [
+        kind: 'image-manual', manual: true, image: dataUrl, sourceDocId, page: 1, chars: 0, questions: 0, warnings: [
           `没有自动识别出文字${routed.error ? `（${routed.error}）` : ''}`,
           '已保留原图，可存为待录入草稿，由老师手动补录。',
         ],
@@ -1310,7 +1310,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       const { renderPdfPage } = await import('../parser/pdf.js');
       const image = await renderPdfPage(bytes, 1).catch(() => '');
       return {
-        kind: 'pdf-manual', manual: true, image, pages: r.pages, questions: 0,
+        kind: 'pdf-manual', manual: true, image, pages: r.pages, sourceDocId, questions: 0,
         warnings: ['这个 PDF 没有文字层，已保留第 1 页原图；可存为待录入草稿，由老师手动补录。'],
       };
     }
