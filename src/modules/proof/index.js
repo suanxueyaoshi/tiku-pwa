@@ -640,6 +640,8 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     chapterPath: merged.chapterPath ?? '',     // 教材章节整串（显示/筛选用）
     materialId: merged.materialId ?? null,     // 材料题：小题挂在同一篇材料下
     batchId: merged.batchId ?? null,           // 导入批次（可整批撤回）
+    paperIndex: Number.isInteger(merged.paperIndex) ? merged.paperIndex : 0,
+    paperTitle: merged.paperTitle ?? '',
     blankNo: merged.blankNo ?? null,
     conceptIds: (merged.conceptIds ?? []).length ? merged.conceptIds : autoConcept.ids,
     conceptSource: (merged.conceptIds ?? []).length ? (merged.conceptSource ?? 'manual') : autoConcept.source,
