@@ -647,6 +647,15 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     expected: preflightCheck(body).estimate,
   });
   const { title, questions, lines, materialGroups } = split;
+  const paperBoundaries = Array.isArray(split.paperBoundaries) ? split.paperBoundaries : [];
+  const multiPaper = paperBoundaries.length > 0;
+  const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
+    Number(q?.lineStart ?? -1) >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+  const paperTitleOf = (q) => {
+    const index = paperIndexOf(q);
+    return index === 0 ? title : String(paperBoundaries[index - 1]?.title ?? '').trim() || `${title || '试卷'}（第 ${index + 1} 套）`;
+  };
   const realQuestions = questions.filter((q) => String(q.no ?? '').trim());
   if (!realQuestions.length && answerCount >= 3) return asAnswerKey(title);
   if (!questions.length) throw new Error('没切出题目：检查题号是不是在行首');
@@ -664,7 +673,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
   // 有的卷子把答案放在表格里（题号/答案 两行）。这种表要用来补答案，不能当题目内容。
   const tableAnswers = {};
-  for (const tb of tables) {
+  for (const tb of (multiPaper ? [] : tables)) {
     const rows = tb.rows || [];
     // 标准「题号 / 答案」两行表
     for (let i = 0; i < rows.length - 1; i++) {
@@ -769,7 +778,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const pageEnd = pageMarks.length ? Math.max(...pageMarks) : (q.page ?? null);
     const optionImages = (q.options ?? []).map((o) => marksOf(o).map(srcOf).filter(Boolean));
 
-    const key = q.no ? answers[q.no] : null;
+    // 多套卷的题号会重复；现有答案解析表只按题号建索引，无法证明答案属于哪一套。
+    // 宁可暂不自动填答案，也不能把甲卷答案写进乙卷同号题。
+    const key = !multiPaper && q.no ? answers[q.no] : null;
     if (key?.answer) answered++;
     const answer = q.answer || key?.answer || tableAnswers[String(q.no ?? '')] || guessAnswerFromSolution(q.solution || key?.solution || key?.analysis || '');
     // 答案驱动的多选纠正：choice 但答案为 2+ 字母（AB/ACD）即升级 multi——最强信号，
@@ -784,6 +795,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
     return {
       ...q,
+      // 用题目在原文中的位置归属卷册；不依赖重复题号。
+      paperIndex: paperIndexOf(q),
+      paperTitle: paperTitleOf(q),
       type,
       stem,
       options,
@@ -867,7 +881,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   // P0：Word 走的是自己的 warnings 组装，也要把科目提示带出来
   warnings.push(...subjectWarnings(parsedDoc.text, withImages));
 
-  const mergedQuestions = mergeDuplicateDrafts(withImages);
+  // 合并时必须带上卷册边界，防止不同卷中同号且相似的题被拼成一道。
+  const mergedQuestions = mergeDuplicateDrafts(withImages, paperBoundaries);
   const built = mergedQuestions.map((q0) => {
     // ① 先收拾格式（全角、空格、隐藏字符）② 再把纯文字公式包成 $...$
     // ③ 最后算"可信度"：分低的题在校对页排前面，老师先看可疑的
@@ -886,12 +901,13 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const q = base;
     return buildDraft(q, {
       source,
-      title,
+      title: q0.paperTitle || title,
       // 阶段 1：Word 整卷导入也用卷首文字推断真题三标签（年份/春夏考/地区）
-      paperMeta: inferAll(`${title}\n${String(parsedDoc.text ?? '').slice(0, 3000)}`, []),
+      paperMeta: inferAll(`${q0.paperTitle || title}\n${String(parsedDoc.text ?? '').slice(0, 3000)}`, []),
       chapters: [],
-      paper: paperHintOf({ title, source: `${source} · ${fileName || ''}`, count: withImages.length }),
-      extra: { sourceDocId, batchId: batch },
+      paper: paperHintOf({ title: q0.paperTitle || title, source: `${source} · ${fileName || ''}`, count: withImages.length }),
+      // 每套卷单独进入待校对批次；首卷保留原批次 ID，后续卷使用独立 ID。
+      extra: { sourceDocId, batchId: q0.paperIndex > 0 ? `${batch}_p${q0.paperIndex + 1}` : batch, paperIndex: q0.paperIndex ?? 0, paperTitle: q0.paperTitle || title },
     });
   });
   // 第 0 批：渲染回读——识别出来的 LaTeX 到底能不能渲染，算过才算数（见 readback.js）
@@ -934,6 +950,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   });
   warnings.push(...reportWarnings(qualityReport));
   const added = await proof.addDrafts(built);
+  if (multiPaper) {
+    warnings.unshift(`检测到 ${paperBoundaries.length + 1} 套试卷，已按卷册拆成独立待校对批次；由于答案区/答案表目前不能可靠区分所属卷册，本次已关闭自动答案回填，请逐卷核对答案。`);
+  }
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
   else if (added.refreshed) warnings.push(`同题号的旧草稿有 ${added.refreshed} 条已用这次解析出的图刷新`);
 
