@@ -101,6 +101,7 @@ assert.equal(namedAnswerKeys.answerKeys[1].answers['1'].answer, 'D', '乙卷答�
 assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '2024年甲校数学试卷', '1').answer, 'A', '甲卷只能匹配甲卷答案');
 assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '2025年乙校数学试卷', '1').answer, 'D', '乙卷只能匹配乙卷答案');
 assert.equal(namedAnswerForPaper(namedAnswerKeys.answerKeys, '未标明的丙卷', '1'), null, '无法唯一匹配的答案不得猜测回填');
+assert.equal(namedAnswerForPaper([{ title: '数学试卷', answers: { '1': { answer: 'A' } } }], '2024年甲校数学试卷', '1'), null, '短卷名不能匹配多套同学科试卷');
 
 const merged = mergeDuplicateDrafts(split.questions, split.paperBoundaries);
 assert.equal(merged.length, 4, '不同卷中相同题号、相同题干不得合并');
@@ -224,4 +225,4 @@ assert.match(approvalSource, /paperTitle: merged\.paperTitle \?\? ''/, '确认�
 assert.match(approvalSource, /page: merged\.page \?\? null/, '确认入库时必须保存原卷页码');
 assert.match(approvalSource, /pageEnd: merged\.pageEnd \?\? merged\.page \?\? null/, '确认入库时必须保存跨页结束页');
 
-console.log('B-3 multi-paper regression: 45 assertions passed');
+console.log('B-3 multi-paper regression: 46 assertions passed');
