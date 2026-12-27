@@ -16,7 +16,7 @@ function cleanTitle(value) {
 }
 
 function isYearHeader(line) {
-  return /(?:19|20)\d{2}\s*年/.test(String(line ?? '').trim());
+  return /^[^0-9]{0,16}(?:19|20)\d{2}\s*年/.test(String(line ?? '').trim());
 }
 
 function isPaperTitle(line) {
