@@ -84,8 +84,21 @@ export async function handleAuthClasses(req, res, url) {
     const b = await readBody(req);
     const u = users.byName(b.username);
     if (u?.status === 'disabled') return json(res, 403, { ok: false, error: 'account_disabled' });
-    if (!u || !['teacher', 'admin'].includes(u.role) || !verifyPassword(b.password, u.passwordHash)) return json(res, 401, { ok: false, error: 'bad_login' });
-    return json(res, 200, { ok: true, token: createSession(u), user: { id: u.id, name: u.name, role: u.role } });
+    if (u?.lockedUntil && u.lockedUntil > Date.now()) return json(res, 429, { ok: false, error: 'account_locked' });
+    if (!u || !['teacher', 'admin'].includes(u.role) || !verifyPassword(b.password, u.passwordHash)) {
+      if (u && ['teacher', 'admin'].includes(u.role)) {
+        const failedCount = Number(u.failedCount || 0) + 1;
+        const lockedUntil = failedCount >= 5 ? Date.now() + 10 * 60 * 1000 : 0;
+        users.update(u.id, { failedCount, lockedUntil });
+      }
+      return json(res, 401, { ok: false, error: 'bad_login' });
+    }
+    if (u.failedCount || u.lockedUntil) users.update(u.id, { failedCount: 0, lockedUntil: 0 });
+    return json(res, 200, {
+      ok: true,
+      token: createSession(u),
+      user: { id: u.id, name: u.name, role: u.role, mustChangePassword: Boolean(u.mustChangePassword) },
+    });
   }
 
   if (req.method === 'POST' && pathname === '/api/classes') {
