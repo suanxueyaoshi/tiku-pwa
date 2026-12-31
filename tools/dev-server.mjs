@@ -78,6 +78,11 @@ function safeJoin(root, urlPath) {
 const server = createServer(async (req, res) => {
   try {
     const rawPath = (req.url || '/').split(/[?#]/)[0] || '/';
+    if (rawPath === '/__experience-health') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, instanceId: process.env.TIKU_EXPERIENCE_INSTANCE_ID || null }));
+      return;
+    }
     if (rawPath.startsWith('/api/')) {
       lastHit = Date.now();
       hits++;

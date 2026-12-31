@@ -27,7 +27,7 @@ export function imageMime(buf) {
 export async function handleMisc(req, res, url) {
   const { pathname } = url;
 
-  if (pathname === '/health') return json(res, 200, { ok: true, service: 'tiku-sync', store: process.env.STORE || 'sqlite', time: now() });
+  if (pathname === '/health') return json(res, 200, { ok: true, service: 'tiku-sync', store: process.env.STORE || 'sqlite', time: now(), instanceId: process.env.TIKU_EXPERIENCE_INSTANCE_ID || null });
 
   // 把 PaddleOCR-VL 结果 JSON 里的签名图片链接固化成 data URL。
   // 为什么放服务端：BOS 签名链接没有 CORS 头，浏览器 JS fetch() 必被拦；<img> 能显示但
