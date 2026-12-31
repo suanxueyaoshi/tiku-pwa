@@ -1855,6 +1855,12 @@
       "kind": "test",
       "layer": "cloud",
       "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
+    },
+    {
+      "id": "test-local-data-inventory.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "仅使用临时目录与合成 SQLite/PGlite 文件；验证只读盘点、路径引用和密钥脱敏"
     }
   ]
 }
