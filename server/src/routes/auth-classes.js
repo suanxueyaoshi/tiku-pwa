@@ -239,6 +239,30 @@ export async function handleAuthClasses(req, res, url) {
     return json(res, 200, { ok: true });
   }
 
+  if (req.method === 'POST' && pathname === '/api/account/change-password') {
+    const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
+    if (!['teacher', 'admin'].includes(u.role)) return json(res, 403, { ok: false, error: 'teacher_only' });
+    const b = await readBody(req);
+    const oldPass = String(b.oldPassword || '');
+    const newPass = String(b.newPassword || '');
+    if (!oldPass || !newPass) return json(res, 400, { ok: false, error: 'missing_fields' });
+    if (newPass.length < 8 || /^\d+$/.test(newPass)) return json(res, 400, { ok: false, error: 'weak_password' });
+    if (!verifyPassword(oldPass, u.passwordHash)) return json(res, 401, { ok: false, error: 'bad_login' });
+    users.update(u.id, {
+      passwordHash: hashPassword(newPass),
+      mustChangePassword: false,
+      failedCount: 0,
+      lockedUntil: 0,
+    });
+    destroySessionsForUser(u.id);
+    const updated = users.byId(u.id);
+    return json(res, 200, {
+      ok: true,
+      token: createSession(updated),
+      user: { id: updated.id, name: updated.name, role: updated.role, mustChangePassword: false },
+    });
+  }
+
   if (req.method === 'GET' && pathname === '/api/me') {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
     return json(res, 200, { ok: true, user: { id: u.id, name: u.name, role: u.role } });

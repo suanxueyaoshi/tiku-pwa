@@ -130,6 +130,11 @@ export async function loginTeacher(username, password) {
   saveCfg({ token: r.token, user: r.user, authExpired: false });
   return r;
 }
+export async function changePassword(oldPassword, newPassword) {
+  const r = await api('/api/account/change-password', { method: 'POST', body: { oldPassword, newPassword } });
+  saveCfg({ token: r.token, user: r.user, authExpired: false });
+  return r;
+}
 const STUDENT_KEYS = 'tiku.student.keys.v1';
 function studentKeyId(code, name, studentNo) {
   return [String(code || '').trim().toUpperCase(), String(name || '').trim(), String(studentNo || '').trim()].join('\u0001');
@@ -262,8 +267,9 @@ export async function pull() {
   return { ...r, failed };
 }
 export async function resolveLocal(conflict) {
+  const entity = String(conflict.entity || 'question');
   const r = await api('/api/sync/push', { method: 'POST', body: { changes: [{
-    entity: 'question', entityId: conflict.entityId, op: 'upsert',
+    entity, entityId: conflict.entityId, op: 'upsert',
     baseRev: Number(conflict.cloudRev || 0), classId: cfg().class?.id, payload: conflict.local,
   }] } });
   for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
