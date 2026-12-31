@@ -25,9 +25,18 @@ try {
   assert(t.status === 201 && t.data.token, '注册应成功');
   const me1 = await call('/api/me', { token: t.data.token });
   assert(me1.status === 200, '登录后 /api/me 应 200');
-  const out = await call('/api/logout', { method: 'POST', token: t.data.token, body: {} });
+  const cp = await call('/api/account/change-password', {
+    method: 'POST', token: t.data.token,
+    body: { oldPassword: 'pass123', newPassword: 'NewPass456' },
+  });
+  assert(cp.status === 200 && cp.data.token, '修改密码应成功并返回新 token');
+  const oldAfterCp = await call('/api/me', { token: t.data.token });
+  assert(oldAfterCp.status === 401, '修改密码后旧 token 必须失效');
+  const newAfterCp = await call('/api/me', { token: cp.data.token });
+  assert(newAfterCp.status === 200, '修改密码后新 token 应 200');
+  const out = await call('/api/logout', { method: 'POST', token: cp.data.token, body: {} });
   assert(out.status === 200, '退出应成功');
-  const me2 = await call('/api/me', { token: t.data.token });
+  const me2 = await call('/api/me', { token: cp.data.token });
   assert(me2.status === 401, '退出后 token 必须失效');
   const write = await call('/api/sync/push', { method: 'POST', body: { changes: [] } });
   assert(write.status === 401, '未登录写接口必须 401');

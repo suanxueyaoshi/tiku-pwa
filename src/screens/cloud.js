@@ -40,6 +40,14 @@ export async function render(el) {
         <button class="btn" data-logout>退出</button>
       </div>
       <p class="hint" data-who>${c.user ? `当前：${esc(c.user.name)}（${esc(c.user.role)}）` : '未登录'}</p>
+      ${c.user && ['teacher', 'admin'].includes(c.user.role) ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line-soft)">
+        ${c.user.mustChangePassword ? '<p class="hint" style="color:var(--warn);margin:0 0 6px">当前使用的是临时密码，建议立即修改云端密码。</p>' : ''}
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <input data-old-pass placeholder="原密码" type="password" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px">
+          <input data-new-pass placeholder="新密码（至少8位且非纯数字）" type="password" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px">
+          <button class="btn btn-xs" data-change-pass>修改云端密码</button>
+        </div>
+      </div>` : ''}
       <p class="hint">云端登录会话 30 天有效，到期重新登录即可；本机题库不受影响。</p>
       <div class="row" style="gap:6px;margin-top:8px">
         <input data-cname placeholder="班级名，如 高一(1)班" style="padding:8px;border:1px solid var(--line);border-radius:8px">
@@ -196,6 +204,16 @@ export async function render(el) {
   el.querySelector('[data-login]').onclick = async () => {
     try { await cloud.loginTeacher(val('[data-user]'), val('[data-pass]')); toast('登录成功'); await render(el); } catch (e) { toastError(e); }
   };
+  el.querySelector('[data-change-pass]')?.addEventListener('click', async () => {
+    const oldPass = val('[data-old-pass]');
+    const newPass = val('[data-new-pass]');
+    if (!oldPass || !newPass) return toast('请填写原密码和新密码');
+    try {
+      await cloud.changePassword(oldPass, newPass);
+      toast('云端密码已修改');
+      await render(el);
+    } catch (e) { toastError(e); }
+  });
   el.querySelector('[data-admin-bootstrap]')?.addEventListener('click', async () => {
     try {
       await cloud.bootstrapAdmin(val('[data-admin-name]'), val('[data-admin-user]'), val('[data-admin-pass]'), val('[data-admin-code]'));
@@ -261,8 +279,26 @@ export async function render(el) {
           <button class="btn btn-xs" data-local="${i}">用本机</button>
           <button class="btn btn-xs" data-cloud="${i}">用云端</button>
         </div>`).join('')}`);
-      el.querySelectorAll('[data-local]').forEach((b) => { b.onclick = async () => { await cloud.resolveLocal(r.conflicts[Number(b.dataset.local)]); toast('已用本机版本'); }; });
-      el.querySelectorAll('[data-cloud]').forEach((b) => { b.onclick = async () => { await cloud.resolveCloud(r.conflicts[Number(b.dataset.cloud)]); toast('已用云端版本'); }; });
+      el.querySelectorAll('[data-local]').forEach((b) => {
+        b.onclick = async () => {
+          const card = b.closest('.card');
+          try {
+            await cloud.resolveLocal(r.conflicts[Number(b.dataset.local)]);
+            if (card) card.innerHTML = '<span class="badge ok">已保留本机版本并同步到云端</span>';
+            toast('已用本机版本');
+          } catch (e) { toastError(e); }
+        };
+      });
+      el.querySelectorAll('[data-cloud]').forEach((b) => {
+        b.onclick = async () => {
+          const card = b.closest('.card');
+          try {
+            await cloud.resolveCloud(r.conflicts[Number(b.dataset.cloud)]);
+            if (card) card.innerHTML = '<span class="badge ok">已采用云端版本覆盖本机</span>';
+            toast('已用云端版本');
+          } catch (e) { toastError(e); }
+        };
+      });
     } catch (e) { out(`<span class="badge bad">${esc(humanError(e))}</span>`); }
   };
   el.querySelector('[data-pull]').onclick = async () => {
