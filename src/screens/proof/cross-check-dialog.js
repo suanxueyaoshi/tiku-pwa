@@ -4,6 +4,7 @@
 import { esc } from '../../ui/util.js';
 import { mathStr } from '../../modules/render/index.js';
 import { verdictNote } from '../../modules/proof/cross-check.js';
+import { diffText, diffStats } from '../../modules/proof/diff.js';
 
 const VERDICT_STYLE = {
   consistent: { label: '一致', bg: '#eef7ee', fg: '#067647', border: '#b7e1c1' },
@@ -27,13 +28,22 @@ export function openCrossCheck({ d = {}, judge, source = 'word', onAdopt, onPass
   const bRaw = String(d.sourceText ?? '');
   const aStem = String(d.stem ?? '');
   const aOptions = Array.isArray(d.options) ? d.options : [];
-  const bLines = bRaw.split('\n').filter(Boolean);
+  const aCombined = [aStem, ...aOptions.map((o, i) => `${'ABCD'[i] || i + 1}. ${o}`)].filter(Boolean).join('\n');
+  const diff = bRaw.trim() ? diffText(bRaw, aCombined) : { source: [], parsed: [] };
+  const stats = bRaw.trim() ? diffStats(bRaw, aCombined) : { missing: 0, extra: 0 };
   const col = 'flex:1;min-width:0;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:var(--f-sm);line-height:1.8;background:#fff';
+
+  const renderDiffSegs = (segs, kindTarget, attr, title) => segs.map((seg) => {
+    const html = mathStr(seg.text).replace(/\n/g, '<br>');
+    if (seg.kind !== kindTarget) return html;
+    return `<mark ${attr}="1" title="${esc(title)}" style="background:#fef0c7;color:#93370d;border-bottom:2px solid #f79009;border-radius:3px;padding:0 2px">${html}</mark>`;
+  }).join('');
+  const missingSnippets = diff.source.filter((x) => x.kind === 'missing' && x.text.trim()).slice(0, 6);
+  const extraSnippets = diff.parsed.filter((x) => x.kind === 'extra' && x.text.trim()).slice(0, 6);
 
   const mask = document.createElement('div');
   mask.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9998;display:flex;align-items:center;justify-content:center;padding:18px';
-  const rows = (arr, mark) => arr.map((t, i) => `<div style="margin-bottom:5px;padding:2px 5px;border-radius:4px;${mark ? 'background:#fff4f4;color:#b42318' : ''}"><span style="color:var(--ink-3);font-size:var(--f-xs)">${String(i + 1).padStart(2, '0')}</span> ${mathStr(String(t).slice(0, 300))}</div>`).join('');
-  const flagMatch = (line) => ev.fingerprintB && ev.fingerprintA && (ev.fingerprintB.includes(ev.fingerprintA) || ev.fingerprintA.includes(ev.fingerprintB));
+  const flagMatch = () => ev.fingerprintB && ev.fingerprintA && (ev.fingerprintB.includes(ev.fingerprintA) || ev.fingerprintA.includes(ev.fingerprintB));
 
   mask.innerHTML = `<div style="background:#fff;border-radius:14px;width:min(1180px,96vw);padding:18px 20px">
     <div class="row" style="margin-bottom:10px"><b style="font-size:var(--f-md)">双通道内容互校 · 第 ${esc(String(d.no ?? '?'))} 题</b>
@@ -43,15 +53,16 @@ export function openCrossCheck({ d = {}, judge, source = 'word', onAdopt, onPass
       <div style="font-size:var(--f-xs);margin-top:4px;opacity:.9">同源互校只查「内容丢没丢 / 切分错没错」，查不出「读错没」。${source === 'word' ? 'Word 没有独立页面图，要查对错请另存 PDF 后走看原页。' : ''}</div>
     </div>
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
-      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">B · 未切题原文</b><span class="hint" style="margin:0">卷里这一段原样</span></div>
-        <div style="${col}">${bLines.length ? rows(bLines, false) : '<span class="hint">这道题没取到原文片段</span>'}</div></div>
-      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">A · 切题结果</b><span class="hint" style="margin:0">草稿，点哪改哪</span></div>
-        <div style="${col}"><div style="margin-bottom:6px">${aStem ? mathStr(aStem) : '（题干为空）'}</div>
-          ${aOptions.map((o, i) => `<div style="margin-bottom:3px;color:var(--ink-2)">${'ABCD'[i] || i + 1}. ${mathStr(String(o))}</div>`).join('')}</div></div>
-      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">结论与依据</b></div>
+      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">B · 未切题原文</b><span class="hint" style="margin:0">黄框 = 切题可能漏掉</span></div>
+        <div style="${col}">${bRaw.trim() ? renderDiffSegs(diff.source, 'missing', 'data-diff-missing', '原文有但切题结果里缺少') : '<span class="hint">这道题没取到原文片段</span>'}</div></div>
+      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">A · 切题结果</b><span class="hint" style="margin:0">黄框 = 与原文不一致</span></div>
+        <div style="${col}">${aCombined ? renderDiffSegs(diff.parsed, 'extra', 'data-diff-extra', '切题结果与原文不一致/多出') : '（题干为空）'}</div></div>
+      <div><div class="row" style="margin-bottom:5px"><b style="font-size:var(--f-sm)">逐字差异与依据</b></div>
         <div style="${col}">
           <div style="margin-bottom:7px"><span class="hint">对齐键</span><div>题号 ${esc(String(ev.no ?? '?'))} · 行区间（导入时物化）</div></div>
-          <div style="margin-bottom:7px"><span class="hint">题干对照</span><div>${flagMatch() ? '两边题干对得上' : '两边题干写法不同，自己看上面两栏定'}</div></div>
+          <div style="margin-bottom:7px"><span class="hint">逐字统计</span><div>${stats.missing === 0 && stats.extra === 0 ? '<span style="color:var(--ok)">逐字一致（仅格式/空白差异）</span>' : `疑似漏掉 <b>${stats.missing}</b> 字 · 多出/不同 <b>${stats.extra}</b> 字`}</div></div>
+          ${missingSnippets.length ? `<div style="margin-bottom:7px"><span class="hint">原文有但切题没见</span>${missingSnippets.map((x) => `<div style="background:#fef0c7;color:#93370d;padding:2px 6px;border-radius:4px;margin-top:3px">- ${esc(x.text.trim().slice(0, 80))}</div>`).join('')}</div>` : ''}
+          ${extraSnippets.length ? `<div style="margin-bottom:7px"><span class="hint">切题多出或写法不同</span>${extraSnippets.map((x) => `<div style="background:#fff4f4;color:#b42318;padding:2px 6px;border-radius:4px;margin-top:3px">+ ${esc(x.text.trim().slice(0, 80))}</div>`).join('')}</div>` : ''}
           <div style="margin-bottom:7px"><span class="hint">对照</span><div style="color:${flagMatch() ? 'var(--ok)' : 'var(--bad)'}">${flagMatch() ? '指纹互相包含，题干对得上' : esc(ev.diff || '两边正文情况不同，需人工定夺')}</div></div>
           <div><span class="hint">说明</span><div>这里只比对内容，不做自动覆盖；采用与否你说了算。</div></div>
         </div></div>
