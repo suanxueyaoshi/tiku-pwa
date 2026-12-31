@@ -1368,6 +1368,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-proof-cross-check-diff.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
+    },
+    {
       "id": "test-proof-image-display.mjs",
       "kind": "test",
       "layer": "cloud",
