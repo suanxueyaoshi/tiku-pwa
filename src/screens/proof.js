@@ -1184,7 +1184,7 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
         <button class="btn" data-next ${state.idx >= state.list.length - 1 ? 'disabled' : ''}>下一条</button>
       </div>
 
-      ${state.list.length > 1 ? `<div class="thumb-strip" data-thumb-strip title="每题一张原页小图；红点=有疑点，点一下跳到那题">
+      ${state.list.some((x) => typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:')) ? `<div class="thumb-strip" data-thumb-strip title="每题一张原页小图；红点=有疑点，点一下跳到那题">
         ${state.list.map((x, i) => {
           const score = Number(x.__riskScore ?? 0);
           const risky = score > 0 || Boolean(x.flagged) || (state.issues.get(x.id) ?? []).length > 0;
@@ -1198,7 +1198,11 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
           return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" data-draft-id="${esc(String(x.id))}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
             ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${thumbLabel}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
-      </div>` : ''}
+      </div>` : (state.list.length > 1 ? `<div class="thumb-summary" data-thumb-summary style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--ink-2);font-size:var(--f-sm)" title="本批次暂无原页切图；先给题目标记原页，之后这里会显示逐题小图">
+        <span>本批次 ${state.list.length} 题均未定位原页</span>
+        <span class="hint">先点左边「查看本题原件页面 / 定位」，标记本题页码后，这里会变成逐题小图</span>
+        <button class="btn btn-xs" data-thumb-go-first>从第 1 题开始标记</button>
+      </div>` : '')}
 
       ${d.flagged ? `
       <div class="flagbar">
@@ -1350,6 +1354,13 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
     main.querySelectorAll('[data-thumb]').forEach((b) => b.addEventListener('click', () => {
       const to = Number(b.dataset.thumb);
       if (Number.isInteger(to) && to >= 0 && to < state.list.length) { state.idx = to; paint(); }
+    }));
+
+    // 整批都没有原页切图时的摘要行：点一下从第 1 题开始标记原页
+    main.querySelectorAll('[data-thumb-go-first]').forEach((b) => b.addEventListener('click', () => {
+      if (!state.list.length) return;
+      state.idx = 0;
+      paint();
     }));
 
     paintPreview();
