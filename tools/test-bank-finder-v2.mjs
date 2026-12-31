@@ -9,7 +9,7 @@ import { describeFilters, filterCount } from '../src/modules/bank/query.js';
 const SRC = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const finder = SRC('src/screens/bank/finder.js');
 const bank = SRC('src/screens/bank.js');
-const css = SRC('src/ui/app.css');
+const css = SRC('src/ui/app.css').replace(/\r\n/g, '\n');
 const listMod = SRC('src/modules/bank/index.js');
 const filters = SRC('src/screens/bank/filters.js');
 

@@ -5,7 +5,7 @@
 //   · 断网时页面回落到缓存首页
 // 改了代码要 bump 下面的 VERSION（tools/sync-sw-version.mjs 会自动改）。
 
-const VERSION = 'tiku-202612182140-279';
+const VERSION = 'tiku-202612311907-280';
 // 只预缓存"启动就要用"的东西。
 // 2026-10-30：PDF.js（1.7MB）和 SheetJS（0.42MB）只在"导入文件"时才按需加载，
 //   放进 SHELL = 每个新用户首次安装白下 2.2MB。改用运行时缓存（用一次就记住）。
@@ -24,9 +24,9 @@ const SHELL = [
   './src/screens/bank-inventory.js',
   './src/modules/bank/inventory.js',
   './src/ui/tokens.css',
-  './src/ui/tokens.css?v=202612182140-279',
+  './src/ui/tokens.css?v=202612311907-280',
   './src/ui/app.css',
-  './src/ui/app.css?v=202612182140-279',
+  './src/ui/app.css?v=202612311907-280',
   './src/ui/boot-fallback.js',
   './src/vendor/katex.min.js',
   './src/vendor/katex.min.css',

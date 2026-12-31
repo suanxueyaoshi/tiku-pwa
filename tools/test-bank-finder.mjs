@@ -121,7 +121,7 @@ await test('页面结构：新首页接线在，老钩子一个没删', () => {
     assert.ok(!toolbarHtml.includes(s), `toolbar.js 不该再有 ${s}`);
   }
   assert.ok(!toolbar.includes('data-f="keyword"'), '搜索框应该只剩新首页那一个');
-  const css = SRC('ui/app.css');
+  const css = SRC('ui/app.css').replace(/\r\n/g, '\n');
   for (const s of ['.bank-finder ', '.bank-tree ', '.qcart-stats ']) assert.ok(css.includes(s), `css 缺 ${s}`);
   // 2026-11-15 改版后的结构：找题条在题目列表之前但默认收起（首屏仍是题目），
   // 点「展开找题」就地展开成左目录 / 右结果两栏，不再跳到页尾。
@@ -156,7 +156,7 @@ await test('页面结构：新首页接线在，老钩子一个没删', () => {
 });
 
 await test('就地两栏（2026-11-15 方案一轻量版）：不盖左侧导航 + 左树 sticky 通天 + 左栏宽度克制', () => {
-  const css = SRC('ui/app.css');
+  const css = SRC('ui/app.css').replace(/\r\n/g, '\n');
   const finder = SRC('screens/bank/finder.js');
   // 回归重点：展开态不能 fixed 铺满视口，否则最左边整排导航按钮会被盖住
   const at0 = css.indexOf('.bank-work.expanded {');
@@ -191,7 +191,7 @@ await test('就地两栏（2026-11-15 方案一轻量版）：不盖左侧导航
 await test('找题区瘦身 + 工具条融合（2026-11-16）：删两行灰字/空蓝条、两张卡合一、入口行压扁', () => {
   const bank = SRC('screens/bank.js');
   const toolbar = SRC('screens/bank/toolbar.js');
-  const css = SRC('ui/app.css');
+  const css = SRC('ui/app.css').replace(/\r\n/g, '\n');
   const finder = SRC('screens/bank/finder.js');
   // ① 两行灰字说明整行删掉
   assert.ok(!bank.includes('先说这次按什么找'), '顶部那行灰色说明文字要删掉');
@@ -264,7 +264,7 @@ await test('方案A 分科目显示（2026-11-16）：科目按钮带题量 + �
   const views = SRC('screens/bank/views.js');
   const cards = SRC('screens/bank/cards.js');
   const bankMod = SRC('modules/bank/index.js');
-  const css = SRC('ui/app.css');
+  const css = SRC('ui/app.css').replace(/\r\n/g, '\n');
   // ① 科目按钮带题量：统计复用列表过滤口径，异步回填、防连点竞态
   assert.ok(toolbar.includes('data-subject-count="${x.id}"'), '科目按钮要有题量占位');
   assert.ok(bankMod.includes('export async function subjectCounts('), '题量统计要复用同一套过滤口径');

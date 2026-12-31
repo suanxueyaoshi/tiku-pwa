@@ -1,6 +1,6 @@
 // 同步域路由：题目 push/pull、在线状态、文件分片上传、备份与恢复。
 import { json, readBody, auth, DATA_DIR } from './shared.js';
-import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, statSync, createWriteStream, createReadStream, readFileSync, writeFileSync, chmodSync, truncateSync, existsSync } from 'node:fs';
 import { join, basename, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { uid, now, pushChanges, pullChanges, touchPresence, presenceCount, files, backups, settings, snapshot, restoreState, audit } from '../store.js';
@@ -82,9 +82,15 @@ export async function handleSync(req, res, url) {
     if (offset !== current) return json(res, 409, { ok: false, error: 'bad_offset', expected: current });
     let received = 0;
     req.on('data', (c) => { received += c.length; if (received > 8 * 1024 * 1024 || current + received > f.size) req.destroy(); });
-    try { await pipeline(req, createWriteStream(f.storageKey, { flags: 'a' })); } catch { return json(res, 413, { ok: false, error: 'too_large' }); }
+    try { await pipeline(req, createWriteStream(f.storageKey, { flags: 'a' })); } catch {
+      try { truncateSync(f.storageKey, current); } catch { /* ignore */ }
+      return json(res, 413, { ok: false, error: 'too_large' });
+    }
     const size = statSync(f.storageKey).size;
-    if (size > f.size) return json(res, 413, { ok: false, error: 'too_large' });
+    if (size > f.size) {
+      try { truncateSync(f.storageKey, current); } catch { /* ignore */ }
+      return json(res, 413, { ok: false, error: 'too_large' });
+    }
     files.update(id, { status: size >= f.size ? 'ready' : 'uploading' });
     return json(res, 200, { ok: true, received: size, ready: size >= f.size });
   }
@@ -99,8 +105,11 @@ export async function handleSync(req, res, url) {
   if (req.method === 'GET' && /^\/api\/files\/[^/]+$/.test(pathname)) {
     const u = auth(req); if (!u) return json(res, 401, { ok: false, error: 'login_required' });
     const f = files.get(pathname.split('/')[3]); if (!f || f.ownerId !== u.id) return json(res, 404, { ok: false, error: 'file_not_found' });
+    if (!existsSync(f.storageKey)) return json(res, 404, { ok: false, error: 'file_missing' });
     res.writeHead(200, { 'content-type': f.mime, 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(f.name) });
-    return createReadStream(f.storageKey).pipe(res);
+    const stream = createReadStream(f.storageKey);
+    stream.on('error', () => { if (!res.headersSent) json(res, 500, { ok: false, error: 'read_failed' }); else res.destroy(); });
+    return stream.pipe(res);
   }
 
   if (req.method === 'POST' && pathname === '/api/backup') {

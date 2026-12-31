@@ -86,7 +86,7 @@ export function sessionUser(token) {
   const s = state.sessions.find((x) => x.token === token);
   if (!s) return null;
   if (s.expiresAt && s.expiresAt < Date.now()) return null;
-  return state.users.find((u) => u.id === s.userId && !u.disabled) ?? null;
+  return state.users.find((u) => u.id === s.userId && u.status !== 'disabled' && !u.disabled) ?? null;
 }
 export function destroySession(token) {
   state.sessions = state.sessions.filter((x) => x.token !== token);
