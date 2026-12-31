@@ -6,7 +6,7 @@
  * 抽出来给 docx 解析器共用：同一份卷里题干图和解析图常带同一个图注题号，
  * 必须先知道哪张落在答案区，才不会把解析补画的辅助点（如第27题的 G）挂进题干。
  */
-export function answerHeadStart(text) {
+export function answerHeadStart(text, { includeTaggedAnswerHead = false } = {}) {
   const src = String(text ?? '');
   // A1：强标记只认「独立成行的短标题」。
   // 旧写法是 src.search() 全文首匹配：卷头一句「本卷含参考答案」就能把整份卷子腰斩，
@@ -24,10 +24,14 @@ export function answerHeadStart(text) {
     if (line.length <= 30) { at = m.index + (m[1]?.length ?? 0); break; }
   }
 
-  // 再找"答案"单独成行（或后面只跟一串答案）
-  // 关键：题目里夹着的"答案：C"是这道题的答案，不是答案段标题——不能腰斩卷子
+  // 再找「【答案】」或「答案」单独成行（或后面只跟一串答案）。
+  // 关键：题目里夹着的「答案：C」是这道题的答案，不是答案段标题——不能腰斩卷子。
+  // 识别独立的「【答案】」标题，避免其后的「1.A 2.B」残留正文并被误切成伪题。
   if (at < 0) {
-    for (const m of src.matchAll(/(^|\n)[ \t]*答案[ \t]*[:：]?[ \t]*([^\n]*)/g)) {
+    const answerHeading = includeTaggedAnswerHead
+      ? /(^|\n)[ \t]*(?:【答案】|答案)[ \t]*[:：]?[ \t]*([^\n]*)/g
+      : /(^|\n)[ \t]*答案[ \t]*[:：]?[ \t]*([^\n]*)/g;
+    for (const m of src.matchAll(answerHeading)) {
       const rest = (m[2] ?? '').trim();
       const pos = m.index + (m[1] ? m[1].length : 0);
       const looksLikeList = rest.length > 0 && /^[\dA-H][\dA-H\s,，.．、:：—\-~～]{1,80}$/.test(rest);
@@ -43,9 +47,44 @@ export function answerHeadStart(text) {
  * 支持两种常见写法：① 题号/答案 两行式表格 ② 逐题 "1．C 【难度】… 【知识点】… 【详解】…"
  * 返回 { body, answers }，body 是答案之前的部分（只切这部分）。
  */
-export function splitAnswerKey(text) {
+/** 解析独立的「答案解析/【解析】」区：按题号收集解析。 */
+function parseNumberedSolutions(text) {
   const src = String(text ?? '');
-  let at = answerHeadStart(src);
+  const out = {};
+  const re = /(?:^|\n)[ \t]*(\d{1,3})\s*[.．、)）]\s*([\s\S]*?)(?=(?:\n[ \t]*\d{1,3}\s*[.．、)）])|$)/g;
+  for (const m of src.matchAll(re)) {
+    const no = String(m[1]);
+    const detail = String(m[2] ?? '').trim()
+      .replace(/^【(?:解析|详解)】\s*/, '')
+      .replace(/^(?:解析|详解)[:：]\s*/, '').trim();
+    if (detail) out[no] = { ...(out[no] ?? {}), solution: detail };
+  }
+  return out;
+}
+
+export function splitAnswerKey(text, { includeTaggedAnswerHead = false } = {}) {
+  const src = String(text ?? '');
+  // 多卷答案区若分别写明《卷名》参考答案，必须按标题拆成独立答案表，
+  // 不能把后一个卷的同号答案覆盖前一个卷。
+  const namedHeads = [...src.matchAll(/(^|\n)[ \t]*(《[^》]{1,60}》)[ \t]*(?:(?:19|20)\d{2}\s*年\s*)?(?:参考答案|数学答案|试题答案|答案与解析|答案解析|答案速查|试题解析)[^\n]*/g)];
+  if (namedHeads.length) {
+    const first = namedHeads[0];
+    const body = src.slice(0, first.index + (first[1]?.length ?? 0)).trim();
+    const answerKeys = namedHeads.map((head, index) => {
+      const contentStart = head.index + head[0].length;
+      const next = namedHeads[index + 1];
+      const end = next ? next.index + (next[1]?.length ?? 0) : src.length;
+      // 去掉原卷名标题，再用统一的【答案】入口解析本段，避免长卷名超过普通标题长度限制。
+      const sectionText = src.slice(contentStart, end).trim();
+      const isSolutionSection = /(?:答案解析|试题解析)/.test(String(head[0] ?? ''));
+      const parsed = isSolutionSection
+        ? { answers: parseNumberedSolutions(sectionText) }
+        : splitAnswerKey('答案' + String.fromCharCode(10) + sectionText);
+      return { title: String(head[2] ?? '').replace(/^《|》$/g, '').trim(), answers: parsed.answers ?? {} };
+    });
+    return { body, answers: answerKeys.length === 1 ? answerKeys[0].answers : {}, answerKeys };
+  }
+  let at = answerHeadStart(src, { includeTaggedAnswerHead });
   // P0-A 兜底：整份文档就是答案（开头是「（卷 A）」这类卷别，没有「参考答案」标题）。
   // 判据：≥2 行紧凑区间答案（"1-5：ACBAC"），且几乎没有选项行——真卷子每题都有 A./B./C./D.
   // 实测《24级期末数学试卷A参考答案.docx》正是这种：不兜底则一条答案都取不到。
@@ -174,7 +213,17 @@ export function splitAnswerKey(text) {
     if (!rec.solution) rec.solution = rest.join('').trim();
   }
 
-  return { body, answers };
+  // 独立【解析】区按题号排列时，与前面的答案表按题号合并。
+  const standaloneAnalysis = /(?:^|\n)[ \t]*(?:【解析】|【详解】|答案解析|试题解析)[ \t]*(?:\n|$)/.exec(key);
+  if (standaloneAnalysis) {
+    const section = key.slice(standaloneAnalysis.index + standaloneAnalysis[0].length);
+    const solutions = parseNumberedSolutions(section);
+    for (const [no, value] of Object.entries(solutions)) {
+      answers[no] = { ...(answers[no] ?? {}), ...value };
+    }
+  }
+
+  return { body, answers, answerKeys: [] };
 }
 
 /** 从解析文字里找"故答案为：X / 故填 X / 答案为 X"这类结论（填空题答案常藏在这里） */

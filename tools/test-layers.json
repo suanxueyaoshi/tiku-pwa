@@ -1812,6 +1812,12 @@
       "reason": "静态扫描未命中被排除资产引用；纯逻辑/合成夹具/源码断言"
     },
     {
+      "id": "test-importer-multipaper.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "多卷切题、页码与正式入库卷册身份的纯逻辑回归测试"
+    },
+    {
       "id": "test-workbench.mjs",
       "kind": "test",
       "layer": "cloud",

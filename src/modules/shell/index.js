@@ -206,7 +206,7 @@ export async function goScreen(screenId, ctx = {}, opts = {}) {
   closeAutoSideSoon();
   if (!opts.fromHistory && typeof history !== 'undefined' && typeof location !== 'undefined') {
     try {
-      if (location.hash.slice(1) !== screenId) history.pushState({ screen: screenId }, '', '#' + screenId);
+      if (location.hash.slice(1) !== screenId) history.pushState({ screen: screenId, ctx }, '', '#' + screenId);
     } catch { /* 嵌入环境可能禁用 pushState，不影响使用 */ }
   }
   paintQuickActive();
@@ -237,7 +237,7 @@ export function startHistory() {
       // 地址栏已经没有 hash 了，补一条等价记录，避免界面与地址栏长期不一致
       try { history.replaceState({ screen: id }, '', '#' + id); } catch { /* 嵌入环境可能禁用 */ }
     }
-    goScreen(id, {}, { fromHistory: true });
+    goScreen(id, e.state?.ctx ?? {}, { fromHistory: true });
   });
 }
 

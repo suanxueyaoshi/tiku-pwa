@@ -21,6 +21,7 @@ import { UNCLASSIFIED_SUBJECT, subjectName } from '../subject/index.js';
 import { attachUrlImages, attachFigureMarkers, figureIndexes, imageIndexes, stripImageMarkers, stripTableMarkers, attachTables, replaceImageMarkersWithLatex, replaceFormulaMarkers } from './markers.js';
 import { buildDraft } from './build-draft.js';
 import { answerHeadStart, splitAnswerKey, guessAnswerFromSolution, rateToLevel, parseInlineAnswerBlocks } from './answer-split.js';
+import { cleanPaperTitle } from './paper-boundaries.js';
 import { evaluateQuestions } from './evaluate.js';
 import { rescueSplitResult } from './ai-rescue.js';
 import { loadCalibration, preflight as preflightCheck } from './rules.js';
@@ -250,6 +251,26 @@ export async function attachMaterialGroups(questions, groups, { tables = [], ima
   return { created };
 }
 
+export function namedAnswerForPaper(answerKeys, paperTitle, questionNo) {
+  if (!Array.isArray(answerKeys) || !questionNo) return null;
+  const normalize = (value) => String(value ?? '')
+    .replace(/^《|》$/g, '')
+    .replace(/(?:参考答案|答案与解析|答案解析|答案速查|试题答案|试题解析)/g, '')
+    .replace(/[\s\p{P}\p{S}]/gu, '')
+    .toLowerCase();
+  const target = normalize(paperTitle);
+  if (!target) return null;
+  const matches = answerKeys.filter((entry) => {
+    const candidate = normalize(entry?.title);
+    // 必须完整标题相同；不能用「数学试卷」这种短标题去匹配多个年份/学校的卷子。
+    return candidate && candidate === target;
+  });
+  // 同一卷名可能分别出现「参考答案」和「答案解析」两个区块。
+  // 允许合并完全同名的区块，但仍禁止短标题/近似标题跨卷匹配。
+  if (!matches.length) return null;
+  return matches.reduce((merged, entry) => ({ ...(merged ?? {}), ...(entry?.answers?.[String(questionNo)] ?? {}) }), null);
+}
+
 /* ---------------- 生成草稿 ---------------- */
 
 /** 同一份卷导两遍时，队列会翻倍。addDrafts 跳过重复但会刷新图，这里把话说明白 */
@@ -313,7 +334,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   }
 
   // 和导文件一样：先把"参考答案/解析"那一段摘出去，否则答案会被当成题目
-  const { body, answers } = splitAnswerKey(rawText);
+  const { body, answers, answerKeys = [] } = splitAnswerKey(rawText);
   // P0/P1：切题出口统一走"规则全量 + 独立评估 + 低分 AI 兜底"。
   // 预览页传进 splitResult 复用同一次结果，避免同一份卷子联网跑两遍。
   const split = splitResult ?? await splitPaperAssisted(body, {
@@ -321,7 +342,26 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     dedupeByNo: !shouldKeepDuplicateNos(body),
     expected: preflightCheck(body).estimate,
   });
-  const { title, questions, lines, materialGroups } = split;
+  const { title: rawTitle, questions, lines, materialGroups } = split;
+  const title = cleanPaperTitle(rawTitle, source);
+  // 数学通用切题器会在内部摘出【答案】区；把这份答案表接回导入流程。
+  // 语文/英语仍由各自专用解析器处理，不能抢先截断它们的答案区。
+  const parsedAnswerKey = Object.keys(answers ?? {}).length ? answers : (split.answerKey ?? {});
+  const paperBoundaries = Array.isArray(split.paperBoundaries)
+    ? split.paperBoundaries.map((boundary, index) => ({
+      ...boundary,
+      title: cleanPaperTitle(boundary?.title, `${title || '试卷'}（第 ${index + 2} 套）`),
+    }))
+    : [];
+  const multiPaper = paperBoundaries.length > 0;
+  const importBatchId = batchId ?? ('b_' + Date.now());
+  const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
+    Number(q?.lineStart ?? -1) >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+  const paperTitleOf = (q) => {
+    const index = paperIndexOf(q);
+    return index === 0 ? title : String(paperBoundaries[index - 1]?.title ?? '').trim() || `${title || '试卷'}（第 ${index + 1} 套）`;
+  };
   if (!questions.length) throw new Error('没切出题目。检查一下题号（1. 2. 3.）在不在行首');
   const sourceOf = (q) => {
     if (!Array.isArray(lines)) return '';
@@ -332,7 +372,7 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   };
   // 同题号合并要在 attachUrlImages 之前：被切散的副本里可能带着选项图和 [[IMG:n]]，
   // 先合并再挂图，图才不会跟着被丢掉（2022 第18题就是这种情况）。
-  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, split.paperBoundaries ?? []).map((q0) => {
+  let uniqueQuestions = attachTables(attachUrlImages(mergeDuplicateDrafts(questions, paperBoundaries).map((q0) => {
     const rawSource = sourceOf(q0);
     // 题末那一行孤立的 [[PAGE:n]] 是「下一页/答案区」的标记，不属于本题。
     // 不剥掉的话末题（如 2022 第30题）会把紧邻的答案页号 9 当成自己的来源页。
@@ -367,6 +407,8 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
     const stripPage = (s) => String(s ?? '').replace(/\[\[PAGE:\d+\]\]\s*/g, '');
     return {
       ...q0,
+      paperIndex: paperIndexOf(q0),
+      paperTitle: paperTitleOf(q0),
       stem: stripPage(q0.stem),
       options: (q0.options ?? []).map(stripPage),
       sourceText,
@@ -425,16 +467,20 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 先按最终形态建好草稿，再做「渲染回读」——回读必须看真正要显示的那段文本，
   // 不能看半成品（autoWrapMath / normalizeQuestion 之后有些公式才成形）。
   const built = uniqueQuestions.map((q0) => {
-    const key = q0.no ? answers[q0.no] : null;
+    // 多卷时答案表仅按题号索引，无法确认所属卷册；禁止自动回填，避免同号串卷。
+    const key = namedAnswerForPaper(answerKeys, paperTitleOf(q0), q0.no)
+      ?? (!multiPaper && q0.no ? parsedAnswerKey[q0.no] : null);
     if (key?.answer) answered++;
+    const paperTitle = q0.paperTitle || title;
+    const paperBatchId = q0.paperIndex > 0 ? `${importBatchId}_p${q0.paperIndex + 1}` : importBatchId;
     return buildDraft(q0, {
       source,
-      title,
-      paperMeta,
+      title: paperTitle,
+      paperMeta: inferAll(`${paperTitle}\n${String(body).slice(0, 3000)}`, chapters),
       chapters,
       answerKey: key,
-      paper: paperHint,
-      extra: { difficulty: rateToLevel(key?.rate), ...(sourceDocId ? { sourceDocId } : {}), ...(batchId ? { batchId } : {}) },
+      paper: paperHintOf({ title: paperTitle, source, count: uniqueQuestions.filter((x) => x.paperIndex === q0.paperIndex).length }),
+      extra: { difficulty: rateToLevel(key?.rate), ...(sourceDocId ? { sourceDocId } : {}), batchId: paperBatchId, paperIndex: q0.paperIndex ?? 0, paperTitle },
     });
   });
   const mathCheck = verifyQuestions(built, { render: browserKatexRenderer() });
@@ -466,13 +512,15 @@ export async function createDrafts(rawText, { source = '粘贴导入', mode = 'r
   // 跨页题：上一页末尾没写完、下一页接着写 → 合成一道。
   // 放在导入这里做，是因为「半道题」必须导入时就消失，不能等老师自己发现；
   // 合并带撤销快照，合错了校对页一点就还原。
-  const crossPage = await proof.autoMergeCrossPage()
-    .catch(() => ({ merged: [], suggestions: 0, skipped: 0, summary: '' }));
+  // 自动跨页合并会扫描整个待校对队列；多卷导入时不能让它跨批次碰题。
+  const crossPage = multiPaper
+    ? { merged: [], suggestions: 0, skipped: 0, summary: '检测到多套试卷，已跳过全队列自动跨页合并；请在各卷批次内分别核对跨页题。' }
+    : await proof.autoMergeCrossPage().catch(() => ({ merged: [], suggestions: 0, skipped: 0, summary: '' }));
 
   // 体检报告（文字导入也用同一套）
   const warnings = [];
-  if (Array.isArray(split.paperBoundaries) && split.paperBoundaries.length) {
-    warnings.push(`检测到 ${split.paperBoundaries.length} 处疑似多套试卷分界；当前导入会保留全部题目在同一批次，请先分卷核对，不要直接整批入库`);
+  if (multiPaper) {
+    warnings.push(`检测到 ${paperBoundaries.length + 1} 套试卷；仅对标题能唯一对应的逐卷答案表自动回填，其余答案保持空白，避免同号串卷。`);
   }
   if (positionalFigures) warnings.push(`有 ${positionalFigures} 张图没写题注，已按正文位置挂到所在题，请在校对时核对`);
   if (unassignedFigures.length) warnings.push(`有 ${unassignedFigures.length} 张图片无法唯一归属，未挂到任何题目；候选题 ${[...conflictNos].join('、') || '未识别'} 已标记人工确认，请通过原页证据核对`);
@@ -620,8 +668,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const figuresByNo = figuresByNumber(figures);
 
   // 先把"参考答案"之后的段落摘出去，再去切题——否则答案会变成题目
-  const { body, answers } = splitAnswerKey(parsedDoc.text);
-  const answerCount = Object.keys(answers).length;
+  const { body, answers, answerKeys = [] } = splitAnswerKey(parsedDoc.text);
+  const answerCount = Object.keys(answers).length
+    + answerKeys.reduce((total, entry) => total + Object.keys(entry?.answers ?? {}).length, 0);
   // 单独的答案文档（含「参考答案与知识点总结」，也含没有标题、整篇就是答案表的）：
   // 不生成草稿。保留答案映射交给界面选目标试卷后再写，不能跨试卷只按题号自动回填。
   const asAnswerKey = async (answerTitle) => {
@@ -632,6 +681,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
       created: 0,
       answers: answerCount,
       answerKey: answers,
+      answerKeys,
       warnings: ['答案尚未写入；先选择对应试卷，再确认题号匹配结果。'],
     };
   };
@@ -646,7 +696,25 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     dedupeByNo: !shouldKeepDuplicateNos(body),
     expected: preflightCheck(body).estimate,
   });
-  const { title, questions, lines, materialGroups } = split;
+  const { title: rawTitle, questions, lines, materialGroups } = split;
+  const title = cleanPaperTitle(rawTitle, source);
+  // 数学通用切题器会在内部摘出【答案】区；把这份答案表接回导入流程。
+  // 语文/英语仍由各自专用解析器处理，不能抢先截断它们的答案区。
+  const parsedAnswerKey = Object.keys(answers ?? {}).length ? answers : (split.answerKey ?? {});
+  const paperBoundaries = Array.isArray(split.paperBoundaries)
+    ? split.paperBoundaries.map((boundary, index) => ({
+      ...boundary,
+      title: cleanPaperTitle(boundary?.title, `${title || '试卷'}（第 ${index + 2} 套）`),
+    }))
+    : [];
+  const multiPaper = paperBoundaries.length > 0;
+  const paperIndexOf = (q) => paperBoundaries.reduce((index, boundary) => (
+    Number(q?.lineStart ?? -1) >= Number(boundary?.firstQuestionLine) ? index + 1 : index
+  ), 0);
+  const paperTitleOf = (q) => {
+    const index = paperIndexOf(q);
+    return index === 0 ? title : String(paperBoundaries[index - 1]?.title ?? '').trim() || `${title || '试卷'}（第 ${index + 1} 套）`;
+  };
   const realQuestions = questions.filter((q) => String(q.no ?? '').trim());
   if (!realQuestions.length && answerCount >= 3) return asAnswerKey(title);
   if (!questions.length) throw new Error('没切出题目：检查题号是不是在行首');
@@ -664,7 +732,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
   // 有的卷子把答案放在表格里（题号/答案 两行）。这种表要用来补答案，不能当题目内容。
   const tableAnswers = {};
-  for (const tb of tables) {
+  for (const tb of (multiPaper ? [] : tables)) {
     const rows = tb.rows || [];
     // 标准「题号 / 答案」两行表
     for (let i = 0; i < rows.length - 1; i++) {
@@ -769,7 +837,10 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const pageEnd = pageMarks.length ? Math.max(...pageMarks) : (q.page ?? null);
     const optionImages = (q.options ?? []).map((o) => marksOf(o).map(srcOf).filter(Boolean));
 
-    const key = q.no ? answers[q.no] : null;
+    // 多套卷的题号会重复；现有答案解析表只按题号建索引，无法证明答案属于哪一套。
+    // 宁可暂不自动填答案，也不能把甲卷答案写进乙卷同号题。
+    const key = namedAnswerForPaper(answerKeys, q.paperTitle, q.no)
+      ?? (!multiPaper && q.no ? parsedAnswerKey[q.no] : null);
     if (key?.answer) answered++;
     const answer = q.answer || key?.answer || tableAnswers[String(q.no ?? '')] || guessAnswerFromSolution(q.solution || key?.solution || key?.analysis || '');
     // 答案驱动的多选纠正：choice 但答案为 2+ 字母（AB/ACD）即升级 multi——最强信号，
@@ -784,6 +855,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
 
     return {
       ...q,
+      // 用题目在原文中的位置归属卷册；不依赖重复题号。
+      paperIndex: paperIndexOf(q),
+      paperTitle: paperTitleOf(q),
       type,
       stem,
       options,
@@ -867,7 +941,8 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   // P0：Word 走的是自己的 warnings 组装，也要把科目提示带出来
   warnings.push(...subjectWarnings(parsedDoc.text, withImages));
 
-  const mergedQuestions = mergeDuplicateDrafts(withImages);
+  // 合并时必须带上卷册边界，防止不同卷中同号且相似的题被拼成一道。
+  const mergedQuestions = mergeDuplicateDrafts(withImages, paperBoundaries);
   const built = mergedQuestions.map((q0) => {
     // ① 先收拾格式（全角、空格、隐藏字符）② 再把纯文字公式包成 $...$
     // ③ 最后算"可信度"：分低的题在校对页排前面，老师先看可疑的
@@ -886,12 +961,13 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
     const q = base;
     return buildDraft(q, {
       source,
-      title,
+      title: q0.paperTitle || title,
       // 阶段 1：Word 整卷导入也用卷首文字推断真题三标签（年份/春夏考/地区）
-      paperMeta: inferAll(`${title}\n${String(parsedDoc.text ?? '').slice(0, 3000)}`, []),
+      paperMeta: inferAll(`${q0.paperTitle || title}\n${String(parsedDoc.text ?? '').slice(0, 3000)}`, []),
       chapters: [],
-      paper: paperHintOf({ title, source: `${source} · ${fileName || ''}`, count: withImages.length }),
-      extra: { sourceDocId, batchId: batch },
+      paper: paperHintOf({ title: q0.paperTitle || title, source: `${source} · ${fileName || ''}`, count: withImages.length }),
+      // 每套卷单独进入待校对批次；首卷保留原批次 ID，后续卷使用独立 ID。
+      extra: { sourceDocId, batchId: q0.paperIndex > 0 ? `${batch}_p${q0.paperIndex + 1}` : batch, paperIndex: q0.paperIndex ?? 0, paperTitle: q0.paperTitle || title },
     });
   });
   // 第 0 批：渲染回读——识别出来的 LaTeX 到底能不能渲染，算过才算数（见 readback.js）
@@ -934,6 +1010,9 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   });
   warnings.push(...reportWarnings(qualityReport));
   const added = await proof.addDrafts(built);
+  if (multiPaper) {
+    warnings.unshift(`检测到 ${paperBoundaries.length + 1} 套试卷；仅对标题能唯一对应的逐卷答案表自动回填，其余答案保持空白，避免同号串卷。`);
+  }
   if (added.skipped) warnings.push(dupWarning(added.skipped, added.refreshed));
   else if (added.refreshed) warnings.push(`同题号的旧草稿有 ${added.refreshed} 条已用这次解析出的图刷新`);
 
@@ -949,6 +1028,7 @@ export async function importDocx(bytes, { source = 'Word 导入', fileName = '',
   const splitStats = collectSplitStats(withImages, parsedDoc.text);
   return {
     title,
+    sourceDocId,
     batchId: batch,
     warnings,
     quality: withSplitQuality(docxDoc.quality, splitStats),
@@ -1072,7 +1152,7 @@ export async function importImage(dataUrl, { source = '图片识别', onProgress
   if (text.length < 20) {
     if (allowManual) {
       return {
-        kind: 'image-manual', manual: true, image: dataUrl, chars: 0, questions: 0, warnings: [
+        kind: 'image-manual', manual: true, image: dataUrl, sourceDocId, page: 1, chars: 0, questions: 0, warnings: [
           `没有自动识别出文字${routed.error ? `（${routed.error}）` : ''}`,
           '已保留原图，可存为待录入草稿，由老师手动补录。',
         ],
@@ -1137,20 +1217,21 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   const softCapped = wantedAll && truncated;
   if (softCapped) onProgress?.(`这份 PDF 共 ${totalPages} 页，一次最多自动识别 ${SOFT_PAGE_CAP} 页；剩下的请用「批量导入」分批做`);
   const texts = [];
-  const pageStarts = [];
   const failedPages = [];
   let blockCount = 0;
   for (let i = 0; i < pages.length; i++) {
     onProgress?.(`正在识别第 ${i + 1}/${pages.length} 页（每页 10~40 秒）`);
-    pageStarts.push(texts.reduce((n, t) => n + String(t).split('\n').length + 1, 0));
     try {
       const pageImage = enhance ? await enhanceForOcr(pages[i]) : pages[i];
       const r = await ocrImageBlocks(pageImage, {
         ocr,
         onProgress: (msg) => onProgress?.(`第 ${i + 1}/${pages.length} 页：${msg}`),
       });
-      if (r?.text) { texts.push(r.text); blockCount += r.blocks; }
-      else failedPages.push({ page: i + 1, reason: '这一页没识别出文字', image: pages[i] });
+      if (r?.text) {
+        // 用原 PDF 页码直接标记成功识别的页；失败页不能挤占后续页码。
+        texts.push(pageTextMarker(i + 1, r.text));
+        blockCount += r.blocks;
+      } else failedPages.push({ page: i + 1, reason: '这一页没识别出文字', image: pages[i] });
     } catch (e) {
       failedPages.push({ page: i + 1, reason: humanError(e, '这一页识别失败'), image: pages[i] });
     }
@@ -1159,11 +1240,12 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
   if (text.trim().length < 20) {
     const e = new Error('没认出文字：PDF 可能是空白的，或者云端识别没返回内容');
     e.failedPages = failedPages;
+    e.sourceDocId = sourceDocId;
     throw e;
   }
   onProgress?.('识别完成，正在切题…');
 
-  const out = await createDrafts(text, { source, pageStarts, subject, sourceDocId });
+  const out = await createDrafts(text, { source, subject, sourceDocId });
   if (truncated) {
     const why = softCapped
       ? `一次最多自动识别 ${SOFT_PAGE_CAP} 页（防止百页扫描书跑几个小时）；原 PDF 共 ${totalPages} 页，本次只做了前 ${pages.length} 页。剩下的请用「批量导入」分批做，已完成的文件会自动跳过`
@@ -1171,14 +1253,14 @@ export async function importPdfAsImages(bytes, { source = 'PDF 图片识别', ma
     out.warnings = [...(out.warnings ?? []), why];
   }
   const doc = makeDocument({ sourceType: 'pdf-image', text, pages: pages.length, hasTextLayer: false });
-  return { kind: 'pdf-image', pages: pages.length, totalPages, truncated, chars: text.length, blocks: blockCount, quality: withSplitQuality(doc.quality, out.splitStats), failedPages, ...out };
+  return { kind: 'pdf-image', pages: pages.length, totalPages, truncated, chars: text.length, blocks: blockCount, quality: withSplitQuality(doc.quality, out.splitStats), failedPages, sourceDocId, ...out };
 }
 
 /**
  * 只重导失败页：输入失败页的图片 dataURL（不重新读整份 PDF），识别后 createDrafts。
  * 返回与 importPdfAsImages 同形状，调用方只用 created/failedPages。
  */
-export async function importPageImages(images, { source = '失败页重导', subject = 'auto', onProgress } = {}) {
+export async function importPageImages(images, { source = '失败页重导', subject = 'auto', onProgress, sourceDocId = '' } = {}) {
   const list = normalizeRetryPages(images);
   if (!list.length) throw new Error('没有可重导的失败页图片');
   const { ocrImageBlocks } = await import('../ocr/blocks.js');
@@ -1189,11 +1271,9 @@ export async function importPageImages(images, { source = '失败页重导', sub
     return { text: page.text };
   };
   const texts = [];
-  const pageStarts = [];
   const failedPages = [];
   for (let i = 0; i < list.length; i += 1) {
     onProgress?.(`正在重导第 ${i + 1}/${list.length} 页（每页 10~40 秒）`);
-    pageStarts.push(texts.reduce((n, t) => n + String(t).split('\n').length + 1, 0));
     try {
       const r = await ocrImageBlocks(list[i].image, {
         ocr,
@@ -1209,10 +1289,12 @@ export async function importPageImages(images, { source = '失败页重导', sub
   if (text.trim().length < 10) {
     const e = new Error('失败页还是没有识别出可用文字');
     e.failedPages = failedPages;
+    // 重试仍失败时也要保留原 PDF 的身份，后续再次重试不能变成一份无来源的新文件。
+    e.sourceDocId = sourceDocId;
     throw e;
   }
   const batchId = `retry_${Date.now()}`;
-  const out = await createDrafts(text, { source, subject, pageStarts, batchId });
+  const out = await createDrafts(text, { source, subject, batchId, sourceDocId });
   return { kind: 'image-retry', pages: list.length, chars: text.length, failedPages, ...out };
 }
 
@@ -1274,7 +1356,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       const { renderPdfPage } = await import('../parser/pdf.js');
       const image = await renderPdfPage(bytes, 1).catch(() => '');
       return {
-        kind: 'pdf-manual', manual: true, image, pages: r.pages, questions: 0,
+        kind: 'pdf-manual', manual: true, image, pages: r.pages, sourceDocId, questions: 0,
         warnings: ['这个 PDF 没有文字层，已保留第 1 页原图；可存为待录入草稿，由老师手动补录。'],
       };
     }
@@ -1306,7 +1388,7 @@ export async function importFile(fileName, bytes, opts = {}) {
       const pdfDoc = makeDocument({ sourceType: 'pdf', text, pages: r.pages, images: r.images ?? [], tables: r.tableImages ?? [] });
       return { out, quality: withSplitQuality(pdfDoc.quality, out.splitStats) };
     })();
-    return { kind: 'pdf', pages: r.pages, ...outPdf.out, tables: r.tables?.length ?? 0, tableImages: r.tableImages ?? [], quality: outPdf.quality };
+    return { kind: 'pdf', pages: r.pages, sourceDocId, ...outPdf.out, tables: r.tables?.length ?? 0, tableImages: r.tableImages ?? [], quality: outPdf.quality };
   }
   if (/\.(png|jpg|jpeg|webp|bmp)$/.test(name)) {
     const mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.bmp') ? 'image/bmp' : 'image/jpeg';

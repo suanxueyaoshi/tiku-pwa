@@ -45,7 +45,12 @@ export function draftKey(d = {}) {
   const no = String(d.no ?? '').trim();
   if (!no) return '';
   const stem = String(d.stem ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？]/g, '').slice(0, 260);
-  return stem ? `${no}|${stem}` : '';
+  // 同一份汇编中的不同卷允许题号和题干都相同；以稳定卷册标记隔离，
+  // 不能把每次导入生成的临时 batchId 放进查重键，否则重导同一份卷无法去重。
+  const paperScope = Number(d.paperIndex) > 0
+    ? `${Number(d.paperIndex)}:${String(d.paperTitle ?? '').trim()}`
+    : '';
+  return stem ? `${paperScope}|${no}|${stem}` : '';
 }
 
 /**
@@ -77,6 +82,8 @@ const figurePatchOf = (it, old = {}) => ({
   sourceFileName: it.sourceFileName ?? old.sourceFileName ?? '',
   // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
   batchId: it.batchId ?? old.batchId ?? null,
+  paperIndex: it.paperIndex ?? old.paperIndex ?? 0,
+  paperTitle: it.paperTitle ?? old.paperTitle ?? '',
   sourceDocId: it.sourceDocId ?? old.sourceDocId ?? '',
   source_file: it.sourceDocId ?? old.source_file ?? '',
 });
@@ -152,6 +159,8 @@ export async function addDrafts(items) {
       blankNo: it.blankNo ?? null,
       part: it.part ?? '',
       batchId: it.batchId ?? null,
+      paperIndex: Number.isInteger(it.paperIndex) ? it.paperIndex : 0,
+      paperTitle: it.paperTitle ?? '',
       sourceDocId: it.sourceDocId ?? '',
       confidence: it.confidence ?? null,   // 导入时的可信度（低分排前面让老师先看）
       ...(Array.isArray(it.confidenceWhy) && it.confidenceWhy.length ? { confidenceWhy: [...it.confidenceWhy] } : {}),
@@ -200,8 +209,11 @@ export async function list({ status = 'pending', limit = 500, strict = false } =
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 }
 
-export async function stats() {
-  const all = await list({ status: 'all' });
+export async function stats({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const all = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   return {
     pending: all.filter((d) => d.status === 'pending').length,
     approved: all.filter((d) => d.status === 'approved').length,
@@ -413,9 +425,12 @@ export async function splitDraft(id, atLine) {
  * 列表必须按原卷顺序（sortByPaperOrder）——「相邻」只在原卷顺序里有意义，
  * 按可信度排会把不相邻的两道题凑成一对。
  */
-export async function crossPageCandidates() {
-  const all = sortByPaperOrder(await list({ status: 'pending' }));
-  return findCrossPagePairs(all);
+export async function crossPageCandidates({ batchId = null } = {}) {
+  const rows = await list({ status: 'pending', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
+  return findCrossPagePairs(sortByPaperOrder(scoped));
 }
 
 /**
@@ -423,8 +438,8 @@ export async function crossPageCandidates() {
  * @param {'auto'|'all'} only  auto = 只合并证据充分的（默认）；all = 连「疑似」一起合
  * @returns {{merged:Array, suggestions:number, skipped:number}}
  */
-export async function autoMergeCrossPage({ only = 'auto' } = {}) {
-  const pairs = await crossPageCandidates();
+export async function autoMergeCrossPage({ only = 'auto', batchId = null } = {}) {
+  const pairs = await crossPageCandidates({ batchId });
   const { auto, suggest } = partitionPairs(pairs);
   const targets = only === 'all' ? [...auto, ...suggest] : auto;
   const merged = [];
@@ -625,6 +640,8 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     chapterPath: merged.chapterPath ?? '',     // 教材章节整串（显示/筛选用）
     materialId: merged.materialId ?? null,     // 材料题：小题挂在同一篇材料下
     batchId: merged.batchId ?? null,           // 导入批次（可整批撤回）
+    paperIndex: Number.isInteger(merged.paperIndex) ? merged.paperIndex : 0,
+    paperTitle: merged.paperTitle ?? '',
     blankNo: merged.blankNo ?? null,
     conceptIds: (merged.conceptIds ?? []).length ? merged.conceptIds : autoConcept.ids,
     conceptSource: (merged.conceptIds ?? []).length ? (merged.conceptSource ?? 'manual') : autoConcept.source,
@@ -771,10 +788,13 @@ export async function reject(id, reason = '') {
 }
 
 /** 清掉已处理的草稿（保留历史会越攒越多） */
-export async function clearDone() {
-  const rows = await list({ status: 'all' });
+export async function clearDone({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   let n = 0;
-  for (const d of rows) {
+  for (const d of scoped) {
     if (d.status !== 'pending') { await data.hardDelete('draft', d.id); n++; }
   }
   return { cleared: n };

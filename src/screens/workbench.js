@@ -161,7 +161,7 @@ export async function render(el) {
         <div class="dm-batch"><div class="t"><b title="${esc(b.title)}">${esc(b.title)}</b><span>${b.items.length} 条草稿记录 · 待校对 ${b.pending} · 跳过 ${b.rejected}${b.flagged ? ` · 有标记 ${b.flagged}` : ''}</span></div>
           <span class="dm-chip ${b.pending ? 'red' : 'green'}">${b.pending ? `需修 ${b.pending}` : '已通过'}</span>
           <span class="dm-chip green">入库 ${b.approved}</span>
-          <button class="btn btn-xs" data-go="proof">查看批次</button></div>`).join('') : '<div class="wb-empty">还没有带来源批次的导入记录。上传试卷后，这里会显示实际批次状态。</div>'}</div>
+          <button class="btn btn-xs" data-go="proof" data-batch-id="${esc(b.id)}">查看批次</button></div>`).join('') : '<div class="wb-empty">还没有带来源批次的导入记录。上传试卷后，这里会显示实际批次状态。</div>'}</div>
     </div>
 
     <div class="wb-cols">
@@ -184,5 +184,9 @@ export async function render(el) {
       <div class="row"><span class="hint" style="margin:0">${monthRows.length} 次调用 · 缓存省 ${money(monthRows.reduce((n, r) => n + (Number(r.savedCNY) || 0), 0))}</span><span class="spacer"></span><button class="btn btn-xs" data-go="usage">看明细</button></div>
     </div>`;
 
-  el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => goScreen(b.dataset.go)));
+  el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+    const batchId = b.dataset.batchId;
+    if (b.dataset.go === 'proof' && batchId) goScreen('proof', { batchId });
+    else goScreen(b.dataset.go);
+  }));
 }

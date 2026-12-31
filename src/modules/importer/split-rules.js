@@ -7,6 +7,7 @@ import { finalizeSplit } from './coverage.js';
 import { splitPaperChinese } from './chinese.js';
 import { splitPaperEnglish } from './english.js';
 import { parseInlineAnswerBlocks, splitAnswerKey } from './answer-split.js';
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
 
 // 题号 = 数字 + 标点 + 后面不能紧跟数字。
 // 不加 (?!\d) 的话，表格里的小数 "0.25" 会被当成"第 0 题、题干 25"，
@@ -36,27 +37,6 @@ function looksLikeTitle(line) {
   return line.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评|练习题)/.test(line);
 }
 
-/**
- * 严格识别汇编中的下一套试卷标题。
- * 只接受「四位年份 + 整行试卷/试题标题」，且向后最多 16 行内遇到的
- * 第一条题号行必须是 1；中间允许卷头说明和大题标题。
- * 这避免把普通题干中的年份文字误判成分卷边界。
- */
-function nextPaperStartLine(lines, titleIndex, profile) {
-  const title = String(lines[titleIndex] ?? '').trim();
-  if (!/^(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$/.test(title) || title.length > 40) return -1;
-  const end = Math.min(lines.length, titleIndex + 17);
-  for (let i = titleIndex + 1; i < end; i += 1) {
-    const candidate = String(lines[i] ?? '').trim();
-    if (!candidate) continue;
-    if (isNoise(candidate)) continue;
-    if (GROUP_LINE.test(candidate) && !NUM_LINE.test(candidate)) continue;
-    if (looksLikeHeading(candidate, profile)) continue;
-    const numbered = NUM_LINE.exec(candidate);
-    if (numbered) return Number(numbered[1]) === 1 ? i : -1;
-  }
-  return -1;
-}
 
 /**
  * 找出"真选项"的位置。
@@ -237,13 +217,8 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   // 语文/英语在上面已走各自的专用管线（自带答案回填），这里只管数学及其它。
   // 外层 importDocx/createDrafts 仍会摘一次拿 answers，这里幂等，不会重复切。
   const srcText = String(rawText ?? '');
-  const { body: cutBody, answers: answerKey } = splitAnswerKey(srcText);
+  const { body: cutBody, answers: answerKey } = splitAnswerKey(srcText, { includeTaggedAnswerHead: true });
   const answerBlockRemoved = cutBody !== srcText;
-  // A2：调用方没显式指定时，按题号是否重启自动决定，别一刀切关去重。
-  // 显式传 true/false 的旧调用（如「章节模式」）行为完全不变。
-  const keepDuplicateNos = dedupeByNo === undefined
-    ? shouldKeepDuplicateNos(cutBody)
-    : !dedupeByNo;
   const profile = profileOf(resolvedSubject, cutBody);
   // P0：切题档位（可能物理/化学/通用）不等于可入库科目，打标签统一收口
   const tag = cutSubjectTag(profile.id);
@@ -254,6 +229,25 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     .flatMap((l) => l.split(/(?=\s{3,}\d{1,3}\s*[.．、])/))
     .map((l) => l.trim())
     .filter((l) => l !== '');
+
+  // A8：即使每套卷只有一道题，题号也可能始终是 1、1、1，没有「题号下降重启」。
+  // 先依据真实卷头扫描已确认的跨卷边界；只要题目之后出现有效新卷边界，就必须保留重号。
+  // 不能仅靠题号是否下降判断，否则会把后续卷头吞进上一题并把同号题去重。
+  let hasPaperBoundaryAfterQuestion = false;
+  let sawQuestionBeforeBoundary = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (sawQuestionBeforeBoundary && findNextPaperBoundary(lines, i)) {
+      hasPaperBoundaryAfterQuestion = true;
+      break;
+    }
+    if (NUM_LINE.test(lines[i])) sawQuestionBeforeBoundary = true;
+  }
+
+  // A2：调用方没显式指定时，按题号重启或已确认的多卷边界决定是否保留重号。
+  // 显式传 true/false 的旧调用（如「章节模式」）行为完全不变。
+  const keepDuplicateNos = dedupeByNo === undefined
+    ? (shouldKeepDuplicateNos(cutBody) || hasPaperBoundaryAfterQuestion)
+    : !dedupeByNo;
   const questions = [];
   let title = '';
   let cur = null;
@@ -261,6 +255,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
   let groupScore = null;   // 分组说明里的「每小题 N 分」
   let mode = 'stem';      // stem | options | answer | analysis
   let sawNumber = false;
+  let awaitingPaperQuestion = false; // 识别新卷后，卷头说明只跳过，不得生成无题号草稿
   // 来源页码：createDrafts 依 pageStarts 在每页首行注入 [[PAGE:n]]。
   // 用「最近一个标记」给其后切出的题打页码，避免拿正文行号去套全文行号而错位。
   let pageMark = null;
@@ -341,11 +336,13 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     // 汇编分界必须在普通噪声/题干兜底之前识别，否则新卷标题会挂到上一题末尾。
     // 仅在已有题目、且后续首个题号确认为 1 时触发；不删除新卷题目。
     if (sawNumber && cur) {
-      const nextStart = nextPaperStartLine(lines, lineNo, profile);
-      if (nextStart >= 0) {
+      const boundary = findNextPaperBoundary(lines, lineNo);
+      if (boundary) {
         const previousNo = String(cur.no ?? '');
         push();
-        paperBoundaries.push({ title: bare, lineStart: lineNo, firstQuestionLine: nextStart, previousQuestionNo: previousNo });
+        paperBoundaries.push({ ...boundary, previousQuestionNo: previousNo });
+        lineNo = boundary.titleEndLine;
+        awaitingPaperQuestion = true;
         group = '';
         groupScore = null;
         lastNo = 0;
@@ -355,6 +352,17 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     }
 
     if (isNoise(bare)) continue;
+    if (awaitingPaperQuestion) {
+      const section = GROUP_LINE.exec(bare);
+      if (section && !NUM_LINE.test(bare)) {
+        group = cleanGroup(section[1]);
+        const gs = /每小题\s*(\d{1,3})\s*分/.exec(section[1]);
+        groupScore = gs ? Number(gs[1]) : null;
+        continue;
+      }
+      if (!NUM_LINE.test(bare)) continue; // 新卷卷头说明不属于上一题，也不是一道无题号题
+      awaitingPaperQuestion = false;
+    }
     if (!cur && looksLikeHeading(bare, profile)) { group = bare; continue; }
     if (!title && !cur && looksLikeTitle(bare)) { title = bare; continue; }
 
@@ -451,10 +459,22 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     }
   }
 
-  // 卷头第一行当卷名（比"含考试二字的那行"可靠）
+  // 卷头第一行当卷名；跳过内部页码/图片/表格标记，不能把标记显示成卷名。
   if (preamble.length) {
-    const first = preamble[0].trim();
-    if (first && first.length <= 40) title = first;
+    const first = preamble.find((line) => cleanPaperTitle(line));
+    if (first && cleanPaperTitle(first).length <= 40) title = cleanPaperTitle(first);
+  }
+  title = cleanPaperTitle(title);
+  // 首套卷也可能把年份/地区与学科标题拆成多行；按第一道题的位置回找完整卷头。
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(lines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
   }
 
   // ---------- 体检报告：缺号 / 顺序乱 / 没答案 ----------
@@ -504,7 +524,7 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     warnings.push('没读到参考答案：原文可能没有答案段，需要手动补');
   }
   if (paperBoundaries.length) {
-    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；目前保留全部试题在同一批次，请分卷核对后再入库`);
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次；答案若无法确认所属卷册，会暂停自动回填`);
   }
 
   // 整卷模式：同题号只留第一次；章节 / 多套卷（题号重启）保留重号
@@ -518,7 +538,9 @@ export function splitPaper(rawText, { subject = 'auto', dedupeByNo } = {}) {
     out.push(q);
   }
   const cleaned = out.filter((q) => q.no || !/完成下面小题|完成下列小题/.test(q.stem));
-  const inlineAnswers = parseInlineAnswerBlocks(cutBody);
+  // 多套卷可能各自从第 1 题重新编号。跨整份汇编按题号建立的答案表无法判断卷册，
+  // 把它应用到每一道同号题会造成串卷。多卷场景只保留切题时明确挂在该题上的答案。
+  const inlineAnswers = paperBoundaries.length ? {} : parseInlineAnswerBlocks(cutBody);
   for (const q of cleaned) {
     if (inlineAnswers[String(q.no)]) q.answer = inlineAnswers[String(q.no)];
   }
