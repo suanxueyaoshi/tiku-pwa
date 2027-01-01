@@ -18,18 +18,18 @@ await seedDemo(auth);
 
 console.log('\n全库视图测试\n');
 
-await test('默认：管理员看不到老师的私有题', async () => {
+await test('默认：管理员可以查看老师的私有题', async () => {
   // 张老师建一道私有题
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
   await data.put('question', { stem: '张老师的私有题', subject: 'math', type: 'fill', parts: [] });
   await auth.logout();
 
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
-  data.setAdminOverride(false);
-  assert.equal((await data.list('question', {})).total, 0);
+  data.clearAdminOverride();
+  assert.equal((await data.list('question', {})).total, 1, '管理员按产品规则默认可以查看教师私有题');
 });
 
-await test('打开全库视图：管理员能看到，并写了审计', async () => {
+await test('打开全库视图：管理员仍能查看，并写了审计', async () => {
   await account.setFullBankView(true, '了解全校题库覆盖');
   assert.equal((await data.list('question', {})).total, 1);
 
@@ -39,9 +39,9 @@ await test('打开全库视图：管理员能看到，并写了审计', async ()
   assert.equal(rec.after.reason, '了解全校题库覆盖');
 });
 
-await test('关闭全库视图：又看不到了，也写审计', async () => {
+await test('关闭全库视图：管理员仍可查看，并写审计', async () => {
   await account.setFullBankView(false, '看完了');
-  assert.equal((await data.list('question', {})).total, 0);
+  assert.equal((await data.list('question', {})).total, 1, '关闭界面开关不撤销管理员查看教师私有题的权限');
   const log = await account.auditLog();
   assert.ok(log.some((a) => a.action === 'close_full_bank_view'));
 });
@@ -56,7 +56,7 @@ await test('重启后恢复上次状态（管理员）', async () => {
   await auth.logout();
   await auth.loginTeacher({ account: '13800000000', password: 'admin12345' });
   await account.setFullBankView(true, '再开一次');
-  data.setAdminOverride(false);         // 模拟刷新页面
+  data.clearAdminOverride();         // 模拟刷新页面
   const st = await account.restoreFullBankView();
   assert.equal(st.on, true);
   assert.equal((await data.list('question', {})).total, 1);

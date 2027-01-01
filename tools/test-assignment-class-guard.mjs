@@ -8,6 +8,8 @@ import * as bank from '../src/modules/bank/index.js';
 import * as compose from '../src/modules/compose/index.js';
 import * as klass from '../src/modules/class/index.js';
 import * as assignment from '../src/modules/assignment/index.js';
+import * as practice from '../src/modules/practice/index.js';
+import * as analytics from '../src/modules/analytics/index.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -71,6 +73,14 @@ await test('B班学生手拿 A班作业 ID：交卷被挡', async () => {
   await assert.rejects(() => assignment.submitForStudent(aidA, 'fake'), (e) => e.code === 'E_FORBIDDEN');
 });
 
+await test('学生不能读取任何作业的提交名单、成绩统计，也不能关闭或删除作业', async () => {
+  await assert.rejects(() => assignment.submissions(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.stats(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.close(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  await assert.rejects(() => assignment.remove(aidAll), (e) => e.code === 'E_FORBIDDEN');
+  assert.ok(await assignment.get(aidAll), '学生仍能读取布置给自己的作业内容');
+});
+
 await test('A班学生正常做自己的作业：全流程不受影响', async () => {
   await asStudent(aClass.id, '小明');
   const d = await assignment.beginForStudent(aidA);
@@ -86,8 +96,26 @@ await test('B班学生拿 A班同学的 attemptId 做全校作业：串号被挡
   // 无论哪道拦，都不能让串号成功。
   await assert.rejects(() => assignment.answerForStudent(aidAll, myAttempt, 0, 'B'));
   await assert.rejects(() => assignment.submitForStudent(aidAll, myAttempt));
-  const { rows } = await data.list('assignmentSubmission', { limit: 100 });
-  assert.equal(rows.some((x) => x.attemptId === myAttempt), true, '原作答仍属小明，没被串走');
+  const { rows: hiddenRows } = await data.list('assignmentSubmission', { limit: 100 });
+  assert.equal(hiddenRows.some((x) => x.attemptId === myAttempt), false, '小红不能读取小明的提交行');
+
+  // 再以所有者本人和教师身份核实：记录仍在、归属未变、合法查看不受影响。
+  await asStudent(aClass.id, '小明');
+  const { rows: ownerRows } = await data.list('assignmentSubmission', { limit: 100 });
+  const original = ownerRows.find((x) => x.attemptId === myAttempt);
+  assert.ok(original, '小明仍能看到自己的原作答');
+  assert.equal(original.ownerId, studentA);
+  assert.equal(original.deleted, false);
+
+  await asTeacher();
+  const { rows: teacherRows } = await data.list('assignmentSubmission', { limit: 100 });
+  assert.ok(teacherRows.some((x) => x.attemptId === myAttempt), '教师仍能查看本班学生的作答');
+});
+
+await test('学生学情与作答历史不能列出同班其他学生的记录', async () => {
+  await asStudent(bClass.id, '小红');
+  assert.equal((await practice.listAttempts()).some((x) => x.id === myAttempt), false);
+  assert.equal((await analytics.loadAll()).some((x) => x.id === myAttempt), false);
 });
 
 await test('B班学生做全校作业：正常出分', async () => {

@@ -50,13 +50,16 @@ await test('不进文件表就删不了：清理题目表会被拒', async () =>
   await assert.rejects(() => migrate.deleteFile('paper', 'x'), (e) => e.code === 'E_VALIDATION');
 });
 
-await test('回收站：能数出来，清空后题目才真没了', async () => {
+await test('回收站：能数出来，清空时删除未引用题并保留仍被试卷引用的题', async () => {
   const { rows } = await bank.list({});
-  await bank.remove(rows[0].id);
-  assert.equal((await migrate.trashStats()).count, 1);
+  await bank.remove(rows[0].id); // 这道题已进入试卷，不能物理删除
+  const orphan = await bank.save({ type: 'fill', stem: '未被引用的回收站测试题', parts: [{ answer: '3' }] });
+  await bank.remove(orphan.id);
+  assert.equal((await migrate.trashStats()).count, 2);
   assert.equal((await bank.list({})).total, 1);
   const r = await migrate.emptyTrash();
-  assert.equal(r.removed, 1);
+  assert.equal(r.removed, 1, '未被引用的题目应彻底删除');
+  assert.ok(r.blocked.some((x) => x.id === rows[0].id), '仍被试卷引用的题目必须保留并说明原因');
   assert.equal((await bank.list({})).total, 1);
 });
 

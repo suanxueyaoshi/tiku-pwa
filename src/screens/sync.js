@@ -66,8 +66,17 @@ export async function render(el) {
     try {
       const r = await sync.mergePackage(bytes);
       const lines = Object.entries(r.merged).filter(([, n]) => n).map(([t, n]) => `${t} +${n}`).join('，') || '没有新增';
-      el.querySelector('[data-out]').innerHTML = `<div class="badge ok"><span class="dot ok"></span>合并完成</div><p style="font-size:var(--f-sm);margin:8px 0 0">${esc(lines)}</p>`;
-      toast('同步合并完成', 4000);
+      if (r.partialFailures?.length) {
+        const details = r.partialFailures.map((item) =>
+          `<li>${esc(item.table)} / ${esc(item.id)}：${esc(item.code)} — ${esc(item.message)}</li>`
+        ).join('');
+        el.querySelector('[data-out]').innerHTML =
+          `<div class="badge bad"><span class="dot bad"></span>部分合并，不能视为全部成功</div><p style="font-size:var(--f-sm);margin:8px 0 0">已合并：${esc(lines)}</p><p>失败 ${r.partialFailures.length} 项：</p><ul style="color:var(--bad);font-size:var(--f-sm)">${details}</ul>`;
+        toast(`部分合并：${r.partialFailures.length} 项失败，请查看清单`, 7000);
+      } else {
+        el.querySelector('[data-out]').innerHTML = `<div class="badge ok"><span class="dot ok"></span>合并完成</div><p style="font-size:var(--f-sm);margin:8px 0 0">${esc(lines)}</p>`;
+        toast('同步合并完成', 4000);
+      }
     } catch (e) {
       el.querySelector('[data-out]').innerHTML = `<span class="badge bad"><span class="dot bad"></span>${esc(humanError(e))}</span>`;
     } finally {

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
+import { seedDemo } from './fixtures-demo.mjs';
 import { parseDocx } from '../src/modules/parser/index.js';
 import { svgDataUrl } from '../src/modules/parser/docml.js';
 import { attachUrlImages, displayableImageUrl } from '../src/modules/importer/markers.js';
@@ -67,7 +68,7 @@ async function test(name, fn) {
 }
 
 await data.open({ adapter: createMemoryAdapter() });
-await auth.createUser({ role: 'teacher', name: '张老师', account: '13800000001', password: 'zhang12345' });
+await seedDemo(auth);
 await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 
 console.log('\nWord 按题号切题：矢量图/无题注图不丢\n');

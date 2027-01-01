@@ -5,6 +5,8 @@ import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import { displaySubject } from '../src/modules/subject/index.js';
+import * as auth from '../src/modules/auth/index.js';
+import { seedDemo, loginDemo } from './fixtures-demo.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -13,8 +15,9 @@ async function test(name, fn) {
 }
 
 await data.open({ adapter: createMemoryAdapter() });
-// 不灌演示数据：直接用身份注入，题目全由本测试自己造，结果可逐条核对
-data.setActor({ id: 'teacher-snapshot', role: 'teacher', name: '快照测试老师' });
+// 只建演示账号用于取得合法教师身份；题目全由本测试自己造，结果可逐条核对
+await seedDemo(auth);
+await loginDemo(auth, 'zhang');
 
 const q = (stem, tags = [], subject = '') => ({
   stem, tags, subject, type: 'fill', parts: [{ answer: 'A', solution: '' }],

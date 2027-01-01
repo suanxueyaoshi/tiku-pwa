@@ -60,7 +60,7 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const PUBLIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/sw.js', '/version.json', '/server/browser-test.html', '/server/cloud-ui-test.html', '/server/cloud-flow-test.html', '/server/test-math.docx', '/server/formula-import-test.html', '/server/formula-one-test.html', '/icons/test-formula.png', '/favicon.ico', '/apple-touch-icon.png']);
+const PUBLIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/sw.js', '/version.json', '/server/browser-test.html', '/server/browser-test.mjs', '/server/cloud-ui-test.html', '/server/cloud-flow-test.html', '/server/test-math.docx', '/server/formula-import-test.html', '/server/formula-one-test.html', '/icons/test-formula.png', '/favicon.ico', '/apple-touch-icon.png']);
 function isPublic(relPath) {
   const p = '/' + relPath.replaceAll('\\', '/');
   return PUBLIC_FILES.has(p) || p.startsWith('/src/') || p.startsWith('/icons/');

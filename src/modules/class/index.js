@@ -42,15 +42,10 @@ async function mustOwn(classId) {
 /* ---------------- 读 ---------------- */
 
 export async function list() {
-  const s = await me();
+  await me();
+  // 数据层已按角色过滤：管理员看全部，教师看自己管理的班，学生只看本人班级且已脱敏。
   const { rows } = await data.list('class', { limit: 200 });
-  const visible = s.role === 'admin'
-    ? rows
-    : s.role === 'student'
-      // 学生只能看到"我在里面的班"
-      ? rows.filter((c) => (c.members ?? []).some((m) => m.studentId === s.user.id))
-      : rows.filter((c) => (c.teacherIds ?? []).includes(s.user.id));
-  return visible
+  return rows
     .filter((c) => !c.archivedAt)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }
@@ -61,18 +56,7 @@ export async function get(classId) {
 
 /** 学生输班级码进来时用：只回名单，绝不含成绩 */
 export async function resolveByCode(code) {
-  const c = normalizeCode(code);
-  if (!isCodeValid(c)) throw fail('E_AUTH', MSG.codeInvalid);
-  await data.open();
-  const { rows } = await data.list('class', { limit: 200 });
-  const cls = rows.find((r) => normalizeCode(r.joinCode) === c && !r.archivedAt);
-  if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
-  return {
-    id: cls.id,
-    name: cls.name,
-    grade: cls.grade,
-    members: (cls.members ?? []).map((m) => ({ studentId: m.studentId, name: m.name, studentNo: m.studentNo })),
-  };
+  return auth.resolveStudentRoster(normalizeCode(code));
 }
 
 /* ---------------- 写 ---------------- */
@@ -125,6 +109,7 @@ export async function removeMember(classId, studentId) {
   const cls = await mustOwn(classId);
   const members = (cls.members ?? []).filter((m) => m.studentId !== studentId);
   await data.put('class', { id: classId, members });
+  await data.removeStudentClass(studentId, classId).catch(() => {});
   return { ok: true, removed: (cls.members ?? []).length - members.length };
 }
 
@@ -145,6 +130,7 @@ export async function transferStudent(studentId, fromClassId, toClassId) {
   await data.put('class', { id: fromClassId, members: (from.members ?? []).filter((m) => m.studentId !== studentId) });
   const to = await data.get('class', toClassId);
   await data.put('class', { id: toClassId, members: (to.members ?? []).concat([moved]) });
+  await data.moveStudentClass(studentId, fromClassId, toClassId);
   return { ok: true };
 }
 

@@ -42,14 +42,14 @@ export async function indexQuestion(q) {
   if (!q?.id) return null;
   const doc = buildIndexDoc(q, { conceptNames: await conceptNamesOf(q.conceptIds ?? []) });
   doc.subjectDisplay = displaySubject(q.subject ?? '');
-  await data.put('searchDoc', doc);
+  await data.indexSearchDoc(doc);
   return doc;
 }
 
 /** 删除题目时把索引标为已删（不物理删，避免覆盖度自检被反复触发） */
 export async function removeIndex(questionId) {
   if (!questionId) return;
-  await data.put('searchDoc', { id: String(questionId), deleted: true });
+  await data.removeSearchIndex(String(questionId));
 }
 
 /** 建索引文档（纯计算部分可交给 Worker，浏览器里不卡主线程） */
@@ -111,7 +111,7 @@ export async function rebuildIndex({ chunk = 400, onProgress = null } = {}) {
     const byId = new Map(docs.map((d) => [d.id, d]));
     for (const q of rows) {
       const d = byId.get(String(q.id));
-      if (d) await data.put('searchDoc', d);
+      if (d) await data.indexSearchDoc(d);
     }
     offset += rows.length;
     done += rows.length;

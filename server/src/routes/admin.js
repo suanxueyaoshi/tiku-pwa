@@ -18,6 +18,9 @@ function publicUser(u) {
   };
 }
 function initialPassword() { return randomBytes(9).toString('base64url'); }
+function normalizeUsername(value) { return String(value ?? '').normalize('NFKC').trim(); }
+function validUsername(value) { return value.length > 0 && value.length <= 60 && !/[\u0000-\u001f\u007f]/.test(value); }
+function validPassword(value) { return typeof value === 'string' && value.length >= 8 && !/^\d+$/.test(value); }
 
 export async function handleAdmin(req, res, url) {
   const { pathname } = url;
@@ -49,10 +52,13 @@ export async function handleAdmin(req, res, url) {
     const b = await readBody(req);
     const role = b.role === 'admin' ? 'admin' : 'teacher';
     if (!b.name || !b.username) return json(res, 400, { ok: false, error: 'missing_fields' });
-    if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });
-    const pass = String(b.password || initialPassword());
+    const username = normalizeUsername(b.username);
+    if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
+    const pass = b.password == null || b.password === '' ? initialPassword() : b.password;
+    if (!validPassword(pass)) return json(res, 400, { ok: false, error: 'weak_password' });
+    if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
     const u = users.add({
-      id: uid(), role, name: String(b.name).slice(0, 40), username: String(b.username).slice(0, 60),
+      id: uid(), role, name: String(b.name).trim().slice(0, 40), username,
       passwordHash: hashPassword(pass), mustChangePassword: true, createdAt: now(),
     });
     audit.add({ action: 'admin.user.create', actorId: me.id, targetId: u.id, role });
@@ -71,7 +77,9 @@ export async function handleAdmin(req, res, url) {
     }
     const b = await readBody(req);
     const status = b.status === 'disabled' ? 'disabled' : 'active';
-    users.update(target.id, { status });
+    users.update(target.id, status === 'disabled'
+      ? { status, ...(target.role === 'student' ? { studentKeyHash: null } : {}) }
+      : { status });
     if (status === 'disabled') destroySessionsForUser(target.id);
     audit.add({ action: 'admin.user.status', actorId: me.id, targetId: target.id, status });
     return json(res, 200, { ok: true, user: publicUser(users.byId(target.id)) });

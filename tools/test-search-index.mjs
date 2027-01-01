@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
-import { test, summary } from './lib/harness.mjs';
+import { test, summary, auth } from './lib/harness.mjs';
+import { seedDemo, loginDemo } from './fixtures-demo.mjs';
 import * as data from '../src/modules/data/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import * as search from '../src/modules/search/index.js';
@@ -14,7 +15,7 @@ import {
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const bankSrc = read('src/modules/bank/index.js');
-const dataSrc = read('src/modules/data/index.js');
+const dataSrc = read('src/modules/data/index.js') + read('src/modules/data/layer.js');
 const idbSrc = read('src/modules/data/adapters/idb.js');
 const settingsSrc = read('src/screens/settings.js');
 
@@ -89,7 +90,8 @@ await test('结果折叠：同簇同骨架只留最高分，不删数据', () =>
 /* ---------------- 数据层通道 ---------------- */
 
 await data.open({ adapter: createMemoryAdapter() });
-data.setActor({ id: 'search-test', role: 'teacher', name: '检索测试' });
+await seedDemo(auth);
+await loginDemo(auth, 'zhang');
 
 await test('新表与索引注册：searchDoc 是系统表，IDB 有 terms/buckets/formulas 多值索引', () => {
   assert.match(dataSrc, /'searchDoc'/);
@@ -108,6 +110,9 @@ await test('入库即建索引：bank.save 增量写 searchDoc，改题会更新
   const doc = await data.get('searchDoc', a.id);
   assert.ok(doc && doc.v === SEARCH_V);
   assert.ok(doc.terms.includes('二次') || doc.fields.stem.includes('二次函数'));
+  const owner = (await auth.session()).user.id;
+  assert.equal(doc.ownerId, owner, '索引必须继承题目的真实所有者');
+  assert.equal(doc.visibility, 'private', '私有题索引必须保留私有标记');
 
   await bank.save({ ...(await bank.get(a.id)), stem: '已知三角函数 y=sinx，求周期' });
   const doc2 = await data.get('searchDoc', a.id);
@@ -118,6 +123,8 @@ await test('入库即建索引：bank.save 增量写 searchDoc，改题会更新
   const after = (await search.search({ keyword: '三角函数' })).ids ?? [];
   assert.ok(before.includes(a.id));
   assert.ok(!after.includes(a.id), '删掉后不该还搜得到');
+  const tombstone = await data.get('searchDoc', a.id).catch(() => null);
+  assert.ok(!tombstone || tombstone.deleted, '删除索引墓碑仍应保留原归属并从结果中排除');
 });
 
 await test('旁路写入懒补：直接 data.put 的题会自动补进索引', async () => {

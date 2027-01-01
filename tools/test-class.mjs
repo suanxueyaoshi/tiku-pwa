@@ -42,6 +42,9 @@ await test('resolveByCode：只回名单，不含成绩字段', async () => {
   const out = await klass.resolveByCode(c.joinCode);
   assert.equal(out.members.length, 3);
   assert.equal(JSON.stringify(out).includes('score'), false);
+  assert.equal(out.joinCode, undefined, '名单查询不能返回邀请码');
+  assert.equal(out.teacherIds, undefined, '名单查询不能返回教师内部归属');
+  assert.deepEqual(Object.keys(out.members[0]).sort(), ['name', 'studentId', 'studentNo']);
 });
 
 await test('班级码归一化：带横杠、小写、空格都能用', async () => {
@@ -67,10 +70,11 @@ await test('换班级码：老班级码立刻失效', async () => {
   assert.ok((await klass.resolveByCode(joinCode)).members.length === 3);
 });
 
-await test('别人的班管不了（E_FORBIDDEN）', async () => {
+await test('别人的班管不了（越权被拒）', async () => {
   await auth.loginTeacher({ account: '13800000002', password: 'li12345678' });
-  await assert.rejects(() => klass.get(cid), (e) => e.code === 'E_FORBIDDEN');
-  await assert.rejects(() => klass.addMembersText(cid, '王五'), (e) => e.code === 'E_FORBIDDEN');
+  const denied = (e) => e.code === 'E_FORBIDDEN' || e.code === 'E_NOT_FOUND';
+  await assert.rejects(() => klass.get(cid), denied);
+  await assert.rejects(() => klass.addMembersText(cid, '王五'), denied);
 });
 
 await test('移出成员', async () => {
@@ -117,8 +121,27 @@ await test('学生能看到自己的班（list 对学生按名单过滤）', asy
   assert.equal(mine.length, 1, '学生应只看到自己那一个班');
   assert.equal(mine[0].id, cid);
   assert.equal(mine[0].name, c.name, '应能拿到班名');
+  assert.equal(mine[0].joinCode, undefined, '学生班级列表不得暴露邀请码');
+  assert.equal(mine[0].members, undefined, '学生班级列表不得暴露完整花名册');
+  assert.equal(mine[0].teacherIds, undefined, '学生班级列表不得暴露教师内部归属字段');
   await auth.logout();
   await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 });
+
+await test('班级码查询：目标班级不在前 200 条时仍可直接命中', async () => {
+  // 旧实现只取最新 200 个班级再遍历；大量班级时，较早创建的班会无法被找到。
+  for (let i = 0; i < 205; i++) {
+    await data.put('class', {
+      id: `lookup_stress_${i}`,
+      name: `索引压力班级 ${i}`,
+      grade: '测试',
+      joinCode: (0xA0000000 + i).toString(16).toUpperCase(),
+      members: [],
+    });
+  }
+  const found = await klass.resolveByCode((await klass.get(cid)).joinCode);
+  assert.equal(found.id, cid, '索引查询必须找到早于最新 200 个班级创建的目标班');
+});
+
 
 console.log(`\n通过 ${passed} 项\n`);

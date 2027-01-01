@@ -187,9 +187,15 @@ export async function render(el, { boardId: initialBoardId } = {}) {
   function drawBgLayer() {
     const layer = el.querySelector('[data-bglayer]');
     if (!layer) return;
-    if (!state.bgHtml) { layer.innerHTML = ''; layer.style.width = '0'; return; }
+    // 备份恢复、旧版同步可能把未清洗的 HTML 直接写入 board 记录。
+    // 每次真正插入页面前重新经过白名单清洗，不能只信任 setBackgroundHtml 写入入口。
+    const safeBgHtml = state.bgHtml?.html ? board.normalizeBackgroundHtml(state.bgHtml) : null;
+    if (!safeBgHtml) {
+      layer.innerHTML = ''; layer.style.width = '0'; layer.dataset.mounted = '';
+      return;
+    }
     if (layer.dataset.mounted !== '1') {
-      layer.innerHTML = `<div style="width:${state.bgHtml.width}px;height:${state.bgHtml.height}px;background:#fff;box-sizing:border-box;padding:32px">${state.bgHtml.html}</div>`;
+      layer.innerHTML = `<div style="width:${safeBgHtml.width}px;height:${safeBgHtml.height}px;background:#fff;box-sizing:border-box;padding:32px">${safeBgHtml.html}</div>`;
       layer.dataset.mounted = '1';
     }
     layer.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;

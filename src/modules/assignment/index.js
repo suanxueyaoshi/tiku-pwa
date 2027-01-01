@@ -27,17 +27,35 @@ async function me() {
   return s;
 }
 
+async function teacherAssignment(aid, { adminRead = true } = {}) {
+  const s = await me();
+  if (s.role === 'student') throw fail('E_FORBIDDEN', '学生不能查看或管理作业成绩');
+  const a = await data.get('assignment', aid);
+  if (!a) throw fail('E_NOT_FOUND', '找不到这份作业');
+  if (s.role === 'admin' && !adminRead) throw fail('E_FORBIDDEN', '管理员查看权限不等于修改教师作业的权限');
+  if (s.role !== 'admin' && (a.createdBy ?? a.ownerId) !== s.user.id) {
+    throw fail('E_FORBIDDEN', '只能管理自己布置的作业');
+  }
+  return { s, a };
+}
+
 /**
  * 学生所在班的 id。名单匹配是主证据；session.user.classIds 兜底
  * （跨设备时新设备可能没有名单副本，但登录时云端已下发了班级）。
  */
 async function studentClassIds(s) {
-  const ids = new Set((s.user?.classIds ?? []).map(String));
+  // 学生可见的班级列表本身就是"当前在班"的权威来源（数据层按名单过滤，且已脱敏）。
   const classes = await klass.list().catch(() => []);
-  for (const c of classes) {
-    if ((c.members ?? []).some((m) => m.studentId === s.user.id)) ids.add(String(c.id));
-  }
-  return ids;
+  if (classes.length) return new Set(classes.map((c) => String(c.id)));
+  return new Set((s.user?.classIds ?? []).map(String));
+}
+
+/** 一次作答/提交落库时的历史班级归属：目标班与本人当前在班取交集；全校作业用本人在班。 */
+async function attemptClassIdsFor(s, a) {
+  const mine = [...(await studentClassIds(s))];
+  const target = [...new Set((a.classIds ?? []).map(String).filter(Boolean))];
+  const chosen = target.length ? target.filter((id) => mine.includes(id)) : mine;
+  return [...new Set(chosen.length ? chosen : mine)];
 }
 
 /**
@@ -46,6 +64,8 @@ async function studentClassIds(s) {
  */
 async function assertVisibleToStudent(s, a) {
   if (s.role !== 'student') return;
+  // 云端拉取但班级 ID 尚未映射到本地时，明确不可见，绝不把空 classIds 当成"全校作业"。
+  if (a.classMappingPending && !(a.classIds ?? []).length) throw fail('E_FORBIDDEN', '这份作业尚未完成班级绑定');
   const target = (a.classIds ?? []).map(String);
   if (!target.length) return; // 全校作业
   const mine = await studentClassIds(s);
@@ -76,6 +96,11 @@ export async function create({ title = '', paperId, classIds = [], dueAt = null,
   const s = await me();
   if (s.role === 'student') throw fail('E_FORBIDDEN', '学生不能布置作业');
   if (!paperId) throw fail('E_VALIDATION', '要选一张卷子');
+  const normalizedClassIds = [...new Set((classIds ?? []).map(String).filter(Boolean))];
+  // 不能把其他老师的班级 ID 填进作业；管理员可跨班布置。
+  if (s.role !== 'admin') {
+    for (const classId of normalizedClassIds) await klass.get(classId);
+  }
 
   const paper = await compose.get(paperId);
   if (!paper) throw fail('E_NOT_FOUND', '找不到这张卷子');
@@ -105,7 +130,7 @@ export async function create({ title = '', paperId, classIds = [], dueAt = null,
     paperTitle: paper.title ?? '',
     questionCount: items.length,
     items,
-    classIds: classIds.map(String),
+    classIds: normalizedClassIds,
     dueAt: dueAt ? Number(dueAt) : null,
     note: String(note ?? '').slice(0, 500),
     closed: false,
@@ -120,13 +145,13 @@ export async function create({ title = '', paperId, classIds = [], dueAt = null,
 }
 
 export async function close(aid) {
-  await me();
+  await teacherAssignment(aid, { adminRead: false });
   await data.put('assignment', { id: aid, closed: true });
   return { ok: true };
 }
 
 export async function remove(aid) {
-  await me();
+  await teacherAssignment(aid, { adminRead: false });
   await data.remove('assignment', aid);
   return { ok: true };
 }
@@ -150,14 +175,13 @@ export async function listForStudent() {
   const s = await me();
   if (s.role !== 'student') return [];
   const classes = await klass.list().catch(() => []);
-  const myClassIds = classes
-    .filter((c) => (c.members ?? []).some((m) => m.studentId === s.user.id))
-    .map((c) => c.id);
-  const ids = myClassIds.length ? myClassIds : (s.classIds ?? []);
+  const myClassIds = classes.map((c) => c.id);
+  const ids = myClassIds.length ? myClassIds : (s.user?.classIds ?? []);
 
   const { rows } = await data.list('assignment', { limit: 500 });
   return rows
     .filter((r) => !r.closed)
+    .filter((r) => !(r.classMappingPending && !(r.classIds ?? []).length))
     .filter((r) => (r.classIds ?? []).length === 0 || (r.classIds ?? []).some((x) => ids.includes(x)))
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }
@@ -187,7 +211,9 @@ export async function beginForStudent(aid) {
     title: a.title,
     studentName: s.user.name,
   });
-  await data.put('attempt', { id: attemptId, assignmentId: aid });
+  // 历史归属在开做时即固定，后续转班或作业改班不得改写这次作答的班级。
+  const classIds = await attemptClassIdsFor(s, a);
+  await data.put('attempt', { id: attemptId, assignmentId: aid, classIds });
   return { attemptId, title: a.title, items: forStudent(a), note: a.note ?? '', dueAt: a.dueAt ?? null };
 }
 
@@ -229,8 +255,13 @@ export async function submit(aid, attemptId) {
   const attempt = await data.get('attempt', attemptId);
   if (!attempt) throw fail('E_NOT_FOUND', '找不到这次作答');
   if (!attempt.finishedAt) throw fail('E_CONFLICT', '还没交卷');
+  const attemptIds = (attempt.classIds ?? []).map(String).filter(Boolean);
+  // 历史归属优先沿用作答创建时的班级；旧数据没有时按当前作业/班级补一次。
+  const classIds = attemptIds.length
+    ? attemptIds
+    : (s.role === 'student' ? await attemptClassIdsFor(s, a) : (a.classIds ?? []).map(String));
 
-  await data.put('attempt', { id: attemptId, assignmentId: aid });
+  await data.put('attempt', { id: attemptId, assignmentId: aid, ...(attemptIds.length ? {} : { classIds }) });
   const { rows } = await data.list('assignmentSubmission', { limit: 1000 });
   const existing = rows.find((x) => x.assignmentId === aid && x.studentId === s.user.id);
 
@@ -245,7 +276,7 @@ export async function submit(aid, attemptId) {
     score: attempt.gotScore ?? 0,
     total: attempt.totalScore ?? 0,
     submittedAt: Date.now(),
-    classIds: (a.classIds ?? []).map(String),
+    classIds,
     visibility: 'school',
   });
   return { ok: true };
@@ -253,7 +284,7 @@ export async function submit(aid, attemptId) {
 
 /** 老师看：谁交了、多少分 */
 export async function submissions(aid) {
-  await me();
+  await teacherAssignment(aid);
   const { rows } = await data.list('assignmentSubmission', { limit: 1000 });
   return rows
     .filter((r) => r.assignmentId === aid)
@@ -262,9 +293,7 @@ export async function submissions(aid) {
 
 /** 作业概况：应交人数、已交、平均分 */
 export async function stats(aid) {
-  await me();
-  const assignment = await get(aid);
-  if (!assignment) throw fail('E_NOT_FOUND', '找不到这份作业');
+  const { a: assignment } = await teacherAssignment(aid);
   const subs = await submissions(aid);
 
   const classes = await klass.list().catch(() => []);

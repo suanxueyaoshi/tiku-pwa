@@ -2,10 +2,10 @@
 // 关键铁律：档案只存索引（卷名 + 题号 + 版式 A3），一道题都不复制。
 import assert from 'node:assert/strict';
 import { test, openFresh, data } from './lib/harness.mjs';
+import { DEMO_LOGIN } from './fixtures-demo.mjs';
 import * as registry from '../src/modules/standard-paper/registry.js';
 
-await openFresh({ seed: false });
-data.setActor({ id: 'teacher_1', role: 'teacher' });
+await openFresh({ seed: true, login: DEMO_LOGIN.zhang });
 
 const newQ = async (o) => (await data.put('question', {
   type: 'fill', subject: 'math', difficulty: 'medium', stem: '题干', ...o,

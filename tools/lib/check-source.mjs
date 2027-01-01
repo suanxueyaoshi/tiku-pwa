@@ -16,7 +16,7 @@ export const GLOBALS = new Set([
   'Float32Array', 'ArrayBuffer', 'AbortController', 'DOMException', 'Event', 'CustomEvent', 'Element', 'HTMLElement',
   'NodeList', 'CSS', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame',
   'cancelAnimationFrame',
-  'alert', 'confirm', 'prompt', 'atob', 'btoa', 'structuredClone', 'queueMicrotask', 'matchMedia',
+  'alert', 'confirm', 'prompt', 'atob', 'btoa', 'encodeURIComponent', 'decodeURIComponent', 'structuredClone', 'queueMicrotask', 'matchMedia',
   'katex', '$', '', 'this', 'arguments', 'Buffer', 'globalThis',
   'Image', 'DecompressionStream', 'CompressionStream', 'Worker', 'SharedWorker', 'IndexedDB', 'IDBKeyRange',
   'Element', 'Node', 'Range', 'Selection', 'Notification', 'Audio', 'Option', 'Path2D', 'OffscreenCanvas',

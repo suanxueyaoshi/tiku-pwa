@@ -3,6 +3,7 @@ import { xmlEsc } from '../esc.js';
 // 备份包结构：manifest.json / db.json / 说明书.txt / 查看备份.html
 import * as data from '../data/index.js';
 import * as auth from '../auth/index.js';
+import * as search from '../search/index.js';
 import { makeZip } from '../compose/zip.js';
 import { readZip } from './zip-read.js';
 import { humanError } from '../../ui/errors.js';
@@ -13,9 +14,27 @@ export const batch = 2;
 
 const SCHEMA_VERSION = 2;
 // 作业链路三张表也必须进备份：换设备导包时不能只带走题目，把老师布置的作业和成绩落下。
-const TABLES = ['question', 'material', 'paper', 'lecture', 'board', 'class', 'user', 'attempt', 'assignment', 'assignmentSubmission', 'ledger', 'audit', 'concept', 'conceptEdge', 'chapter'];
+// 用户实际创建的资料表全部纳入备份；searchDoc 是可重建索引，session/classIdMap 等内部设置不导出，
+ // shareToken、boardSession、backup 属于凭据或临时状态，不放进普通备份包。
+const TABLES = [
+  'question', 'material', 'paper', 'template', 'lecture', 'board', 'practice',
+  'class', 'user', 'attempt', 'assignment', 'assignmentSubmission',
+  'ledger', 'audit', 'concept', 'conceptEdge', 'chapter',
+  'draft', 'sourceDoc', 'textbook', 'paperVersion', 'boardNote',
+  'paperArchive', 'questionFeedback', 'settings',
+];
 
 const enc = new TextEncoder();
+const BACKUP_PART_BYTES = 64 * 1024 * 1024;
+const BACKUP_ATTACHMENT_LIMIT = 400 * 1024 * 1024;
+
+async function binaryBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value && typeof value.arrayBuffer === 'function') return new Uint8Array(await value.arrayBuffer());
+  return null;
+}
 
 function fail(code, message) {
   const e = new Error(message);
@@ -35,15 +54,46 @@ function checksum(str) {
 
 /* ---------------- 导出 ---------------- */
 
-export async function exportBackup({ label: note = '' } = {}) {
+export async function exportBackup({ label: note = '', tables = null } = {}) {
   await data.open();
   const s = await auth.session();
 
+  // 老师文件同步包不带账号/流水/审计；管理员整库备份才带认证字段（原始行）。
+  const allowed = tables ?? (s?.role === 'admin' ? TABLES : TABLES.filter((t) => !['user', 'ledger', 'audit'].includes(t)));
   const dump = {};
   const counts = {};
-  for (const t of TABLES) {
-    dump[t] = (await data.list(t, { limit: 100000, includeDeleted: true })).rows;
+  for (const t of allowed) {
+    dump[t] = t === 'user'
+      ? await data.exportRowsRaw(t, { includeDeleted: true })
+      : (await data.list(t, { limit: 100000, includeDeleted: true })).rows;
     counts[t] = dump[t].length;
+  }
+
+  // Blob/二进制附件单独作为 ZIP 文件保存，不塞进 JSON，也不转成 base64。
+  const attachmentFiles = [];
+  let attachmentBytes = 0;
+  let attachmentCount = 0;
+  for (const table of Object.keys(dump)) {
+    for (const row of dump[table]) {
+      if (!Object.prototype.hasOwnProperty.call(row, 'blob') || row.blob == null) continue;
+      if (!FILE_TABLES[table]) throw fail('E_BAD_BACKUP', `${table} 表含有未登记的二进制附件字段`);
+      const bytes = await binaryBytes(row.blob);
+      if (!bytes) throw fail('E_BAD_BACKUP', `${table} / ${row.id} 的附件格式无法安全打包`);
+      attachmentBytes += bytes.byteLength;
+      attachmentCount++;
+      if (attachmentBytes > BACKUP_ATTACHMENT_LIMIT) throw fail('E_TOO_LARGE', '附件总量超过本地备份包的安全上限（480 MB）');
+      const parts = [];
+      const partCount = Math.max(1, Math.ceil(bytes.byteLength / BACKUP_PART_BYTES));
+      for (let part = 0; part < partCount; part++) {
+        const offset = part * BACKUP_PART_BYTES;
+        const name = `attachments/${table}/${encodeURIComponent(row.id)}.${String(part).padStart(4, '0')}.bin`;
+        const chunk = bytes.slice(offset, Math.min(bytes.byteLength, offset + BACKUP_PART_BYTES));
+        attachmentFiles.push({ name, data: chunk });
+        parts.push(name);
+      }
+      row.blobBackup = { parts, size: bytes.byteLength, type: String(row.blob.type ?? row.mime ?? '') };
+      delete row.blob;
+    }
   }
 
   const dbJson = JSON.stringify({ schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), exportedBy: s?.user?.name ?? '', tables: dump }, null, 1);
@@ -54,6 +104,8 @@ export async function exportBackup({ label: note = '' } = {}) {
     exportedBy: s?.user?.name ?? '',
     note,
     counts,
+    attachmentCount,
+    attachmentBytes,
     checksum: checksum(dbJson),
   };
 
@@ -86,6 +138,7 @@ export async function exportBackup({ label: note = '' } = {}) {
     { name: '说明书.txt', data: enc.encode(readme) },
     { name: '查看备份.html', data: enc.encode(html) },
     { name: 'db.json', data: enc.encode(dbJson) },
+    ...attachmentFiles,
   ]);
 
   if (s) {
@@ -110,8 +163,8 @@ function buildViewer(questions, manifest) {
         ${(q.options ?? []).length ? `<div class="opts">${(q.options ?? []).map((o) => `<span>${xmlEsc(o)}</span>`).join('')}</div>` : ''}
         <div class="ans">答案：${xmlEsc(q.parts?.[0]?.answer ?? '')}</div>
         <div class="meta">${(q.tags ?? []).map((t) => `<span class="tag">${xmlEsc(t)}</span>`).join('')}
-          <span class="tag">${q.difficulty ?? ''}</span>
-          <span class="tag">${q.type ?? ''}</span></div>
+          <span class="tag">${xmlEsc(q.difficulty ?? '')}</span>
+          <span class="tag">${xmlEsc(q.type ?? '')}</span></div>
       </td>
     </tr>`).join('');
 
@@ -135,7 +188,7 @@ function buildViewer(questions, manifest) {
   input{width:100%;padding:9px 12px;border:1px solid #e4e7ec;border-radius:10px;font:inherit;margin-bottom:14px}
 </style></head><body><div class="wrap">
   <h1>提库 · 数据备份</h1>
-  <div class="sub">导出时间 ${new Date(manifest.exportedAt).toLocaleString('zh-CN')}　·　共 ${manifest.counts.question ?? 0} 道题　·　格式 v${manifest.schemaVersion}　·　校验码 ${manifest.checksum}</div>
+  <div class="sub">导出时间 ${new Date(manifest.exportedAt).toLocaleString('zh-CN')}　·　共 ${xmlEsc(manifest.counts?.question ?? 0)} 道题　·　格式 v${xmlEsc(manifest.schemaVersion ?? '')}　·　校验码 ${xmlEsc(manifest.checksum ?? '')}</div>
   <input id="kw" placeholder="搜题干或标签…">
   <div class="card"><table id="t"><tbody>${rows}</tbody></table></div>
 </div>
@@ -169,11 +222,58 @@ export async function validateBackup(bytes) {
 
   const errors = [];
   if (manifest.app !== 'tiku-pwa') errors.push('不是提库的备份包');
-  if (!db.tables) errors.push('db.json 里没有 tables');
-  if (manifest.checksum && manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
+  if (!db.tables || typeof db.tables !== 'object' || Array.isArray(db.tables)) errors.push('db.json 里没有有效的 tables');
+  else {
+    for (const [table, rows] of Object.entries(db.tables)) {
+      if (!TABLES.includes(table)) errors.push(`备份包含不支持的数据表：${table}`);
+      if (!Array.isArray(rows)) { errors.push(`数据表 ${table} 不是有效列表`); continue; }
+      const ids = new Set();
+      for (const row of rows) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id.trim()) {
+          errors.push(`数据表 ${table} 存在缺少有效 ID 的记录`);
+          continue;
+        }
+        if (ids.has(row.id)) errors.push(`数据表 ${table} 存在重复记录 ID：${row.id}`);
+        ids.add(row.id);
+      }
+    }
+  }
+  if (typeof manifest.checksum !== 'string' || !/^[0-9a-f]{8}$/i.test(manifest.checksum)) errors.push('备份缺少有效校验码');
+  else if (manifest.checksum !== checksum(dbText)) errors.push('校验码不符（文件可能在传输中损坏）');
   if (manifest.schemaVersion > SCHEMA_VERSION) errors.push(`备份是更高版本（v${manifest.schemaVersion}），当前程序读不了`);
 
-  return { ok: errors.length === 0, errors, manifest, db };
+  let seenAttachments = 0;
+  let seenAttachmentBytes = 0;
+  if (db.tables && typeof db.tables === 'object' && !Array.isArray(db.tables)) {
+    for (const [table, rows] of Object.entries(db.tables)) {
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        const ref = row?.blobBackup;
+        if (ref === undefined) continue;
+        if (!FILE_TABLES[table] || !ref || !Array.isArray(ref.parts) || !ref.parts.length
+            || !Number.isSafeInteger(ref.size) || ref.size < 0 || typeof ref.type !== 'string') {
+          errors.push(`数据表 ${table} 存在无效附件索引`);
+          continue;
+        }
+        let size = 0;
+        for (const name of ref.parts) {
+          if (typeof name !== 'string' || !name.startsWith(`attachments/${table}/`) || !zip.has(name)) {
+            errors.push(`数据表 ${table} 的附件文件缺失或路径无效`);
+            continue;
+          }
+          try { size += (await zip.bytes(name)).byteLength; }
+          catch { errors.push(`数据表 ${table} 的附件文件校验失败`); }
+        }
+        if (size !== ref.size) errors.push(`数据表 ${table} 的附件大小与清单不一致`);
+        seenAttachments++;
+        seenAttachmentBytes += size;
+      }
+    }
+  }
+  if (Number(manifest.attachmentCount ?? 0) !== seenAttachments) errors.push('附件数量与清单不一致');
+  if (Number(manifest.attachmentBytes ?? 0) !== seenAttachmentBytes) errors.push('附件总字节数与清单不一致');
+
+  return { ok: errors.length === 0, errors, manifest, db, zip };
 }
 
 /* ---------------- 恢复 ---------------- */
@@ -189,27 +289,110 @@ export async function restoreBackup(bytes, { mode = 'replace' } = {}) {
   const check = await validateBackup(bytes);
   if (!check.ok) throw fail('E_BAD_BACKUP', check.errors.join('；'));
 
-  const { db, manifest } = check;
+  const { db, manifest, zip } = check;
   const restored = {};
 
-  for (const t of TABLES) {
-    const rows = db.tables[t] ?? [];
-    if (mode === 'replace') {
-      // 清空该表（含已删）
-      const existing = await data.list(t, { limit: 100000, includeDeleted: true });
-      for (const row of existing.rows) await data.hardDelete(t, row.id);
+  // 先把 ZIP 内的二进制分片还原为 Blob，再交给原子多表恢复；任何分片缺失/损坏都在写库前失败。
+  for (const rows of Object.values(db.tables)) {
+    for (const row of rows) {
+      const ref = row.blobBackup;
+      if (!ref) continue;
+      const parts = [];
+      let size = 0;
+      for (const name of ref.parts) {
+        const bytes = await zip.bytes(name);
+        parts.push(bytes);
+        size += bytes.byteLength;
+      }
+      const joined = new Uint8Array(size);
+      let offset = 0;
+      for (const part of parts) { joined.set(part, offset); offset += part.byteLength; }
+      row.blob = typeof Blob === 'function' ? new Blob([joined], { type: ref.type }) : joined;
+      delete row.blobBackup;
     }
-    for (const row of rows) await data.hardPut(t, row);
-    restored[t] = rows.length;
   }
 
-  await data.put('audit', {
-    at: Date.now(), actorId: s.user.id, actorName: s.user.name,
-    action: 'restore_backup', targetType: 'system', targetId: 'backup',
-    after: { restored, from: manifest.exportedAt },
-  });
+  // 恢复前先验证当前管理员身份仍然存在，并保护所有现有管理员账号。
+  // 备份可以恢复教师/学生资料，但不能凭一份可重新计算校验码的 ZIP
+  // 新增管理员、替换当前管理员密码，或把现有管理员降级。
+  const currentUsers = await data.exportRowsRaw('user', { includeDeleted: true });
+  const currentAdmins = currentUsers.filter((u) => u?.role === 'admin');
+  const currentActor = currentAdmins.find((u) => u.id === s.user.id && !u.deleted && u.status !== 'disabled');
+  if (!currentActor) throw fail('E_FORBIDDEN', '当前管理员账号状态已变化，拒绝恢复备份');
+  if (Object.prototype.hasOwnProperty.call(db.tables, 'user')) {
+    const incomingUsers = db.tables.user;
+    const knownAdminIds = new Set(currentAdmins.map((u) => u.id));
+    for (const user of incomingUsers) {
+      if (!['admin', 'teacher', 'student'].includes(user.role)) {
+        throw fail('E_BAD_BACKUP', `备份中存在无效账号角色：${user.id}`);
+      }
+      if (user.role === 'admin' && !knownAdminIds.has(user.id)) {
+        throw fail('E_BAD_BACKUP', `备份试图新增管理员账号：${user.id}`);
+      }
+    }
+    const nonAdminRows = incomingUsers.filter((u) => !knownAdminIds.has(u.id));
+    // 当前所有管理员记录都以本机现存值为准，不接受备份覆盖认证字段或角色。
+    db.tables.user = [...nonAdminRows, ...currentAdmins];
+  }
 
-  return { ok: true, restored, manifest };
+  if (mode !== 'replace' && mode !== 'merge') {
+    throw fail('E_VALIDATION', '不支持的恢复模式');
+  }
+
+  const tablesToRestore = {};
+  const partialFailures = [];
+  for (const t of TABLES) {
+    // 只处理备份包里真实存在的表：教师同步包不含账号/流水，管理员恢复时不能把它清空。
+    if (!Object.prototype.hasOwnProperty.call(db.tables, t)) continue;
+    const rows = db.tables[t] ?? [];
+    if (mode === 'merge') {
+      // 合并模式逐条尝试；单条失败会进入清单，不会悄悄中断后续记录。
+      let succeeded = 0;
+      for (const row of rows) {
+        try {
+          await data.restorePut(t, row);
+          succeeded++;
+        } catch (error) {
+          partialFailures.push({
+            table: t, id: String(row?.id ?? ''),
+            code: String(error?.code ?? 'E_RESTORE_ROW'),
+            message: String(error?.message ?? '记录恢复失败'),
+          });
+        }
+      }
+      restored[t] = succeeded;
+    } else {
+      tablesToRestore[t] = rows;
+    }
+  }
+  if (mode === 'replace') {
+    Object.assign(restored, await data.restoreTablesAtomic(tablesToRestore));
+  }
+
+  // 索引和审计收尾失败也要明确报告，不能把部分完成伪装成全部成功。
+  if (Object.prototype.hasOwnProperty.call(db.tables, 'question')) {
+    try {
+      await search.rebuildIndex();
+    } catch (error) {
+      partialFailures.push({
+        table: 'searchDoc', id: '*', code: String(error?.code ?? 'E_REBUILD_INDEX'),
+        message: String(error?.message ?? '检索索引重建失败'),
+      });
+    }
+  }
+  try {
+    await data.put('audit', {
+      at: Date.now(), actorId: s.user.id, actorName: s.user.name,
+      action: 'restore_backup', targetType: 'system', targetId: 'backup',
+      after: { restored, from: manifest.exportedAt, partialFailures: partialFailures.length },
+    });
+  } catch (error) {
+    partialFailures.push({
+      table: 'audit', id: '*', code: String(error?.code ?? 'E_AUDIT_WRITE'),
+      message: String(error?.message ?? '恢复审计记录写入失败'),
+    });
+  }
+  return { ok: partialFailures.length === 0, partial: partialFailures.length > 0, restored, partialFailures, manifest };
 }
 
 export function describe() {
@@ -221,7 +404,7 @@ export function describe() {
 /** 哪些表算"可清理的文件"，以及怎么算体积 */
 const FILE_TABLES = {
   textbook: { label: '电子课本文件', sizeOf: (r) => Number(r.size) || (r.blob?.size ?? String(r.dataUrl ?? '').length * 0.75) },
-  sourceDoc: { label: '导入的原文档', sizeOf: (r) => Number(r.size) || String(r.dataUrl ?? '').length * 0.75 },
+  sourceDoc: { label: '导入的原文档', sizeOf: (r) => Number(r.size) || (r.blob?.size ?? String(r.dataUrl ?? '').length * 0.75) },
 };
 
 /** 存储概况：总量 + 各表条数与体积 */
@@ -310,8 +493,19 @@ export async function emptyTrash() {
   await data.open();
   const rows = (await data.list('question', { limit: 100000, includeDeleted: true })).rows;
   let n = 0;
+  const blocked = [];
   for (const r of rows) {
-    if (r.deleted) { await data.hardDelete('question', r.id); n++; }
+    if (r.deleted) {
+      // 回收站永久删除必须同步删除检索索引；若历史试卷/讲义仍引用题目，保留题目记录并报告原因。
+      await search.removeIndex(r.id);
+      try {
+        await data.hardDelete('question', r.id);
+        n++;
+      } catch (error) {
+        if (error?.code !== 'E_REFERENCED') throw error;
+        blocked.push({ id: r.id, references: error.references ?? [] });
+      }
+    }
   }
   const s = await auth.session();
   await data.put('audit', {
@@ -319,7 +513,7 @@ export async function emptyTrash() {
     action: 'empty_trash', targetType: 'question', targetId: 'trash',
     after: { removed: n },
   });
-  return { removed: n };
+  return { removed: n, blocked };
 }
 /** 黑板列表（含底图占的体积） */
 export async function listBoards() {

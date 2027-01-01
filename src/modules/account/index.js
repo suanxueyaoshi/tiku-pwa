@@ -8,6 +8,16 @@ import * as auth from '../auth/index.js';
 export const id = 'account';
 export const label = '账号后台';
 export const batch = 1;
+// 账号后台私有内部端口：由 data 模块求值期单向交付；普通模块不能伪造管理员视图状态。
+var INTERNAL_ACCOUNT;
+export function bindAccountTrust(port) {
+  if (INTERNAL_ACCOUNT) throw fail('E_FORBIDDEN', '账号内部授权已绑定，拒绝重复绑定');
+  if (!port || typeof port !== 'object' || !Object.isFrozen(port) || Object.getPrototypeOf(port) !== null) {
+    throw fail('E_FORBIDDEN', '账号内部授权对象无效');
+  }
+  INTERNAL_ACCOUNT = port;
+  return true;
+}
 
 /** 会被"移交"的表（只改归属，不碰内容） */
 const TRANSFERABLE = ['question', 'material', 'paper', 'template', 'lecture', 'board', 'practice'];
@@ -60,9 +70,8 @@ export async function listUsers({ role, status, keyword } = {}) {
       id: u.id,
       name: u.name,
       role: u.role,
-      // 管理员需要打电话/发微信找人，所以给明文；同时保留打码版，界面可一键切换
-      account: u.account ?? null,
-      accountMasked: mask(u.account),
+      // 账号列表只暴露脱敏账号，不向普通模块/界面返回完整手机号。
+      accountMasked: mask(u.account ?? ''),
       status: u.status ?? 'active',
       quota: u.quota ?? null,
       mustChangePassword: Boolean(u.mustChangePassword),
@@ -92,7 +101,8 @@ export async function setRole(userId, role) {
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
   if (user.role === role) return { ok: true, changed: false };
 
-  await data.put('user', { id: userId, role });
+  if (userId === (await auth.session())?.user?.id && role !== 'admin') throw fail('E_FORBIDDEN', '不能把当前登录的管理员账号降级');
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { role });
   await audit('set_role', userId, user.role, role);
   return { ok: true, changed: true };
 }
@@ -101,10 +111,11 @@ export async function disable(userId, reason = '') {
   await mustAdmin();
   const user = await data.get('user', userId);
   if (!user) throw fail('E_NOT_FOUND', '没有这个账号');
+  if (userId === (await auth.session())?.user?.id) throw fail('E_FORBIDDEN', '不能停用当前登录的管理员账号');
   if (user.role === 'admin' && (await countAdmins()) <= 1) {
     throw fail('E_FORBIDDEN', '这是最后一个管理员，停用后就没人能管了');
   }
-  await data.put('user', { id: userId, status: 'disabled' });
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { status: 'disabled' });
   await audit('disable', userId, 'active', 'disabled', reason);
   return { ok: true };
 }
@@ -122,23 +133,9 @@ export async function removeUser(userId, reason = '') {
     throw fail('E_FORBIDDEN', '这是最后一个管理员，删了就没能管的人了');
   }
 
-  // 从班级名单里摘掉
-  const { rows: classes } = await data.list('class', { limit: 500 });
-  let removedFrom = 0;
-  for (const c of classes) {
-    const members = c.members ?? [];
-    // 学生有两种身份：① 名单点选时生成的 id（=userId）② 账号后台按手机号建的（id 不同，只能按学号/姓名兜底）
-    const hit = (m) => m.studentId === userId
-      || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
-      || (!user.studentNo && m.name === user.name && !m.studentNo);
-    if (!members.some(hit)) continue;
-    await data.put('class', { id: c.id, members: members.filter((m) => !hit(m)) });
-    removedFrom++;
-  }
-
-  await data.remove('user', userId);
-  await audit('remove-user', userId, user.status ?? 'active', 'deleted', reason || `删除账号（从 ${removedFrom} 个班移除）`);
-  return { ok: true, removedFrom };
+  const result = await data.accountRemoveUser(INTERNAL_ACCOUNT, userId);
+  await audit('remove-user', userId, user.status ?? 'active', 'deleted', reason || `删除账号（从 ${result.removedFrom} 个班移除）`);
+  return result;
 }
 
 /** 这个学生在哪些班里（班级管理删人时用来判断"还有没有班"） */
@@ -152,7 +149,8 @@ export async function classesOfStudent(studentId) {
 
 export async function enable(userId) {
   await mustAdmin();
-  await data.put('user', { id: userId, status: 'active', failedCount: 0, lockedUntil: 0 });
+  await data.accountUpdateUser(INTERNAL_ACCOUNT, userId, { status: 'active' });
+  await auth.adminClearLoginLock(userId);
   await audit('enable', userId, 'disabled', 'active');
   return { ok: true };
 }
@@ -185,30 +183,18 @@ export async function setQuota(userId, points) {
 export async function transfer(fromUserId, toUserId, scope = 'all') {
   await mustAdmin();
   if (fromUserId === toUserId) throw fail('E_VALIDATION', '移交对象不能是本人');
-  const to = await data.get('user', toUserId);
+  const [from, to] = await Promise.all([data.get('user', fromUserId), data.get('user', toUserId)]);
+  if (!from) throw fail('E_NOT_FOUND', '移交来源账号不存在');
+  if (from.role !== 'teacher' || from.deleted) throw fail('E_FORBIDDEN', '移交来源必须是教师账号');
   if (!to) throw fail('E_NOT_FOUND', '接收人不存在');
+  if (to.role !== 'teacher' || to.status === 'disabled' || to.deleted) throw fail('E_FORBIDDEN', '接收人必须是正常启用的教师账号');
 
-  const tables = scope === 'class' ? [] : (scope === 'bank' ? TRANSFERABLE : TRANSFERABLE);
-  const result = [];
-  for (const t of tables) {
-    const r = await data.transferOwner(t, fromUserId, toUserId);
-    if (r.moved) result.push(r);
-  }
-
-  // 班级：把该老师从 teacherIds 里换成接收人
-  if (scope === 'class' || scope === 'all') {
-    const { rows } = await data.list('class', { limit: 200 });
-    let movedClasses = 0;
-    for (const c of rows) {
-      if ((c.teacherIds ?? []).includes(fromUserId)) {
-        const teacherIds = [...new Set((c.teacherIds ?? []).map((x) => (x === fromUserId ? toUserId : x)))];
-        await data.put('class', { id: c.id, teacherIds });
-        movedClasses++;
-      }
-    }
-    if (movedClasses) result.push({ table: 'class', moved: movedClasses });
-  }
-
+  if (!['bank', 'class', 'all'].includes(scope)) throw fail('E_VALIDATION', '移交范围无效');
+  const tables = scope === 'class' ? [] : TRANSFERABLE;
+  const moved = await data.accountTransferOwner(
+    INTERNAL_ACCOUNT, fromUserId, toUserId, tables, scope === 'class' || scope === 'all',
+  );
+  const result = moved.result ?? [];
   await audit('transfer', fromUserId, null, { to: toUserId, scope, result });
   return { ok: true, result };
 }
@@ -224,7 +210,7 @@ export async function setFullBankView(on, reason = '') {
   const s = await mustAdmin();
   await data.put('settings', { id: 'adminView', on: Boolean(on), at: Date.now(), by: s.user.id });
   await audit(on ? 'open_full_bank_view' : 'close_full_bank_view', s.user.id, null, { reason });
-  data.setAdminOverride(Boolean(on));
+  data.setAdminOverride(INTERNAL_ACCOUNT, Boolean(on));
   return { on: Boolean(on) };
 }
 
@@ -237,9 +223,9 @@ export async function fullBankViewState() {
 export async function restoreFullBankView() {
   await data.open();
   const s = await auth.session();
-  if (!s || s.role !== 'admin') { data.setAdminOverride(false); return { on: false }; }
+  if (!s || s.role !== 'admin') { data.setAdminOverride(INTERNAL_ACCOUNT, false); return { on: false }; }
   const st = await fullBankViewState();
-  data.setAdminOverride(st.on);
+  data.setAdminOverride(INTERNAL_ACCOUNT, st.on);
   return st;
 }
 
@@ -253,8 +239,8 @@ const EXPORT_TABLES = ['question', 'material', 'paper', 'template', 'lecture', '
  */
 export async function exportAll({ format = 'json' } = {}) {
   const s = await mustAdmin();
-  const prev = data.getAdminOverride();
-  data.setAdminOverride(true);              // 导出 = 临时看全库
+  const prev = data.getAdminOverride(INTERNAL_ACCOUNT);
+  data.setAdminOverride(INTERNAL_ACCOUNT, true);              // 导出 = 临时看全库
   try {
     const dump = {};
     for (const t of EXPORT_TABLES) {
@@ -286,7 +272,7 @@ export async function exportAll({ format = 'json' } = {}) {
     await audit('export_all', s.user.id, null, { format, counts });
     return { content, format, counts };
   } finally {
-    data.setAdminOverride(prev);
+    data.setAdminOverride(INTERNAL_ACCOUNT, prev);
   }
 }
 

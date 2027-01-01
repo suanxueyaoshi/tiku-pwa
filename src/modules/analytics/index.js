@@ -5,6 +5,7 @@
 import * as data from '../data/index.js';
 import * as auth from '../auth/index.js';
 import * as concept from '../concept/index.js';
+import * as klass from '../class/index.js';
 
 export const id = 'analytics';
 export const label = '班级学情';
@@ -121,9 +122,14 @@ export function hardest(questionStats, limit = 5) {
 /* ---------------- 取数 ---------------- */
 
 export async function loadAll() {
-  await me();
+  const s = await me();
   const attempts = (await data.list('attempt', { limit: 5000 })).rows;
-  return attempts;
+  if (s.role === 'admin') return attempts;
+  if (s.role === 'student') return attempts.filter((a) => a.ownerId === s.user.id);
+  // 教师只能统计自己管理班级中的学生；无班级归属的个人练习不混入班级学情。
+  const classes = await klass.list();
+  const studentIds = new Set(classes.flatMap((c) => (c.members ?? []).map((m) => m.studentId)));
+  return attempts.filter((a) => studentIds.has(a.ownerId));
 }
 
 export async function report({ days = 14 } = {}) {

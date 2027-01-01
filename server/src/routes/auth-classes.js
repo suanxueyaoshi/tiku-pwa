@@ -7,6 +7,16 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 const INVITE_CODE = String(process.env.TEACHER_INVITE_CODE || '').trim();
 const ADMIN_BOOTSTRAP_CODE = String(process.env.ADMIN_BOOTSTRAP_CODE || '').trim();
+function normalizeUsername(value) {
+  return String(value ?? '').normalize('NFKC').trim();
+}
+function validUsername(value) {
+  return value.length > 0 && value.length <= 60 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+function validPassword(value) {
+  return typeof value === 'string' && value.length >= 8 && !/^\d+$/.test(value);
+}
+
 function adminCount() {
   return (snapshot().users || []).filter((u) => u.role === 'admin' && u.status !== 'disabled').length;
 }
@@ -51,14 +61,19 @@ export async function handleAuthClasses(req, res, url) {
   if (req.method === 'POST' && pathname === '/api/admin/bootstrap') {
     if (limited(LOGIN_HITS, 'adminboot:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     if (!ADMIN_BOOTSTRAP_CODE) return json(res, 403, { ok: false, error: 'admin_bootstrap_closed' });
-    if (adminCount() > 0) return json(res, 409, { ok: false, error: 'admin_exists' });
     const b = await readBody(req);
+    // 必须在请求体读取完成后再检查：并发请求可能同时进入 await 之前的旧检查，
+    // 随后各自创建管理员。await 之后到 users.add 之间保持同步执行，单进程内不会交错。
+    if (adminCount() > 0) return json(res, 409, { ok: false, error: 'admin_exists' });
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
+    const username = normalizeUsername(b.username);
+    if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
+    if (!validPassword(b.password)) return json(res, 400, { ok: false, error: 'weak_password' });
     if (!sameSecret(b.code, ADMIN_BOOTSTRAP_CODE)) return json(res, 403, { ok: false, error: 'invalid_bootstrap_code' });
-    if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });
+    if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
     const admin = users.add({
-      id: uid(), role: 'admin', name: String(b.name).slice(0, 40),
-      username: String(b.username).slice(0, 60), passwordHash: hashPassword(b.password), createdAt: now(),
+      id: uid(), role: 'admin', name: String(b.name).trim().slice(0, 40),
+      username, passwordHash: hashPassword(b.password), createdAt: now(),
     });
     audit.add({ action: 'admin.bootstrap', actorId: admin.id, targetId: admin.id });
     return json(res, 201, { ok: true, token: createSession(admin), user: { id: admin.id, name: admin.name, role: admin.role } });
@@ -68,14 +83,17 @@ export async function handleAuthClasses(req, res, url) {
     if (limited(LOGIN_HITS, 'reg:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     const b = await readBody(req);
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
+    const username = normalizeUsername(b.username);
+    if (!validUsername(username)) return json(res, 400, { ok: false, error: 'invalid_username' });
+    if (!validPassword(b.password)) return json(res, 400, { ok: false, error: 'weak_password' });
     // 老师注册默认不再完全开放：部署方设置邀请码；生产环境没有邀请码时只允许首个老师完成初始化。
     if (INVITE_CODE) {
       if (!sameSecret(b.inviteCode, INVITE_CODE)) return json(res, 403, { ok: false, error: 'invalid_invite' });
     } else if (process.env.NODE_ENV === 'production' && teacherCount() > 0) {
       return json(res, 403, { ok: false, error: 'registration_closed' });
     }
-    if (users.byName(b.username)) return json(res, 409, { ok: false, error: 'username_taken' });
-    const u = users.add({ id: uid(), role: 'teacher', name: String(b.name).slice(0, 40), username: String(b.username).slice(0, 60), passwordHash: hashPassword(b.password), createdAt: now() });
+    if (users.byName(username)) return json(res, 409, { ok: false, error: 'username_taken' });
+    const u = users.add({ id: uid(), role: 'teacher', name: String(b.name).trim().slice(0, 40), username, passwordHash: hashPassword(b.password), createdAt: now() });
     return json(res, 201, { ok: true, token: createSession(u), user: { id: u.id, name: u.name, role: u.role } });
   }
 
@@ -130,12 +148,30 @@ export async function handleAuthClasses(req, res, url) {
       const studentNo = String(x.studentNo || '').trim().slice(0, 30);
       if (!name) continue;
       const prev = before.find((y) => y.name === name && String(y.studentNo || '') === studentNo);
+      // 兼容旧数据：旧名单可能没有 userId，但成员关系表已有对应学生。
+      const linked = members.forClass(c.id).find((m) => m.role === 'student'
+        && m.name === name && String(m.studentNo || '') === studentNo);
+      const userId = prev?.userId ?? linked?.userId ?? null;
       const joinCode = prev?.joinCode || newStudentCode(roster);
       roster.push({
         name, studentNo, joinCode,
-        usedAt: prev?.usedAt ?? null,
-        userId: prev?.userId ?? null,
+        usedAt: prev?.usedAt ?? (userId ? now() : null),
+        userId,
       });
+    }
+    // 花名册是该班学生名单的权威来源。被老师移出名单的学生必须同时撤销成员关系、
+    // 旧登录会话和 studentKey，否则旧 token/key 仍可能继续访问班级数据。
+    const retainedUserIds = new Set(roster.map((x) => x.userId).filter(Boolean));
+    for (const member of members.forClass(c.id)) {
+      if (member.role !== 'student' || retainedUserIds.has(member.userId)) continue;
+      members.remove(c.id, member.userId);
+      const student = users.byId(member.userId);
+      if (student) {
+        const patch = { studentKeyHash: null };
+        if (student.classId === c.id) patch.classId = null;
+        users.update(student.id, patch);
+      }
+      destroySessionsForUser(member.userId);
     }
     classes.update(c.id, { roster });
     return json(res, 200, { ok: true, count: roster.length, roster });
@@ -182,7 +218,7 @@ export async function handleAuthClasses(req, res, url) {
     // 已有 studentKey：直接凭 key 回到自己的账号，不需要再报姓名/学号。
     if (providedKey) {
       const kh = studentKeyHash(providedKey);
-      const byKey = (snapshot().users || []).find((x) => x.role === 'student' && x.classId === c.id && x.studentKeyHash && sameSecret(x.studentKeyHash, kh));
+      const byKey = (snapshot().users || []).find((x) => x.role === 'student' && x.status !== 'disabled' && x.classId === c.id && x.studentKeyHash && sameSecret(x.studentKeyHash, kh));
       if (!byKey) return json(res, 401, { ok: false, error: 'student_key_required' });
       members.add({ classId: c.id, userId: byKey.id, role: 'student', name: byKey.name, studentNo: byKey.studentNo || '', joinedAt: now() });
       return json(res, 200, { ok: true, token: createSession(byKey), user: { id: byKey.id, name: byKey.name, role: byKey.role }, class: { id: c.id, name: c.name } });
@@ -190,7 +226,9 @@ export async function handleAuthClasses(req, res, url) {
 
     // 名单里的学生：必须持老师发的一次性加入码。
     let entry = null;
-    if (roster.length) {
+    // 只在从未设置过花名册的新班级保留“班级码直接加入”兼容；
+    // 一旦老师提交过花名册（即使后来清空），就必须持有效的一次性个人加入码。
+    if (Array.isArray(c.roster)) {
       const personal = normalizeCode(b.joinCode);
       entry = roster.find((x) => x.joinCode === personal);
       if (!entry) return json(res, 401, { ok: false, error: personal ? 'bad_join_code' : 'join_code_required' });

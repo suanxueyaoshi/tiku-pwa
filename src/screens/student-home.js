@@ -64,7 +64,7 @@ export async function render(el) {
         <details style="margin-top:8px">
           <summary style="font-size:var(--f-xs);color:var(--ink-3);cursor:pointer">查看技术信息</summary>
           <pre style="font-size:var(--f-xs);white-space:pre-wrap">学生 id：${esc(s.user.id)}
-会话里的班：${esc((s.classIds ?? []).join(',') || '无')}</pre>
+会话里的班：${esc((s.user.classIds ?? []).join(',') || '无')}</pre>
         </details>
       `}
     </div>
@@ -124,7 +124,7 @@ export async function render(el) {
   await paintPlan();
 
   el.querySelector('[data-copy-diagnose]')?.addEventListener('click', async () => {
-    const text = `学生 id：${s.user.id}\n会话里的班：${(s.classIds ?? []).join(',') || '无'}`;
+    const text = `学生 id：${s.user.id}\n会话里的班：${(s.user.classIds ?? []).join(',') || '无'}`;
     try {
       await navigator.clipboard.writeText(text);
       toast('诊断信息已复制，可以发给老师');

@@ -9,7 +9,7 @@ const base = `http://127.0.0.1:${port}`;
 const dir = mkdtempSync(join(tmpdir(), 'tiku-sec-'));
 const root = join(import.meta.dirname, '..');
 const child = spawn(process.execPath, [join(import.meta.dirname, 'src/app.js')], {
-  cwd: root, env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json') }, stdio: ['ignore', 'pipe', 'pipe'],
+  cwd: root, env: { ...process.env, PORT: String(port), STATE_FILE: join(dir, 'state.json'), ADMIN_BOOTSTRAP_CODE: 'security-bootstrap-test' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -21,8 +21,20 @@ async function call(path, { method = 'GET', body, token } = {}) {
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: 'sec_' + suffix, password: 'pass123' } });
-  assert(t.status === 201 && t.data.token, '注册应成功');
+  const weak = await call('/api/teacher/register', { method: 'POST', body: { name: '弱密码老师', username: 'weak_' + suffix, password: '12345678' } });
+  assert(weak.status === 400 && weak.data.error === 'weak_password', '纯数字弱密码必须拒绝');
+  const objectPassword = await call('/api/teacher/register', { method: 'POST', body: { name: '异常密码老师', username: 'weak_object_' + suffix, password: { value: 'pass12345' } } });
+  assert(objectPassword.status === 400 && objectPassword.data.error === 'weak_password', '注册密码必须是字符串，不能把对象自动转换成密码');
+  const t = await call('/api/teacher/register', { method: 'POST', body: { name: '安全老师', username: ' sec_' + suffix + ' ', password: 'pass12345' } });
+  assert(t.status === 201 && t.data.token && t.data.user, '注册应成功');
+  const duplicate = await call('/api/teacher/register', { method: 'POST', body: { name: '重复账号', username: 'sec_' + suffix, password: 'pass12345' } });
+  assert(duplicate.status === 409, '用户名去除首尾空格后必须按同一账号查重');
+  const badBootstrapPassword = await call('/api/admin/bootstrap', { method: 'POST', body: { name: '异常管理员', username: 'bad_admin_' + suffix, password: { value: 'adminpass123' }, code: 'security-bootstrap-test' } });
+  assert(badBootstrapPassword.status === 400 && badBootstrapPassword.data.error === 'weak_password', '管理员引导密码必须是字符串');
+  const admin = await call('/api/admin/bootstrap', { method: 'POST', body: { name: '安全管理员', username: ' admin_' + suffix + ' ', password: 'adminpass123', code: 'security-bootstrap-test' } });
+  assert(admin.status === 201 && admin.data.token, '测试管理员引导应成功');
+  const badAdminCreate = await call('/api/admin/users', { method: 'POST', token: admin.data.token, body: { name: '异常密码账号', username: 'bad_created_' + suffix, password: { value: 'pass12345' } } });
+  assert(badAdminCreate.status === 400 && badAdminCreate.data.error === 'weak_password', '管理员创建账号时密码必须是字符串');
   const me1 = await call('/api/me', { token: t.data.token });
   assert(me1.status === 200, '登录后 /api/me 应 200');
   const cp = await call('/api/account/change-password', {
@@ -40,7 +52,13 @@ try {
   assert(me2.status === 401, '退出后 token 必须失效');
   const write = await call('/api/sync/push', { method: 'POST', body: { changes: [] } });
   assert(write.status === 401, '未登录写接口必须 401');
-  console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status }, null, 2));
+  const t2 = await call('/api/teacher/register', { method: 'POST', body: { name: '待停用老师', username: 'sec_disabled_' + suffix, password: 'pass12345' } });
+  assert(t2.status === 201 && t2.data.token, '第二个测试教师注册应成功');
+  const disabled = await call('/api/admin/users/' + t2.data.user.id + '/status', { method: 'POST', token: admin.data.token, body: { status: 'disabled' } });
+  assert(disabled.status === 200, '管理员停用教师应成功');
+  const disabledMe = await call('/api/me', { token: t2.data.token });
+  assert(disabledMe.status === 401, '停用账号后旧会话必须失效');
+  console.log(JSON.stringify({ ok: true, before: me1.status, logout: out.status, after: me2.status, writeNoAuth: write.status, disabled: disabled.status, disabledOldSession: disabledMe.status }, null, 2));
 } finally {
   child.kill();
   await new Promise((r) => setTimeout(r, 300));

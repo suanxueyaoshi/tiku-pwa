@@ -9,6 +9,7 @@ import { IS_LITE, EDITION } from '../../edition.js';
 import { TERM, MSG } from '../../ui/copy.js';
 import { humanError } from '../../ui/errors.js';
 import { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from '../cloud-client/events.js';
+import { AUTH_SESSION_CHANGED } from '../auth/events.js';
 import { pickLanding, pickPopstate, storePending, readPending, clearPending } from './landing.js';
 
 const screens = new Map();
@@ -856,6 +857,20 @@ export async function mount(el) {
     toastAction(MSG.reloginToast, [{ label: MSG.reloginAction, primary: true, onClick: () => goScreen('cloud') }], 10000);
   });
   window.addEventListener(CLOUD_AUTH_RESTORED, () => probeSync(true));
+  // 另一标签页登录/退出/切换账号后，立即刷新当前标签页的身份和页面数据。
+  // goScreen 会重新读取共享会话；不允许旧角色页面继续展示之前缓存的内容。
+  window.addEventListener(AUTH_SESSION_CHANGED, async () => {
+    try {
+      const session = await auth.session();
+      if (!session) return goScreen('login', {}, { fromHistory: true });
+      const target = current && current !== 'login'
+        ? current
+        : (session.role === 'student' ? 'student-home' : 'workbench');
+      await goScreen(target, {}, { fromHistory: true });
+    } catch {
+      await goScreen('login', {}, { fromHistory: true });
+    }
+  });
 
   startHistory();
 

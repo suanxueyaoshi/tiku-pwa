@@ -4,6 +4,7 @@
 //   填空做归一化比较（全半角/空格/大小写/常见写法）；解答题交人工。
 import * as data from '../data/index.js';
 import * as auth from '../auth/index.js';
+import * as klass from '../class/index.js';
 import { scoringRuleFor, gradeByRule, countBlanks, MODES, DEFAULT_PARTIAL_RATIO } from './scoring-rules.js';
 
 // P1-⑥：评分规则是可存档的数据，组卷/讲评可以直接读，不用再靠题干里的手写说明
@@ -244,9 +245,17 @@ export async function getAttempt(attemptId) {
 }
 
 export async function listAttempts({ paperId = null } = {}) {
-  await me();
+  const s = await me();
   const { rows } = await data.list('attempt', { limit: 500 });
-  return rows
+  let visible = rows;
+  if (s.role === 'student') {
+    visible = rows.filter((r) => r.ownerId === s.user.id);
+  } else if (s.role === 'teacher') {
+    const classes = await klass.list();
+    const studentIds = new Set(classes.flatMap((c) => (c.members ?? []).map((m) => m.studentId)));
+    visible = rows.filter((r) => studentIds.has(r.ownerId));
+  }
+  return visible
     .filter((r) => (paperId ? r.paperId === paperId : true))
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }

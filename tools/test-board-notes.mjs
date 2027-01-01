@@ -120,7 +120,8 @@ await test('一键上黑板：换题自动归档旧题，回到旧题默认干�
   assert.match((await board.get(r3.boardId)).backgroundHtml.html, /第一题题干/);
 });
 
-const dataSrc = readFileSync(new URL('../src/modules/data/index.js', import.meta.url), 'utf8');
+const dataSrc = readFileSync(new URL('../src/modules/data/index.js', import.meta.url), 'utf8')
+  + readFileSync(new URL('../src/modules/data/layer.js', import.meta.url), 'utf8');
 const notesSrc = readFileSync(new URL('../src/modules/board/notes.js', import.meta.url), 'utf8');
 const lectureSrc = readFileSync(new URL('../src/modules/board/lecture.js', import.meta.url), 'utf8');
 const boardSrc = readFileSync(new URL('../src/screens/board.js', import.meta.url), 'utf8')
