@@ -99,7 +99,7 @@ export async function render(el) {
           <div class="ac-metric"><div class="k">待校对</div><div class="v" style="color:${r.pending.length ? '#c53929' : '#14804a'}">${r.pending.length}</div></div>
           <div class="ac-metric"><div class="k">已逐题入库</div><div class="v" style="color:#14804a">${r.approved.length}</div></div>
           <div class="ac-metric"><div class="k">已跳过</div><div class="v">${r.rejected.length}</div></div>
-          <div class="ac-metric"><div class="k">覆盖率</div><div class="v">${r.pi.coverage == null ? '—' : r.pi.coverage + '%'}</div></div>
+          <div class="ac-metric"><div class="k">覆盖率</div><div class="v">${r.integrity.coverage == null ? '—' : r.integrity.coverage + '%'}</div></div>
         </div>
         ${r.blockers.length ? `<div style="font-weight:650;margin:4px 0 9px;font-size:var(--f-sm)">阻塞项：</div>${r.blockers.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.code)}</b><span>${esc(x.msg)}</span></div>`).join('')}` : `<div class="ac-ok">没有结构性阻塞项；仍须完成下列人工核验。</div>`}
         ${r.reviews.length ? `<div style="font-weight:650;margin:12px 0 8px;font-size:var(--f-sm)">待人工核验：</div>${r.reviews.map((x) => `<div class="ac-block"><b style="white-space:nowrap">${esc(x.code)}</b><span>${esc(x.msg)}</span></div>`).join('')}` : ''}
