@@ -63,30 +63,43 @@ function canRefreshFigures(d = {}) {
 }
 
 /** 重导同题时只换图相关字段，题干/答案/选项一概不碰。 */
-const figurePatchOf = (it, old = {}) => ({
-  id: old.id,
-  images: it.images ?? [],
-  stemImages: it.stemImages ?? [],
-  figureConflict: Boolean(it.figureConflict),
-  figureConflictDetails: it.figureConflictDetails ?? [],
-  optionImages: normalizeOptionImages(it.optionImages ?? old.optionImages ?? []),
-  formulaImages: it.formulaImages ?? [],
-  formulaLatex: it.formulaLatex ?? [],
-  regions: it.regions ?? [],
-  tables: it.tables ?? [],
-  page: it.page ?? old.page ?? null,
-  pageEnd: it.pageEnd ?? it.page ?? old.pageEnd ?? null,
-  // 双轨：原页切图跟着题走；重导同一份卷时允许换图，老师手动改过的字段一概不碰。
-  sourceCrop: it.sourceCrop ?? old.sourceCrop ?? '',
-  sourceCropPage: it.sourceCropPage ?? it.page ?? old.sourceCropPage ?? null,
-  sourceFileName: it.sourceFileName ?? old.sourceFileName ?? '',
-  // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
-  batchId: it.batchId ?? old.batchId ?? null,
-  paperIndex: it.paperIndex ?? old.paperIndex ?? 0,
-  paperTitle: it.paperTitle ?? old.paperTitle ?? '',
-  sourceDocId: it.sourceDocId ?? old.sourceDocId ?? '',
-  source_file: it.sourceDocId ?? old.source_file ?? '',
-});
+const figurePatchOf = (it, old = {}) => {
+  const nextDocId = it.sourceDocId ?? '';
+  const nextFileName = it.sourceFileName ?? '';
+  const sourceChanged = (nextDocId && nextDocId !== (old.sourceDocId ?? ''))
+    || (nextFileName && nextFileName !== (old.sourceFileName ?? ''));
+  return {
+    id: old.id,
+    images: it.images ?? [],
+    stemImages: it.stemImages ?? [],
+    figureConflict: Boolean(it.figureConflict),
+    figureConflictDetails: it.figureConflictDetails ?? [],
+    optionImages: normalizeOptionImages(it.optionImages ?? old.optionImages ?? []),
+    formulaImages: it.formulaImages ?? [],
+    formulaLatex: it.formulaLatex ?? [],
+    regions: it.regions ?? [],
+    tables: it.tables ?? [],
+    page: it.page ?? old.page ?? null,
+    pageEnd: it.pageEnd ?? it.page ?? old.pageEnd ?? null,
+    // 双轨：原页切图跟着题走；重导同一份卷时允许换图，老师手动改过的字段一概不碰。
+    // 若换了来源文件，旧原卷的切图/页码/版面框/人工定位状态必须清零重认。
+    sourceCrop: sourceChanged ? (it.sourceCrop ?? '') : (it.sourceCrop ?? old.sourceCrop ?? ''),
+    sourceCropPage: sourceChanged ? (it.sourceCropPage ?? null) : (it.sourceCropPage ?? it.page ?? old.sourceCropPage ?? null),
+    sourcePage: sourceChanged ? (it.sourcePage ?? null) : (it.sourcePage ?? it.page ?? old.sourcePage ?? null),
+    sourcePages: sourceChanged
+      ? (Array.isArray(it.sourcePages) ? [...it.sourcePages] : [])
+      : (Array.isArray(it.sourcePages) ? [...it.sourcePages] : (Array.isArray(old.sourcePages) ? [...old.sourcePages] : [])),
+    sourceMappingStatus: sourceChanged ? (it.sourceMappingStatus || 'pending') : (it.sourceMappingStatus || old.sourceMappingStatus || 'pending'),
+    bbox: sourceChanged ? (it.bbox ?? null) : (it.bbox !== undefined ? it.bbox : (old.bbox ?? null)),
+    sourceFileName: sourceChanged ? nextFileName : (it.sourceFileName ?? old.sourceFileName ?? ''),
+    // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
+    batchId: it.batchId ?? old.batchId ?? null,
+    paperIndex: it.paperIndex ?? old.paperIndex ?? 0,
+    paperTitle: it.paperTitle ?? old.paperTitle ?? '',
+    sourceDocId: sourceChanged ? nextDocId : (it.sourceDocId ?? old.sourceDocId ?? ''),
+    source_file: sourceChanged ? (nextFileName || nextDocId) : (it.sourceFileName || it.sourceDocId || old.source_file || ''),
+  };
+};
 
 export async function addDrafts(items) {
   const s = await me();
@@ -151,6 +164,9 @@ export async function addDrafts(items) {
       sourceCropPage: it.sourceCropPage ?? it.page ?? null,
       sourceCropVersion: it.sourceCropVersion ?? null,   // 切图规则版本：新版排除了卷首说明抢题号
       sourceFileName: it.sourceFileName ?? '',
+      sourcePage: it.sourcePage ?? it.page ?? null,
+      sourcePages: Array.isArray(it.sourcePages) ? [...it.sourcePages] : [],
+      sourceMappingStatus: it.sourceMappingStatus || 'pending',
       subject: it.subject ?? '',
       subjectRaw: it.subjectRaw ?? '',
       // 语文管线（2026-11-09 标准 C）：材料组挂靠字段，与 groupAsMaterial 手动建的材料同构
@@ -167,7 +183,7 @@ export async function addDrafts(items) {
       ...(it.formulaPending ? { formulaPending: true } : {}),
       ...(it.imagePending ? { imagePending: true } : {}),
       ...(it.figureConflict ? { figureConflict: true } : {}),
-      ...(Array.isArray(it.figureConflictDetails) && it.figureConflictDetails.length ? { figureConflictDetails: it.figureConflictDetails } : {}),
+      ...(Array.isArray(it.figureConflictDetails) && it.figureConflictDetails.length ? { figureConflictDetails: [...it.figureConflictDetails] } : {}),
       // 第 0 批：导入时渲染回读失败的公式数（0 / 没有这个字段都表示没发现问题）
       ...(Number(it.mathFailed) > 0 ? { mathFailed: Number(it.mathFailed) } : {}),
       source: it.source ?? '',
@@ -617,12 +633,31 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     options: merged.options ?? [],
     parts: [{ no: '', stem: '', answer: merged.answer ?? '', solution: merged.solution ?? '', score: Number(merged.score) || 5 }],
     images: merged.images ?? [],
+    stemImages: merged.stemImages ?? [],
+    optionImages: normalizeOptionImages(merged.optionImages ?? []),
+    formulaImages: merged.formulaImages ?? [],
+    formulaLatex: merged.formulaLatex ?? [],
+    regions: merged.regions ?? [],
     tables: merged.tables ?? [],
     // 双轨入库：原页切图 + 来源锚点随题落库；文字轨照旧负责搜索/组卷/判分。
     // 原件来源字段独立组装并测试，确保确认入库后仍能回到原始文件。
     ...sourceMappingForApproval(merged),
+    ...(merged.sourceCropVersion != null ? { sourceCropVersion: merged.sourceCropVersion } : {}),
+    ...(merged.sourceText ? { sourceText: merged.sourceText } : {}),
     page: merged.page ?? null,
     pageEnd: merged.pageEnd ?? merged.page ?? null,
+    sourcePage: merged.sourcePage ?? merged.page ?? null,
+    sourcePages: Array.isArray(merged.sourcePages) ? [...merged.sourcePages] : [],
+    sourceMappingStatus: merged.sourceMappingStatus || 'pending',
+    ...(merged.figureConflict ? { figureConflict: true } : {}),
+    ...(Array.isArray(merged.figureConflictDetails) && merged.figureConflictDetails.length ? { figureConflictDetails: [...merged.figureConflictDetails] } : {}),
+    ...(merged.formulaPending ? { formulaPending: true } : {}),
+    ...(merged.imagePending ? { imagePending: true } : {}),
+    ...(Number(merged.mathFailed) > 0 ? { mathFailed: Number(merged.mathFailed) } : {}),
+    ...(merged.confidence != null ? { confidence: merged.confidence } : {}),
+    ...(Array.isArray(merged.confidenceWhy) && merged.confidenceWhy.length ? { confidenceWhy: [...merged.confidenceWhy] } : {}),
+    ...(merged.materialRole ? { materialRole: merged.materialRole } : {}),
+    ...(merged.part ? { part: merged.part } : {}),
     difficulty: merged.difficulty ?? 'medium',
     tags: merged.tags ?? [],
     no: merged.no ?? null,                     // 原始题号（导出/排序用）
