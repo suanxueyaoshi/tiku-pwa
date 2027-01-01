@@ -20,6 +20,11 @@ export function createIdbAdapter() {
   });
 
   const store = (table, mode = 'readonly') => {
+    if (!db) {
+      const e = new Error('本地库连接正在被其它提库页面升级，请稍等片刻再刷新本页');
+      e.code = 'E_DB_CLOSED';
+      throw e;
+    }
     if (!db.objectStoreNames.contains(table)) {
       const e = new Error(`本地库缺表「${table}」，请刷新页面让系统自动补建`);
       e.code = 'E_NO_STORE';
@@ -162,11 +167,29 @@ export function createIdbAdapter() {
     let conflictWork = null;
     for (const name of wanted) {
       let os;
-      if (!d.objectStoreNames.contains(name)) {
+      const existed = d.objectStoreNames.contains(name);
+      if (!existed) {
         os = d.createObjectStore(name, { keyPath: 'id' });
         os.createIndex('ownerId', 'ownerId', { unique: false });
       } else {
         os = tx.objectStore(name);   // 自愈：老库里已存在的表也要补新索引
+      }
+      if (name === 'question' && !os.indexNames.contains('proofDraftId')) {
+        // 一份录题草稿最多只能对应一道正式题；唯一索引同时防住多标签页并发确认。
+        // 旧库可能已有重复 proofDraftId：先按 prepareProofDraftIdIndex 安全迁移（不删正式题）再建唯一索引；新库直接建。
+        if (existed) {
+          conflictWork = new Promise((res, rej) => {
+            prepareProofDraftIdIndex(d, os, tx, (error, info) => {
+              if (error) rej(error); else res(info);
+            });
+          });
+        } else {
+          os.createIndex('proofDraftId', 'proofDraftId', { unique: true });
+        }
+      }
+      if (!os.indexNames.contains('updatedAt')) {
+        // 与内存适配器/游标分页统一按 updatedAt 排序；老库自动补索引。
+        os.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
       if (name === 'class' && !os.indexNames.contains('joinCode')) os.createIndex('joinCode', 'joinCode', { unique: false });
       if (name === 'searchDoc') {
@@ -183,6 +206,26 @@ export function createIdbAdapter() {
     else resolve(null);
   });
 
+  // 别的标签页升级本地库（补表/补索引）时，浏览器会强制关闭本页的旧连接；
+  // 若不处理，本页后续事务会抛 InvalidStateError: The database connection is closing。
+  // 处理：标记连接作废，并在升级结束后用最新版本自动重开，页面无需刷新。
+  let initPending = false;
+  let reopenTimer = null;
+  const reopenSoon = () => {
+    if (reopenTimer) return;
+    reopenTimer = setTimeout(async () => {
+      reopenTimer = null;
+      for (let i = 0; i < 6; i++) {
+        try {
+          const fresh = await openAt(null);
+          if (db) fresh.close();
+          else { db = fresh; return; }
+        } catch { /* 另一页还在升级，稍后再试 */ }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }, 60);
+  };
+
   const openAt = (version) => new Promise((res, rej) => {
     const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
     let upgradeError = null;
@@ -196,15 +239,21 @@ export function createIdbAdapter() {
     req.onblocked = () => rej(new Error('本地库被另一个标签页占用，请关掉其它标签页再刷新'));
     req.onsuccess = () => {
       if (upgradeError) { req.result.close(); rej(upgradeError); return; }
+      const conn = req.result;
+      conn.onversionchange = () => {
+        try { conn.close(); } catch {}
+        if (db === conn) { db = null; if (!initPending) reopenSoon(); }
+      };
       if (upgradeInfo) lastUpgrade = upgradeInfo;
-      res(req.result);
+      res(conn);
     };
     req.onerror = () => rej(upgradeError || req.error);
   });
 
   const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
   const missingIndexes = () => {
-    try {
+    // 连接若被其它标签页升级关闭，这里会抛 InvalidStateError，交由 init() 捕获后重开重试
+    {
       if (db.objectStoreNames.contains('class')) {
         const classes = db.transaction(['class'], 'readonly').objectStore('class');
         if (!classes.indexNames.contains('joinCode')) return true;
@@ -220,7 +269,7 @@ export function createIdbAdapter() {
       if (!db.objectStoreNames.contains('searchDoc')) return true;
       const docs = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
       return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !docs.indexNames.contains(n));
-    } catch { return false; }
+    }
   };
 
   const indexOrNull = (table, name) => {
@@ -234,11 +283,42 @@ export function createIdbAdapter() {
 
     async init(stores) {
       wanted = stores;
-      db = await openAt(null);                       // 先按现有版本打开
-      if (missingStores().length || missingIndexes()) {
-        const nextVersion = (db.version || 1) + 1;   // 缺表/缺索引 → 升一级补建（老数据保留）
-        db.close();
-        db = await openAt(nextVersion);
+      initPending = true;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      try {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          db = await openAt(null);                       // 先按现有版本打开
+          let missing = false;
+          try {
+            missing = missingStores().length > 0 || missingIndexes();
+          } catch {
+            // 检查期间连接被别的标签页升级关闭：丢掉这个连接，稍后按最新版本重开
+            try { db?.close(); } catch {}
+            db = null;
+            await wait(150);
+            continue;
+          }
+          if (!missing) return;
+          const nextVersion = (db.version || 1) + 1;   // 缺表/缺索引 → 升一级补建（老数据保留）
+          try { db.close(); } catch {}
+          db = null;
+          try {
+            db = await openAt(nextVersion);
+          } catch {
+            // 另一页抢先升级（VersionError）或升级被占：回到循环按最新版本重开
+            await wait(150);
+            continue;
+          }
+          try {
+            if (!missingStores().length && !missingIndexes()) return;
+          } catch { /* 连接又被升级关闭，继续重试 */ }
+          await wait(150);
+        }
+        throw new Error('本地库初始化未完成：请关掉其它提库页面后重新打开本页');
+      } finally {
+        initPending = false;
+        // 若 init 期间本连接又被其它页升级关闭，结束前补一次自动重开
+        if (!db) reopenSoon();
       }
     },
 
