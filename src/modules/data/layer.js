@@ -229,7 +229,10 @@ function fail(code, message) {
       return actor.role === 'admin' || Boolean(actor.id && row.ownerId === actor.id) || row.visibility === 'school';
     }
     if (table === 'question' && actor.role === 'admin') return true;
-    if (table && SYSTEM_TABLES.has(table)) return true;
+    // settings 的 key 级策略由 settingsVisible / assertSettingsRead 单独把关，这里只放行非 internal/admin 键。
+    if (table === 'settings') return true;
+    // 其余系统表（user/class/audit/questionFeedback/ledger/shareToken/searchDoc）一律按上面的显式规则判定，
+    // 不再有“只要是系统表就对所有人可见”的兜底；将来新增系统表默认拒绝。
     if (adminOverride && actor.role === 'admin') return true;   // D58：全库视图（临时、留痕）
     if (row.ownerId === actor.id) return true;        // 自己的
     // attempt 的可见性必须由 visibleRow() 按当前班级任课关系异步核验；
