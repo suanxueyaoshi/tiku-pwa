@@ -4,12 +4,15 @@
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as search from '../src/modules/search/index.js';
+import * as auth from '../src/modules/auth/index.js';
+import { seedDemo, loginDemo } from './fixtures-demo.mjs';
 
 const N = Math.max(100, Number(process.argv[2]) || 10000);
 const KEYWORDS = ['二次函数', '三角函数', '数列求和', '立体几何', '概率分布', '导数单调', '集合运算', '解析几何'];
 
 await data.open({ adapter: createMemoryAdapter() });
-data.setActor({ id: 'bench', role: 'teacher', name: '基准测试' });
+await seedDemo(auth);
+await loginDemo(auth, 'zhang');
 
 const t0 = Date.now();
 for (let i = 0; i < N; i += 1) {

@@ -30,13 +30,25 @@ try {
   const outside = await mkdtemp(path.join(tmpdir(), 'tiku-outside-'));
   try {
     await writeFile(path.join(outside, 'secret.txt'), 'not a sample');
-    await symlink(outside, path.join(root, 'escape'), 'junction');
-    await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
-      items: [{ id: 'SYN-SYMLINK', path: 'escape/secret.txt', sha256: digest }],
-    }));
-    const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
-    assert.equal(linked.results[0].status, 'invalid');
-    assert.equal(linked.results[0].reason, 'symlink_outside_root');
+    let linkCreated = false;
+    try {
+      // Windows 使用目录联接（junction），普通账户通常无需开发者模式或提升权限；
+      // 其他平台使用目录符号链接。两者都应被 realpath 边界检查识别为 root 外路径。
+      await symlink(outside, path.join(root, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+      linkCreated = true;
+    } catch (error) {
+      // 仅明确的权限/平台不支持错误允许 SKIP；其他错误仍失败。
+      if (!['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP'].includes(error?.code)) throw error;
+      console.log(`  symlink containment: SKIP (当前环境不允许创建目录链接：${error.code})`);
+    }
+    if (linkCreated) {
+      await writeFile(path.join(root, 'manifest.json'), JSON.stringify({
+        items: [{ id: 'SYN-SYMLINK', path: 'escape/secret.txt', sha256: digest }],
+      }));
+      const linked = await loadSampleManifest({ root, manifestPath: path.join(root, 'manifest.json') });
+      assert.equal(linked.results[0].status, 'invalid');
+      assert.equal(linked.results[0].reason, 'symlink_outside_root');
+    }
   } finally {
     await rm(outside, { recursive: true, force: true });
   }

@@ -42,7 +42,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 try {
   await waitUp();
   const suffix = Date.now().toString(36);
-  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '老师', username: 't_' + suffix, password: 'pass123' } });
+  const teacher = await call('/api/teacher/register', { method: 'POST', body: { name: '老师', username: 't_' + suffix, password: 'Pass12345' } });
   const c = await call('/api/classes', { method: 'POST', token: teacher.token, body: { name: '测试班' } });
   const roster = await call(`/api/classes/${c.class.id}/roster`, { method: 'POST', token: teacher.token, body: { students: [{ name: '学生A', studentNo: 'A1' }, { name: '学生B', studentNo: 'B1' }] } });
   const codeOf = (n) => roster.roster.find((x) => x.name === n)?.joinCode;
@@ -53,7 +53,7 @@ try {
   const b = await call('/api/student/join', { method: 'POST', body: { code: c.class.code, name: '学生B', studentNo: 'B1', joinCode: codeOf('学生B') } });
   assert(a.user.id !== b.user.id, '两个学生必须是不同账号');
 
-  const q = { id: 'q_' + suffix, stem: '原题', subject: 'math', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
+  const q = { id: 'q_' + suffix, stem: '原题', subject: 'math', visibility: 'school', parts: [{ answer: '1' }], updatedAt: new Date().toISOString() };
   await call('/api/sync/push', { method: 'POST', token: teacher.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 0, classId: c.class.id, payload: q }] } });
 
   const pa = await call('/api/sync/pull?cursor=0', { token: a.token });
@@ -65,7 +65,7 @@ try {
   try { await call('/api/sync/push', { method: 'POST', token: a.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 999, classId: c.class.id, payload: { ...q, stem: '试图偷看' } }] } }); } catch (e) { leakBlocked = e.message.includes('student_read_only') ? 1 : 0; }
   assert(leakBlocked === 1, '学生 push 题目必须 403 student_read_only');
 
-  const t2 = await call('/api/teacher/login', { method: 'POST', body: { username: 't_' + suffix, password: 'pass123' } });
+  const t2 = await call('/api/teacher/login', { method: 'POST', body: { username: 't_' + suffix, password: 'Pass12345' } });
   const conflict = await call('/api/sync/push', { method: 'POST', token: t2.token, body: { changes: [{ entity: 'question', entityId: q.id, op: 'upsert', baseRev: 0, classId: c.class.id, payload: { ...q, stem: '老师第二版' } }] } });
   assert(conflict.conflicts.length === 1, '第二台设备应撞冲突');
   assert(conflict.conflicts[0].local.stem === '老师第二版', '冲突要带本机版');

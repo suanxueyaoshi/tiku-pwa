@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
+import { seedDemo } from './fixtures-demo.mjs';
 import { saveSourceDoc } from '../src/modules/importer/index.js';
 import { buildDraft } from '../src/modules/importer/build-draft.js';
 
 let passed=0;
 const test=async(name,fn)=>{try{await fn();passed++;console.log('  ✓ '+name);}catch(e){console.error('  ✗ '+name+'\n    '+e.message);process.exitCode=1;}};
 await data.open({adapter:createMemoryAdapter()});
-await auth.createUser({role:'teacher',name:'张老师',account:'13800000001',password:'zhang12345'});
+await seedDemo(auth);
 await auth.loginTeacher({account:'13800000001',password:'zhang12345'});
 
 await test('原件保存：大文件不设上限，带 sha256/size', async () => {

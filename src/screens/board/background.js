@@ -8,13 +8,17 @@ export function createBackground({ state, el, canvas, redraw, updateInfo }) {
   function renderBgHtml() {
     const layer = el.querySelector('[data-bglayer]');
     if (!layer) return;
-    if (state.bgHtml?.html) {
-      layer.innerHTML = state.bgHtml.html;
-      layer.style.width = (state.bgHtml.width || 1100) + 'px';
-      layer.style.height = (state.bgHtml.height || 1400) + 'px';
+    // 备份/同步回放不一定经过 setBackgroundHtml；显示前必须重新清洗。
+    const safeBgHtml = state.bgHtml?.html ? board.normalizeBackgroundHtml(state.bgHtml) : null;
+    if (safeBgHtml) {
+      layer.innerHTML = safeBgHtml.html;
+      layer.style.width = safeBgHtml.width + 'px';
+      layer.style.height = safeBgHtml.height + 'px';
       layer.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;
     } else {
       layer.innerHTML = '';
+      layer.style.width = '0';
+      layer.style.height = '0';
     }
   }
 

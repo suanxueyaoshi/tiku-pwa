@@ -1590,7 +1590,7 @@
       "id": "test-split-input-contract.mjs",
       "kind": "test",
       "layer": "local",
-      "reason": "真实 2025 春考 DOCX",
+      "reason": "需要真实 2025 春考数学 DOCX 样本；无样本时必须明确跳过，不伪造测试结果",
       "required_assets": [
         "tools/fixtures/2025春考数学.docx"
       ]
@@ -1875,10 +1875,74 @@
       "reason": "纯函数批次审计逻辑与合成夹具，不依赖本地真实试卷资产"
     },
     {
-      "id": "test-local-data-inventory.mjs",
+"id": "test-local-data-inventory.mjs",
       "kind": "test",
       "layer": "cloud",
-      "reason": "仅使用临时目录与合成 SQLite/PGlite 文件；验证只读盘点、路径引用和密钥脱敏"
+      "reason": "仅使用临时目录与合成 SQLite/PGlite 文件；验证只读盘点、路径引用和密钥脱敏",
+"id": "test-user-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "user 表敏感字段/建号/首管理员/学生建档边界的纯逻辑测试"
+    },
+    {
+      "id": "test-class-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "班级表读取投影与写入归属边界的纯逻辑测试"
+    },
+    {
+      "id": "test-hard-ops.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "硬操作/云回放/备份恢复/班级同步授权边界的纯逻辑测试"
+    },
+    {
+      "id": "test-class-mapping.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "本地与云端班级 ID 映射、多班/多设备/历史隔离的纯逻辑测试"
+    },
+    {
+      "id": "test-file-sync-class.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "文件版同步包班级归属合并的纯逻辑测试"
+    },
+    {
+      "id": "test-settings-boundary.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "settings 按 key 的 session/classIdMap/adminView 读写受控策略纯逻辑测试"
+    },
+    {
+      "id": "test-bootstrap-security.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "首位管理员 bootstrap 内部能力与数据层原子串行初始化纯逻辑测试"
+    },
+    {
+      "id": "test-trust-boundaries.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "内部能力交付/云班级受控验证/actor 身份防伪造与合法业务保留测试"
+    },
+    {
+      "id": "test-cross-instance-bootstrap.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "内存与 IndexedDB 跨实例/跨连接首位管理员原子初始化测试"
+    },
+    {
+      "id": "test-share-import.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "分享包题目引用、所有权重置、失败前置校验与正常导入的纯逻辑回归"
+    },
+    {
+      "id": "test-auth-cross-tab.mjs",
+      "kind": "test",
+      "layer": "cloud",
+      "reason": "账号会话变更跨标签页广播机制的隔离单元测试；真实 Edge 验收另行执行"
     }
   ]
 }

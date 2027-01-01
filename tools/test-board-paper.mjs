@@ -124,7 +124,7 @@ await test('黑板：适应窗口的缩放算对（居中）', () => {
 });
 
 await test('黑板：导出 SVG 能带底图', () => {
-  const svg = board.toSvg([], { bgImage: { dataUrl: 'data:image/png;base64,AAA' } });
+  const svg = board.toSvg([], { bgImage: { dataUrl: 'data:image/png;base64,AAA', width: 100, height: 100 } });
   assert.ok(svg.includes('<image'));
 });
 await test('黑板：HTML 底图能存、能清、脚本被清掉', async () => {

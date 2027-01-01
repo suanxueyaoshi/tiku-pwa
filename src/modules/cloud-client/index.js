@@ -1,6 +1,8 @@
 // 提库云同步客户端：登录、班级码、push/pull、冲突、会话过期处理。
 import * as bank from '../bank/index.js';
 import * as data from '../data/index.js';
+import * as classMapping from '../class/mapping.js';
+import * as search from '../search/index.js';
 import { applyPullChanges } from './apply.js';
 import { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
 export { CLOUD_AUTH_EXPIRED, CLOUD_AUTH_RESTORED } from './events.js';
@@ -181,6 +183,44 @@ export async function createClass(name) {
   saveCfg({ class: r.class });
   return r;
 }
+
+/**
+ * 受控云端班级权威校验（仅由 mapping.bindClass 调用）：
+ * 必须与当前本地登录身份一致、持有云端令牌，并实时向云端查询班级确实属于当前可管理范围。
+ * 无法连接/无令牌返回 E_CLOUD_UNVERIFIED；账号不一致/学生/角色不一致拒绝；伪造或他人的班返回 false。
+ */
+export async function verifyCloudClassOwnership(cloudClassId, actor) {
+  const c = cfg();
+  const unverified = (message) => { const e = new Error(message); e.code = 'E_CLOUD_UNVERIFIED'; return e; };
+  const forbidden = (message) => { const e = new Error(message); e.code = 'E_FORBIDDEN'; return e; };
+  if (!c.token || !c.user?.id) throw unverified('云端登录状态不可用，无法验证班级归属');
+  if (!actor?.id) throw forbidden('本地身份不可用，无法验证班级归属');
+  if (c.user.role === 'student' || actor.role === 'student') throw forbidden('学生账号不能绑定班级');
+  if (String(c.user.id) !== String(actor.id)) throw forbidden('云端登录账号与当前登录老师不一致，拒绝绑定');
+  if ((c.user.role === 'admin') !== (actor.role === 'admin')) throw forbidden('云端与本地角色不一致，拒绝绑定');
+  const isAdmin = c.user.role === 'admin';
+  let r;
+  try {
+    r = isAdmin ? await api('/api/admin/classes') : await api('/api/classes');
+  } catch (e) {
+    throw unverified('无法确认云端班级归属：' + (e?.message || '云端校验失败'));
+  }
+  const list = Array.isArray(r?.classes) ? r.classes : [];
+  const hit = list.find((x) => String(x.id) === String(cloudClassId));
+  if (!hit) return false;
+  if (!isAdmin && hit.teacherId != null && String(hit.teacherId) !== String(actor.id)) return false;
+  return true;
+}
+
+/** 把本地班级绑定到云端班级。必须通过云端权威校验；没有显式绑定就不猜测、不用名称匹配。 */
+export async function bindLocalClass(localClassId, cloudClassId = cfg().class?.id, options) {
+  if (options && (typeof options === 'function' || 'verifyCloudClass' in options)) {
+    throw Object.assign(new Error('不接受外部云端验证回调，绑定必须走受控云端验证流程'), { code: 'E_FORBIDDEN' });
+  }
+  const cloud = String(cloudClassId ?? '').trim();
+  if (!cloud) throw new Error('缺少云端班级 ID，请先选择云端班级');
+  return classMapping.bindClass(localClassId, cloud);
+}
 /** 本地表 ↔ 云端 entity：作业/作答/提交跟题目走同一条 push/pull 通道。 */
 const ENTITY_TABLE = {
   question: 'question',
@@ -189,12 +229,51 @@ const ENTITY_TABLE = {
   assignmentSubmission: 'assignmentSubmission',
 };
 
+function uniqueIds(ids) {
+  return [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || '')).filter(Boolean))];
+}
+
+/**
+ * 一行数据应使用的云端班级 ID：
+ * - 有本地 classIds 时，本地 classIds 是唯一权威来源，按当前映射实时换算；
+ *   从云端拉取留下的 cloudClassIds 不再作为推送依据（本地改班后自然失效）。
+ * - 没有本地 classIds 且仍是未映射的云端待绑定行时，沿用其原始 cloudClassIds，
+ *   既不猜班也不把空列表当全校。
+ */
+async function cloudClassIdsForRow(row, map) {
+  const localIds = uniqueIds(row.classIds);
+  if (localIds.length) return classMapping.mapLocalIds(map, localIds);
+  if (row.classMappingPending && Array.isArray(row.cloudClassIds) && row.cloudClassIds.length) {
+    return { mapped: uniqueIds(row.cloudClassIds), missing: [] };
+  }
+  return { mapped: [], missing: [] };
+}
+
+/** 把云端行映射回本地班级空间；未映射的显式标记 pending，绝不把空当全校。 */
+async function localizeCloudRow(table, payload) {
+  if (table !== 'assignment' && table !== 'attempt' && table !== 'assignmentSubmission') return payload;
+  const map = await classMapping.readMap();
+  const cloudIds = [...new Set([
+    ...(Array.isArray(payload.classIds) ? payload.classIds : []),
+    ...(payload.classId ? [payload.classId] : []),
+  ].map(String).filter(Boolean))];
+  if (!cloudIds.length) return payload;
+  const { mapped, missing } = classMapping.mapCloudIds(map, cloudIds);
+  return {
+    ...payload,
+    cloudClassIds: cloudIds,
+    classIds: mapped,
+    classMappingPending: missing.length > 0,
+  };
+}
+
 /** 收集本地要推的作业数据。题目仍只推自己的；作答/提交只推本人的。 */
 async function collectAssignmentChanges() {
   const c = cfg();
-  const classId = c.class?.id;
   const meId = c.user?.id;
+  const map = await classMapping.readMap();
   const changes = [];
+  const unmapped = [];
   const tables = [
     ['assignment', 'assignment'],
     ['attempt', 'attempt'],
@@ -209,13 +288,35 @@ async function collectAssignmentChanges() {
       if (row.deleted) continue;
       // 作答/提交：只推本人写的，不把别人的成绩往自己账号下灌
       if (meId && entity !== 'assignment' && row.ownerId && row.ownerId !== meId) continue;
+      let cloud = await cloudClassIdsForRow(row, map);
+      // 作答/提交自己带本地 classIds 时以其为历史归属；只有旧数据确实没有本地班级时，
+      // 才从所属作业继承（新作答/提交创建时就会写入当时的班级归属）。
+      if (!uniqueIds(row.classIds).length && !cloud.mapped.length && !cloud.missing.length && row.assignmentId) {
+        const a = await data.get('assignment', row.assignmentId).catch(() => null);
+        if (a) cloud = await cloudClassIdsForRow(a, map);
+      }
+      // 本地班级尚未建立映射：明确跳过并在结果里标出，不能静默写成全校或错误班级。
+      if (cloud.missing.length) {
+        // 部分映射也不能推：只带已映射的班会让这条作业少发给未映射的班。
+        unmapped.push({ entity, entityId: row.id, missing: cloud.missing });
+        continue;
+      }
+      // 作答/提交必须有班级归属，服务端才能校验成员关系。
+      if ((entity === 'attempt' || entity === 'assignmentSubmission') && !cloud.mapped.length) {
+        unmapped.push({ entity, entityId: row.id, missing: ['<no-class>'] });
+        continue;
+      }
+      const payload = { ...row, classId: cloud.mapped[0] ?? null, classIds: cloud.mapped };
+      delete payload.cloudClassIds;
+      delete payload.classMappingPending;
       changes.push({
         entity, entityId: row.id, op: 'upsert', baseRev: Number(row.rev || 0),
-        classId: classId ?? (row.classIds?.[0] ?? null), payload: row,
+        classId: payload.classId, classIds: payload.classIds,
+        payload,
       });
     }
   }
-  return changes;
+  return { changes, unmapped };
 }
 
 export async function pushMine() {
@@ -224,31 +325,40 @@ export async function pushMine() {
     entity: 'question', entityId: q.id, op: 'upsert', baseRev: Number(q.rev || 0),
     classId: cfg().class?.id, payload: q,
   }));
-  changes.push(...await collectAssignmentChanges());
+  const collected = await collectAssignmentChanges();
+  changes.push(...collected.changes);
   const r = await api('/api/sync/push', { method: 'POST', body: { changes } });
   for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
   saveCfg({ lastPushAt: Date.now() });
-  return { ...r, pushed: changes.length };
+  return { ...r, pushed: changes.length, unmapped: collected.unmapped };
 }
 
 /** 学生只推自己的作答与提交（题目/作业仍只读；服务端也有第二道闸） */
 export async function pushAssignments() {
-  const changes = await collectAssignmentChanges();
-  if (!changes.length) return { pushed: 0, accepted: [] };
+  const collected = await collectAssignmentChanges();
+  const changes = collected.changes;
+  if (!changes.length) return { pushed: 0, accepted: [], unmapped: collected.unmapped };
   const r = await api('/api/sync/push', { method: 'POST', body: { changes } });
   for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
   saveCfg({ lastPushAt: Date.now() });
-  return { ...r, pushed: changes.length };
+  return { ...r, pushed: changes.length, unmapped: collected.unmapped };
 }
 
-/** 云端数据落本地：题目走 bank.save；作业三表用 hardPut 原样落库（保住 ownerId/visibility）。 */
+/** 云端题目必须走专用回放入口，保留原作者；普通 bank.save 会把新记录归到当前账号。 */
+async function applyQuestionRow(row) {
+  await data.syncApplyQuestion(row);
+  const saved = await data.get('question', row.id).catch(() => null);
+  if (saved) await search.indexQuestion(saved).catch(() => {});
+}
+
+/** 云端数据落本地：题目走专用归属保护入口；作业三表走受控云同步入口并映射班级 ID。 */
 async function applyEntity(ch) {
   const table = ENTITY_TABLE[ch.entity] ?? 'question';
   const payload = ch.payload;
   if (!payload?.id) return;
-  if (ch.entity === 'question') return bank.save(payload, { force: true });
-  // hardPut 不套当前登录人，也不改 rev —— 作业/作答要保住原作者的归属
-  return data.hardPut(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) });
+  if (ch.entity === 'question') return applyQuestionRow(payload);
+  const localized = await localizeCloudRow(table, { ...payload, id: ch.entityId, rev: Number(ch.rev || payload.rev || 1) });
+  return data.syncApplyEntity(table, localized);
 }
 
 export async function pull() {
@@ -259,7 +369,9 @@ export async function pull() {
     save: applyEntity,
     softDelete: async (ch) => {
       const table = ENTITY_TABLE[ch.entity] ?? 'question';
-      await data.hardPut(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Date.now(), rev: Number(ch.rev || 1) });
+      const localized = await localizeCloudRow(table, { ...(ch.payload ?? {}), id: ch.entityId, deleted: true, deletedAt: Number(ch.payload?.deletedAt) || Date.now(), rev: Number(ch.rev || 1) });
+      if (ch.entity === 'question') return data.syncApplyQuestionDelete(localized);
+      await data.syncApplyEntity(table, localized);
     },
     setRev: async (ch) => { await data.setSyncedRev(ENTITY_TABLE[ch.entity] ?? 'question', ch.entityId, ch.rev); },
   });
@@ -267,24 +379,51 @@ export async function pull() {
   return { ...r, failed };
 }
 export async function resolveLocal(conflict) {
-  const entity = String(conflict.entity || 'question');
-  const r = await api('/api/sync/push', { method: 'POST', body: { changes: [{
-    entity, entityId: conflict.entityId, op: 'upsert',
-    baseRev: Number(conflict.cloudRev || 0), classId: cfg().class?.id, payload: conflict.local,
-  }] } });
-  for (const ok of r.accepted ?? []) await data.setSyncedRev(ok.entity, ok.entityId, ok.rev).catch(() => {});
+  const entity = String(conflict?.entity || 'question');
+  const table = ENTITY_TABLE[entity];
+  if (!table) throw new Error('不支持解决这种同步冲突');
+  if (!conflict?.entityId || !conflict?.local || typeof conflict.local !== 'object') {
+    throw new Error('冲突记录不完整，无法保留本机版本');
+  }
+  const local = conflict.local;
+  if (!local.id || String(local.id) !== String(conflict.entityId)) {
+    throw new Error('本机冲突记录 ID 与冲突项目不一致，已停止覆盖');
+  }
+  const change = {
+    entity, entityId: conflict.entityId, op: local.deleted ? 'delete' : 'upsert',
+    baseRev: Number(conflict.cloudRev || 0),
+    payload: local,
+  };
+  if (Array.isArray(local.classIds)) change.classIds = local.classIds;
+  else if (Object.prototype.hasOwnProperty.call(local, 'classId')) change.classId = local.classId;
+  else if (entity === 'question') change.classId = cfg().class?.id;
+  const r = await api('/api/sync/push', { method: 'POST', body: { changes: [change] } });
+  for (const ok of r.accepted ?? []) {
+    const acceptedTable = ENTITY_TABLE[ok.entity] ?? table;
+    await data.setSyncedRev(acceptedTable, ok.entityId, ok.rev).catch(() => {});
+  }
   return r;
 }
 export async function resolveCloud(conflict) {
-  if (conflict.cloud?.id) {
-    const entity = String(conflict.entity || 'question');
-    if (entity === 'question') await bank.save(conflict.cloud, { force: true });
-    else {
-      const table = ENTITY_TABLE[entity];
-      if (table) await data.hardPut(table, { ...conflict.cloud, rev: Number(conflict.cloudRev || conflict.cloud.rev || 1) });
-    }
-    await data.setSyncedRev(ENTITY_TABLE[entity] ?? 'question', conflict.cloud.id, Number(conflict.cloudRev || conflict.cloud.rev || 0)).catch(() => {});
+  const entity = String(conflict?.entity || 'question');
+  const table = ENTITY_TABLE[entity];
+  const cloud = conflict?.cloud;
+  if (!table || !conflict?.entityId || !cloud || typeof cloud !== 'object'
+      || !cloud.id || String(cloud.id) !== String(conflict.entityId)) {
+    throw new Error('云端冲突记录不完整或 ID 不匹配，已停止覆盖本机数据');
   }
+  const cloudRev = Number(conflict.cloudRev ?? cloud.rev);
+  if (!Number.isSafeInteger(cloudRev) || cloudRev < 1) {
+    throw new Error('云端冲突版本号无效，已停止覆盖本机数据');
+  }
+  if (entity === 'question') {
+    if (cloud.deleted) await data.syncApplyQuestionDelete({ ...cloud, rev: cloudRev });
+    else await applyQuestionRow({ ...cloud, rev: cloudRev });
+  } else {
+    const localized = await localizeCloudRow(table, { ...cloud, rev: cloudRev });
+    await data.syncApplyEntity(table, localized);
+  }
+  await data.setSyncedRev(table, conflict.entityId, cloudRev).catch(() => {});
   return { ok: true };
 }
 export async function uploadFile(file, { onProgress } = {}) {

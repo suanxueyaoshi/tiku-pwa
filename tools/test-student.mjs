@@ -6,6 +6,7 @@ import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
 import * as bank from '../src/modules/bank/index.js';
 import * as compose from '../src/modules/compose/index.js';
+import * as klass from '../src/modules/class/index.js';
 import * as student from '../src/modules/student/index.js';
 
 let passed = 0;
@@ -19,14 +20,28 @@ await auth.loginTeacher({ account: '13800000001', password: 'zhang12345' });
 console.log('\nstudent 模块测试\n');
 
 let paperId;
+let studentId;
+let joinCode;
 await test('准备：老师组一张卷 选择 + 1 填空', async () => {
   const a = await bank.save({ type: 'choice', stem: '1+1=?', options: ['A', 'B'], parts: [{ answer: 'B' }] });
   const b = await bank.save({ type: 'fill', stem: '2+2=?', parts: [{ answer: '4' }] });
+  // 学生端只能使用教师明确共享的题目与试卷；测试必须通过真实学生登录链路。
+  await data.put('question', { id: a.id, visibility: 'school' });
+  await data.put('question', { id: b.id, visibility: 'school' });
   await bank.cartAdd(a.id); await bank.cartAdd(b.id);
   const r = await compose.fromCart({ title: '小测' });
   paperId = r.id;
-  assert.ok(paperId);
+  await data.put('paper', { id: paperId, visibility: 'school' });
+  const created = await klass.create({ name: '学生测试班', grade: '测试' });
+  await klass.addMembersText(created.id, '测试学生');
+  const cls = await klass.get(created.id);
+  studentId = cls.members[0].studentId;
+  joinCode = cls.joinCode;
+  assert.ok(paperId && studentId && joinCode);
 });
+
+await auth.logout();
+await auth.loginStudent({ joinCode, studentId });
 
 let attemptId;
 await test('学生开卷：拿到题目，但**看不到答*', async () => {

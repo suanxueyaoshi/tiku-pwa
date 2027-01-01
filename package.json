@@ -11,6 +11,7 @@
     "build:installer": "node tools/build-installer.mjs",
     "check": "node tools/check.mjs",
     "test": "node tools/run-tests.mjs",
+    "test:all": "npm --prefix server run test:all",
     "test:list": "node tools/run-tests.mjs --list",
     "corpus": "node tools/corpus.mjs --all",
     "corpus:dev": "node tools/corpus.mjs",

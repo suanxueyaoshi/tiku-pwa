@@ -73,8 +73,15 @@ await test('导出不再丢题：图片底图 + DOM 底图两条路径都覆盖'
 
 await test('toSvg 支持 DOM 底图 foreignObject 兜底', () => {
   const svg = board.toSvg([], { width: 1100, height: 1400, bgHtml: { html: '<div>第2题</div>', width: 1100, height: 1400 } });
-  assert.ok(svg.includes('foreignObject'), '题目 HTML 要塞进导出 svg');
-  assert.ok(svg.includes('第2题'), '题目内容在导出里');
+  // Node 测试环境没有 DOMParser；导出必须 fail-closed，不能把未清洗 HTML 塞进 SVG。
+  // 真实浏览器有 DOMParser 时，才允许白名单清洗后嵌入 foreignObject。
+  if (typeof globalThis.DOMParser === 'function') {
+    assert.ok(svg.includes('foreignObject'), '浏览器白名单清洗后应嵌入题目 HTML');
+    assert.ok(svg.includes('第2题'), '题目内容在导出里');
+  } else {
+    assert.ok(!svg.includes('foreignObject'), '没有 DOMParser 时必须拒绝嵌入未清洗 HTML');
+    assert.ok(!svg.includes('第2题'), '未清洗题目 HTML 不得进入导出');
+  }
   // 有图片底图时不重复塞 DOM
   const svg2 = board.toSvg([], { bgImage: { dataUrl: 'data:image/png;base64,AA', width: 100, height: 100 }, bgHtml: { html: '<div>题</div>' } });
   assert.ok(!svg2.includes('foreignObject'), '已有图片底图就别再塞 DOM 底图');

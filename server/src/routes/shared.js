@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, appendFileSync, mkdirSync, renameSync, chm
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isIP } from 'node:net';
 import { sessionUser } from '../store.js';
 import { VENDOR_LABEL, DEFAULT_OCR_MODEL, DEFAULT_CHAT_MODEL, resolveModel, resolveCustom, pickModelId, keySlotFor, AI_PURPOSES } from '../ai-models.js';
 
@@ -39,9 +40,20 @@ function auth(req) { return sessionUser(tokenOf(req)); }
 // 触发条件二选一：显式 AI_LOCAL_OPEN=1，或请求确实来自本机（host=localhost/127.0.0.1）。
 // 且必须非 production。线上域名不会命中 isLocal，照旧要求登录。
 const AI_LOCAL_OPEN = process.env.AI_LOCAL_OPEN === '1' && process.env.NODE_ENV !== 'production';
+function isLoopbackAddress(value) {
+  const address = String(value || '').toLowerCase().replace(/^::ffff:/, '');
+  if (address === '::1') return true;
+  return isIP(address) === 4 && Number(address.split('.')[0]) === 127;
+}
 function aiAuth(req) {
-  const host = String(req.headers.host || '').split(':')[0].replace(/^\[|\]$/g, '');
-  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const header = String(req.headers.host || '').toLowerCase();
+  const host = header.startsWith('[')
+    ? header.slice(1, header.indexOf(']'))
+    : header.split(':')[0];
+  // Host 由请求方控制，不能单凭 Host: localhost 就给远程访问者免登录。
+  // 自动本机试用必须同时满足本机 Host 和 TCP 对端确实来自回环地址。
+  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(host)
+    && isLoopbackAddress(req.socket?.remoteAddress);
   if ((AI_LOCAL_OPEN || (isLocal && process.env.NODE_ENV !== 'production'))) return { id: 'local-trial' };
   return auth(req);
 }

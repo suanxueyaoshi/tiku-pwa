@@ -99,6 +99,42 @@ await test('全览：空框回原点 100%', () => {
   assert.deepEqual(board.fitBox({ x: 0, y: 0, width: 0, height: 0 }, { width: 800, height: 600 }), { x: 0, y: 0, scale: 1 });
 });
 
+await test('不可信笔迹宽度不能把 NaN/Infinity 写进 SVG', () => {
+  for (const width of ['not-a-number', Infinity, -Infinity, NaN]) {
+    const normalized = board.normalizeStroke({ tool: 'pen', color: '#111827', width, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] });
+    assert.equal(Number.isFinite(normalized.width), true);
+    assert.ok(normalized.width >= 1 && normalized.width <= 40);
+  }
+  const svg = board.toSvg([{ tool: 'pen', color: '#111827', width: Infinity, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }]);
+  assert.ok(!/stroke-width="(?:NaN|Infinity|-Infinity)"/.test(svg));
+});
+
+await test('不可信笔迹颜色不能注入 SVG 属性或脚本', () => {
+  const malicious = '" onload="alert(1)" <script>alert(2)</script>';
+  const normalized = board.normalizeStroke({ tool: 'pen', color: malicious, width: 3, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] });
+  assert.equal(normalized.color, '#111827', '未知颜色必须回退到固定色板');
+  const svg = board.toSvg([{ tool: 'pen', color: malicious, width: 3, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }]);
+  assert.ok(svg.includes('stroke="#111827"'));
+  assert.ok(!svg.includes('onload='));
+  assert.ok(!svg.includes('<script>'));
+});
+
+await test('底图导出：没有浏览器清洗器时必须拒绝嵌入原始 HTML', () => {
+  if (typeof globalThis.DOMParser === 'function') return;
+  const svg = board.toSvg([], { bgHtml: { html: '<img src="data:image/svg+xml;base64,PHN2Zz4="><div style="background-image:url(https://evil.example/pixel)">危险底图</div>', width: 900, height: 1200 } });
+  assert.ok(!svg.includes('evil.example'));
+  assert.ok(!svg.includes('data:image/svg+xml'));
+  assert.ok(!svg.includes('危险底图'));
+});
+
+await test('图片底图尺寸必须有限且在安全范围内', () => {
+  const dataUrl = 'data:image/png;base64,AAAA';
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: Infinity, height: 100 }), (e) => e.code === 'E_VALIDATION');
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: 20001, height: 100 }), (e) => e.code === 'E_VALIDATION');
+  assert.throws(() => board.normalizeBackground({ dataUrl, width: 100, height: 0 }), (e) => e.code === 'E_VALIDATION');
+  assert.deepEqual(board.normalizeBackground({ dataUrl, width: 100, height: 200 }).width, 100);
+});
+
 await test('导出：viewBox 跟着内容走，写到 5000px 外也不裁', () => {
   const svg = board.toSvg([stroke([{ x: 5000, y: 3000 }, { x: 5200, y: 3100 }])]);
   const viewBox = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);

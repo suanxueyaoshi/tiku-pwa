@@ -168,19 +168,7 @@ export function createIdbAdapter() {
       } else {
         os = tx.objectStore(name);   // 自愈：老库里已存在的表也要补新索引
       }
-      if (name === 'question' && !os.indexNames.contains('proofDraftId')) {
-        // 一份录题草稿最多只能对应一道正式题；唯一索引同时防住多标签页并发确认。
-        // 建唯一索引前先把旧库里的重复值安全迁移，绝不删除正式题。
-        conflictWork = new Promise((res, rej) => {
-          prepareProofDraftIdIndex(d, os, tx, (error, info) => {
-            if (error) rej(error); else res(info);
-          });
-        });
-      }
-      if (!os.indexNames.contains('updatedAt')) {
-        // 与内存适配器/游标分页统一按 updatedAt 排序；老库自动补索引。
-        os.createIndex('updatedAt', 'updatedAt', { unique: false });
-      }
+      if (name === 'class' && !os.indexNames.contains('joinCode')) os.createIndex('joinCode', 'joinCode', { unique: false });
       if (name === 'searchDoc') {
         if (!os.indexNames.contains('terms')) os.createIndex('terms', 'terms', { unique: false, multiEntry: true });
         if (!os.indexNames.contains('updatedAt')) os.createIndex('updatedAt', 'updatedAt', { unique: false });
@@ -216,8 +204,11 @@ export function createIdbAdapter() {
 
   const missingStores = () => wanted.filter((n) => !db.objectStoreNames.contains(n));
   const missingIndexes = () => {
-    if (!db.objectStoreNames.contains('searchDoc')) return false;
     try {
+      if (db.objectStoreNames.contains('class')) {
+        const classes = db.transaction(['class'], 'readonly').objectStore('class');
+        if (!classes.indexNames.contains('joinCode')) return true;
+      }
       let missing = false;
       for (const name of wanted) {
         if (!db.objectStoreNames.contains(name)) { missing = true; continue; }
@@ -225,9 +216,10 @@ export function createIdbAdapter() {
         if (!os.indexNames.contains('updatedAt')) missing = true;
         if (name === 'question' && !os.indexNames.contains('proofDraftId')) missing = true;
       }
-      if (!db.objectStoreNames.contains('searchDoc')) return missing;
-      const os = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
-      return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !os.indexNames.contains(n));
+      if (missing) return true;
+      if (!db.objectStoreNames.contains('searchDoc')) return true;
+      const docs = db.transaction(['searchDoc'], 'readonly').objectStore('searchDoc');
+      return ['terms', 'updatedAt', 'stage', 'conceptIds', 'buckets', 'formulas', 'formulaTokens'].some((n) => !docs.indexNames.contains(n));
     } catch { return false; }
   };
 
@@ -255,26 +247,38 @@ export function createIdbAdapter() {
     hardDelete(table, id) { return wrap(store(table, 'readwrite').delete(id)); },
     count(table) { return wrap(store(table).count()); },
 
-    async byIndex(table, name, value, limit = 10000) {
+    async byIndex(table, name, value, limit = 10000, filter = null) {
       const idx = indexOrNull(table, name);
       if (!idx) return null;                       // 老库没这个索引 → 交给 data 层等价兜底
-      return wrap(idx.getAll(IDBKeyRange.only(value), limit));
+      return new Promise((res, rej) => {
+        const out = [];
+        const req = idx.openCursor(IDBKeyRange.only(value));
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur || out.length >= limit) { res(out); return; }
+          if (!filter || filter(cur.value)) out.push(cur.value);
+          cur.continue();
+        };
+        req.onerror = () => rej(req.error);
+      });
     },
 
-    async scan(table, { index = null, desc = true, offset = 0, limit = 100 } = {}) {
+    async scan(table, { index = null, desc = true, offset = 0, limit = 100, filter = null } = {}) {
       const os = store(table);
       const key = index || 'updatedAt';
       const src = os.indexNames.contains(key) ? os.index(key) : os;
       return new Promise((res, rej) => {
         const out = [];
-        let first = true;
+        let eligible = 0;
         const req = src.openCursor(null, desc ? 'prev' : 'next');
         req.onsuccess = () => {
           const cur = req.result;
           if (!cur || out.length >= limit) { res(out); return; }
-          if (first && offset > 0) { first = false; cur.advance(offset); return; }
-          first = false;
-          if (!cur.value?.deleted) out.push(cur.value);
+          const row = cur.value;
+          if (!row?.deleted && (!filter || filter(row))) {
+            if (eligible >= offset) out.push(row);
+            eligible += 1;
+          }
           cur.continue();
         };
         req.onerror = () => rej(req.error);
@@ -284,6 +288,145 @@ export function createIdbAdapter() {
     async put(table, row) {
       await wrap(store(table, 'readwrite').put(row));
       return row.id;
+    },
+
+    // 管理员账号修改：在同一个 user 写事务里读取管理员名单、检查最后管理员并写回。
+    // 同一 IndexedDB object store 的 readwrite 事务跨标签页串行，避免两个标签各自看到“两名管理员”后同时降级。
+    async updateAccountUserAtomic(id, patch) {
+      return new Promise((resolve, reject) => {
+        let failure = null;
+        let result = null;
+        const tx = db.transaction(['user'], 'readwrite');
+        const os = tx.objectStore('user');
+        const req = os.getAll();
+        const abort = (code, message) => {
+          failure = Object.assign(new Error(message), { code });
+          try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        };
+        req.onerror = () => abort('E_STORAGE', req.error?.message || '读取账号失败');
+        req.onsuccess = () => {
+          const rows = req.result || [];
+          const current = rows.find((u) => u.id === id && !u.deleted);
+          if (!current) return abort('E_NOT_FOUND', '没有这个账号');
+          const removesAdmin = current.role === 'admin' && current.status !== 'disabled'
+            && ((patch.role !== undefined && patch.role !== 'admin') || patch.status === 'disabled');
+          if (removesAdmin) {
+            const admins = rows.filter((u) => !u.deleted && u.role === 'admin' && u.status !== 'disabled');
+            if (admins.length <= 1) return abort('E_FORBIDDEN', '这是最后一个管理员，不能降级或停用');
+          }
+          result = { ...current, ...patch, id: current.id, updatedAt: Date.now(), rev: (current.rev ?? 0) + 1 };
+          const putReq = os.put(result);
+          putReq.onerror = () => abort('E_STORAGE', putReq.error?.message || '保存账号失败');
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(failure || tx.error || new Error('管理员账号修改事务已回滚'));
+        tx.onerror = () => { if (!failure) failure = tx.error || new Error('管理员账号修改事务失败'); };
+      });
+    },
+
+    // 管理员删除账号：账号停用、凭据撤销、班级名单清理在同一跨标签事务内完成。
+    async removeAccountUserAtomic(id) {
+      return new Promise((resolve, reject) => {
+        let failure = null;
+        let result = null;
+        const tx = db.transaction(['user', 'class'], 'readwrite');
+        const userStore = tx.objectStore('user');
+        const classStore = tx.objectStore('class');
+        let users = null;
+        let classes = null;
+        let processed = false;
+        const abort = (code, message) => {
+          failure = Object.assign(new Error(message), { code });
+          try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        };
+        const finish = () => {
+          if (processed || !users || !classes) return;
+          processed = true;
+          const user = users.find((x) => x.id === id && !x.deleted);
+          if (!user) return abort('E_NOT_FOUND', '没有这个账号');
+          if (user.role === 'admin' && user.status !== 'disabled') {
+            const admins = users.filter((x) => !x.deleted && x.role === 'admin' && x.status !== 'disabled');
+            if (admins.length <= 1) return abort('E_FORBIDDEN', '这是最后一个管理员，不能删除');
+          }
+          const hit = (m) => m.studentId === id
+            || (user.studentNo && m.studentNo && m.studentNo === user.studentNo)
+            || (!user.studentNo && m.name === user.name && !m.studentNo);
+          let removedFrom = 0;
+          for (const cls of classes) {
+            const members = cls.members ?? [];
+            if (!members.some(hit)) continue;
+            removedFrom++;
+            classStore.put({ ...cls, members: members.filter((m) => !hit(m)), updatedAt: Date.now(), rev: (cls.rev ?? 0) + 1 });
+          }
+          const nextUser = {
+            ...user, status: 'disabled', deleted: true, deletedAt: Date.now(),
+            classIds: [], studentKeyHash: null, keyHash: null,
+            updatedAt: Date.now(), rev: (user.rev ?? 0) + 1,
+          };
+          userStore.put(nextUser);
+          result = { ok: true, removedFrom };
+        };
+        const userReq = userStore.getAll();
+        const classReq = classStore.getAll();
+        userReq.onerror = () => abort('E_STORAGE', userReq.error?.message || '读取账号失败');
+        classReq.onerror = () => abort('E_STORAGE', classReq.error?.message || '读取班级失败');
+        userReq.onsuccess = () => { users = userReq.result || []; finish(); };
+        classReq.onsuccess = () => { classes = classReq.result || []; finish(); };
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(failure || tx.error || new Error('管理员账号删除事务已回滚'));
+        tx.onerror = () => { if (!failure) failure = tx.error || new Error('管理员账号删除事务失败'); };
+      });
+    },
+
+    // 整批替换多张表：所有 clear/put 都在同一个 IndexedDB 事务中。
+    // 任意一条写入失败，浏览器会回滚整个事务，不会留下半份恢复结果。
+    async replaceTablesAtomic(tables) {
+      const names = Object.keys(tables || {});
+      if (!names.length) return true;
+      for (const name of names) {
+        if (!db.objectStoreNames.contains(name)) throw new Error(`本地库缺表「${name}」，无法恢复`);
+        if (!Array.isArray(tables[name])) throw new Error(`恢复数据表「${name}」格式不正确`);
+      }
+      return new Promise((res, rej) => {
+        const tx = db.transaction(names, 'readwrite');
+        tx.oncomplete = () => res(true);
+        tx.onerror = () => rej(tx.error || new Error('备份恢复事务失败'));
+        tx.onabort = () => rej(tx.error || new Error('备份恢复事务已回滚'));
+        try {
+          for (const name of names) {
+            const os = tx.objectStore(name);
+            os.clear();
+            for (const row of tables[name]) os.put(row);
+          }
+        } catch (error) {
+          // 例如遇到浏览器不能结构化保存的内容时，必须主动中止事务；
+          // 不能只让 Promise 报错却让前面排队的 clear 继续提交。
+          try { tx.abort(); } catch { /* 事务可能已自动中止 */ }
+          rej(error);
+        }
+      });
+    },
+
+    // 原子首位账号：单个 readwrite 事务覆盖「检查无有效账号 + 写入」。
+    // IndexedDB 对同一 object store 的读写事务跨连接/跨标签页串行化，后到的连接必然看到已写入账号。
+    async createFirstActiveUser(row) {
+      return new Promise((res, rej) => {
+        let outcome;
+        const tx = db.transaction(['user'], 'readwrite');
+        const os = tx.objectStore('user');
+        const req = os.getAll();
+        req.onerror = () => rej(req.error);
+        req.onsuccess = () => {
+          const rows = req.result || [];
+          if (rows.some((r) => !r.deleted)) { outcome = null; return; }
+          outcome = row.id;
+          const putReq = os.put(row);
+          putReq.onerror = () => rej(putReq.error);
+        };
+        tx.oncomplete = () => res(outcome === undefined ? null : outcome);
+        tx.onerror = () => rej(tx.error || new Error('事务失败'));
+        tx.onabort = () => rej(tx.error || new Error('事务已中止'));
+      });
     },
 
     async estimate() {
