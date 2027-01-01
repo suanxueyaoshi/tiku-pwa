@@ -21,6 +21,61 @@ export {
 
 const CONCEPT_CACHE = new Map();
 let rebuilding = null;
+const PENDING_KEY = 'searchIndexPending';
+
+async function readPendingItems() {
+  const row = await data.get('settings', PENDING_KEY).catch(() => null);
+  return Array.isArray(row?.items) ? row.items : [];
+}
+
+async function writePendingItems(items) {
+  const clean = (items ?? []).filter((x) => x && x.questionId);
+  const row = await data.get('settings', PENDING_KEY).catch(() => null);
+  if (!clean.length && !row) return;
+  await data.put('settings', { id: PENDING_KEY, items: clean, updatedAt: Date.now() });
+}
+
+/** 索引写入失败时先落一条待补记录；后续搜索/覆盖度检查会幂等重试，不能静默吞掉。 */
+export async function queuePendingIndex(questionId, action = 'upsert', reason = '') {
+  if (!questionId) return [];
+  const items = await readPendingItems();
+  const next = items.filter((x) => String(x.questionId) !== String(questionId));
+  next.push({
+    questionId: String(questionId),
+    action: action === 'remove' ? 'remove' : 'upsert',
+    reason: String(reason ?? '').slice(0, 300),
+    at: Date.now(),
+    attempts: 0,
+  });
+  await writePendingItems(next);
+  return next;
+}
+
+export async function pendingIndexItems() {
+  return readPendingItems();
+}
+
+async function clearPendingForId(questionId) {
+  const items = await readPendingItems();
+  if (!items.some((x) => String(x.questionId) === String(questionId))) return;
+  await writePendingItems(items.filter((x) => String(x.questionId) !== String(questionId)));
+}
+
+async function indexQuestionNow(q) {
+  if (!q?.id) return null;
+  const doc = buildIndexDoc(q, { conceptNames: await conceptNamesOf(q.conceptIds ?? []) });
+  doc.subjectDisplay = displaySubject(q.subject ?? '');
+  // 恢复题目/重建索引时必须显式清掉旧墓碑，否则 data.put 会沿用 deleted:true。
+  doc.deleted = false;
+  doc.deletedAt = null;
+  await data.put('searchDoc', doc);
+  return doc;
+}
+
+async function removeIndexNow(questionId) {
+  if (!questionId) return;
+  await data.put('searchDoc', { id: String(questionId), deleted: true });
+}
 
 async function conceptNamesOf(ids = []) {
   const out = [];
@@ -37,19 +92,61 @@ async function conceptNamesOf(ids = []) {
 
 /* ---------------- 写入：增量维护 ---------------- */
 
-/** 入库/改题时调用：写一条轻量索引文档（同一题目 id） */
+/** 入库/改题时调用：写一条轻量索引文档（同一题目 id）；失败会记录待补再抛出，不静默丢索引。 */
 export async function indexQuestion(q) {
   if (!q?.id) return null;
-  const doc = buildIndexDoc(q, { conceptNames: await conceptNamesOf(q.conceptIds ?? []) });
-  doc.subjectDisplay = displaySubject(q.subject ?? '');
-  await data.put('searchDoc', doc);
-  return doc;
+  try {
+    const doc = await indexQuestionNow(q);
+    await clearPendingForId(q.id).catch(() => {});
+    return doc;
+  } catch (error) {
+    await queuePendingIndex(q.id, 'upsert', error?.message ?? String(error)).catch(() => {});
+    throw error;
+  }
 }
 
-/** 删除题目时把索引标为已删（不物理删，避免覆盖度自检被反复触发） */
+/** 删除题目时把索引标为已删（不物理删，避免覆盖度自检被反复触发）；失败记录待补再抛出。 */
 export async function removeIndex(questionId) {
   if (!questionId) return;
-  await data.put('searchDoc', { id: String(questionId), deleted: true });
+  try {
+    await removeIndexNow(questionId);
+    await clearPendingForId(questionId).catch(() => {});
+  } catch (error) {
+    await queuePendingIndex(questionId, 'remove', error?.message ?? String(error)).catch(() => {});
+    throw error;
+  }
+}
+
+/** 幂等重试所有待补索引；返回修复数、剩余数以及失败明细（含题目 ID 与原因）。 */
+export async function flushPendingIndex() {
+  const items = await readPendingItems();
+  if (!items.length) return { repaired: 0, remaining: 0, failed: [] };
+  let repaired = 0;
+  const remaining = [];
+  const failed = [];
+  for (const item of items) {
+    try {
+      if (item.action === 'remove') {
+        await removeIndexNow(item.questionId);
+      } else {
+        const q = await data.get('question', item.questionId).catch(() => null);
+        if (q && !q.deleted) await indexQuestionNow(q);
+        else await removeIndexNow(item.questionId);
+      }
+      repaired += 1;
+    } catch (error) {
+      const next = {
+        ...item,
+        attempts: Number(item.attempts || 0) + 1,
+        lastError: String(error?.message ?? error).slice(0, 300),
+        lastAttemptAt: Date.now(),
+      };
+      remaining.push(next);
+      failed.push(next);
+    }
+  }
+  await writePendingItems(remaining).catch(() => {});
+  return { repaired, remaining: remaining.length, failed };
 }
 
 /** 建索引文档（纯计算部分可交给 Worker，浏览器里不卡主线程） */
@@ -90,33 +187,65 @@ function runWorker(jobs) {
   });
 }
 
-/** 覆盖度自检：题目数 > 索引数说明有旁路写入（导入/同步），后台补齐 */
+/** 覆盖度自检：先重试待补队列，再在题目数 > 索引数（旁路写入/导入/同步）时补齐。 */
 export async function ensureCoverage() {
   if (rebuilding) return rebuilding;
+  const flush = await flushPendingIndex().catch((error) => ({
+    repaired: 0, remaining: -1, failed: [{ questionId: '', reason: String(error?.message ?? error) }],
+  }));
   const [qn, sn] = await Promise.all([data.countRows('question'), data.countRows('searchDoc')]);
-  if (qn === null || sn === null || qn <= sn) return { ok: true, missing: 0 };
-  rebuilding = rebuildIndex().finally(() => { rebuilding = null; });
-  return rebuilding;
+  if (qn === null || sn === null) return { ok: flush.remaining === 0, missing: 0, pending: flush.remaining, flush };
+  if (qn > Math.max(0, sn)) {
+    rebuilding = rebuildIndex().finally(() => { rebuilding = null; });
+    return rebuilding;
+  }
+  if (flush.remaining !== 0) {
+    return { ok: false, missing: 0, pending: flush.remaining, flush };
+  }
+  return { ok: true, missing: 0, pending: 0, flush };
 }
 
-/** 全量重建（诊断页按钮 / 覆盖度自检用）：分批读、分批写，不进启动流程 */
+/** 全量重建（诊断页按钮 / 覆盖度自检用）：分批读、分批写，标掉已不存在题目的旧索引，不进启动流程 */
 export async function rebuildIndex({ chunk = 400, onProgress = null } = {}) {
   CONCEPT_CACHE.clear();
+  const questions = [];
   let offset = 0;
-  let done = 0;
   for (;;) {
-    const rows = await data.scan('question', { index: 'updatedAt', desc: false, offset, limit: chunk });
+    const rows = await data.scan('question', { index: 'updatedAt', desc: true, offset, limit: chunk });
     if (!rows.length) break;
-    const docs = await buildDocs(rows);
-    const byId = new Map(docs.map((d) => [d.id, d]));
+    questions.push(...rows);
+    offset += rows.length;
+    if (rows.length < chunk) break;
+  }
+  // 清掉已删除/已不存在的可见题目的残留索引，避免覆盖度计数正常但搜索结果指向旧题。
+  const alive = new Set(questions.map((q) => String(q.id)));
+  const docs = [];
+  let docOffset = 0;
+  for (;;) {
+    const rows = await data.scan('searchDoc', { index: 'updatedAt', desc: true, offset: docOffset, limit: chunk });
+    if (!rows.length) break;
+    docs.push(...rows);
+    docOffset += rows.length;
+    if (rows.length < chunk) break;
+  }
+  for (const old of docs) {
+    if (old && !old.deleted && !alive.has(String(old.id))) {
+      await data.put('searchDoc', { id: old.id, deleted: true });
+    }
+  }
+  let done = 0;
+  for (let i = 0; i < questions.length; i += chunk) {
+    const rows = questions.slice(i, i + chunk);
+    const built = await buildDocs(rows);
+    const byId = new Map(built.map((d) => [d.id, d]));
     for (const q of rows) {
       const d = byId.get(String(q.id));
-      if (d) await data.put('searchDoc', d);
+      if (d) await data.put('searchDoc', { ...d, deleted: false, deletedAt: null });
     }
-    offset += rows.length;
     done += rows.length;
     onProgress?.({ done });
   }
+  await writePendingItems([]).catch(() => {});
   return { ok: true, total: done };
 }
 
@@ -156,7 +285,13 @@ export function matchesDocFilters(doc, f = {}) {
  * 返回 null = 索引不可用/关键词无有效词，调用方应退回全量路径（保证零漏题）。
  */
 export async function candidateDocs({ keyword = '', filters = {}, limit = 100000, maxCandidates = 2000 } = {}) {
-  await ensureCoverage().catch(() => null);
+  const coverage = await ensureCoverage();
+  if (coverage && coverage.ok === false) {
+    const error = new Error('搜索索引仍有未同步记录，请先重试索引重建');
+    error.code = 'E_SEARCH_INDEX_PENDING';
+    error.pending = coverage.pending;
+    throw error;
+  }
   const k = normalize(keyword);
   const terms = k ? tokenize(keyword) : [];
   if (!terms.length && !/[\\^_{}]/.test(String(keyword ?? ''))) return null;  // 无有效检索词（空关键词/纯标点）：退回全量路径，零漏题
@@ -165,7 +300,8 @@ export async function candidateDocs({ keyword = '', filters = {}, limit = 100000
 
   let docs;
   if (terms.length || /[\\^_{}]/.test(String(keyword ?? ''))) {
-    const perTerm = await Promise.all(terms.map((t) => data.byIndex('searchDoc', 'terms', t, limit).catch(() => [])));
+    // 索引读取失败不再悄悄当成空结果；交给调用方退回完整题库路径，避免漏题却看似正常。
+    const perTerm = await Promise.all(terms.map((t) => data.byIndex('searchDoc', 'terms', t, limit)));
     // 高频词（命中超过全库 35%）在有多个词时跳过：BM25 的 idf 本来也会把它们压到近 0
     const highFreq = new Set();
     if (terms.length > 1 && sn > 20) {
@@ -190,11 +326,11 @@ export async function candidateDocs({ keyword = '', filters = {}, limit = 100000
       const canon = normalizeFormula(f);
       if (!canon) continue;
       const extra = [
-        ...(await data.byIndex('searchDoc', 'formulas', canon, limit).catch(() => [])),
+        ...(await data.byIndex('searchDoc', 'formulas', canon, limit)),
       ];
       // 子公式：搜 x^2 也能命中题干里的 x^{2}-4=0
       for (const tok of formulaTokens(canon)) {
-        extra.push(...(await data.byIndex('searchDoc', 'formulaTokens', tok, limit).catch(() => [])));
+        extra.push(...(await data.byIndex('searchDoc', 'formulaTokens', tok, limit)));
       }
       for (const d of extra) {
         if (!d?.id) continue;
