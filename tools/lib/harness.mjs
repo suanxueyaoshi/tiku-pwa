@@ -8,6 +8,7 @@
 import { createMemoryAdapter } from '../../src/modules/data/adapters/memory.js';
 import * as data from '../../src/modules/data/index.js';
 import * as auth from '../../src/modules/auth/index.js';
+import * as proof from '../../src/modules/proof/index.js';
 import { seedDemo } from '../fixtures-demo.mjs';
 
 export { data, auth };
@@ -42,6 +43,22 @@ export async function openFresh({ seed = true, login = null } = {}) {
 /** 可选：脚本末尾打印一行汇总，方便肉眼核对 */
 export function summary() {
   console.log(`\n共 ${passed + failed} 项：通过 ${passed}，失败 ${failed}`);
+}
+
+/**
+ * 测试用：模拟老师看到 E_APPROVAL_CONFIRM 风险提示后点“仍要入库”。
+ * 第一次调用保留真实闸门；确认回执原样带 fingerprint，不伪造、不自动确认。
+ */
+export async function approveWithTeacherConfirm(id, patch = {}, opts = {}) {
+  try {
+    return await proof.approve(id, patch, opts);
+  } catch (e) {
+    if (e.code !== 'E_APPROVAL_CONFIRM') throw e;
+    return proof.approve(id, patch, {
+      ...opts,
+      approval: { ...(e.approval ?? {}), confirmed: true, forced: false, reason: '' },
+    });
+  }
 }
 
 // 供脚本末尾 `console.log(\`通过 ${passed} 项\`)` 沿用旧写法（ESM live binding）

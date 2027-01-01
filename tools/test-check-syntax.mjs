@@ -14,7 +14,7 @@ async function test(name, fn) {
 
 const checkSrc = readFileSync(new URL('../tools/check.mjs', import.meta.url), 'utf8');
 const syntaxSrc = readFileSync(new URL('../tools/check-syntax.mjs', import.meta.url), 'utf8');
-const ciSrc = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8');
+const ciSrc = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
 console.log('\n跨平台语法检查\n');
 
@@ -32,10 +32,15 @@ await test('新脚本是纯 Node，覆盖 src / tools / server/src', () => {
   assert.ok(!/spawn\([^)]*['"]powershell/.test(syntaxSrc), '脚本本体不该启动 powershell');
 });
 
-await test('CI 里没有任何 Windows 专有命令', () => {
-  assert.ok(!/powershell|\.ps1|\.cmd/.test(ciSrc), 'CI 里还有 Windows 命令');
-  assert.match(ciSrc, /runs-on: ubuntu-latest/);
-  assert.match(ciSrc, /node tools\/check\.mjs/);
+await test('Linux 主检查保持跨平台，Windows 专项脚本独立运行', () => {
+  const checkStart = ciSrc.indexOf('  check:\n');
+  const checkEnd = ciSrc.indexOf('\n  ui-flow-windows:', checkStart);
+  assert.ok(checkStart >= 0 && checkEnd > checkStart, '无法定位 Linux check job');
+  const linuxJob = ciSrc.slice(checkStart, checkEnd);
+  assert.ok(!/powershell|\.ps1|\.cmd/.test(linuxJob), 'Linux check job 不应调用 Windows 专有命令');
+  assert.match(linuxJob, /runs-on: ubuntu-latest/);
+  assert.match(linuxJob, /node tools\/check\.mjs/);
+  assert.match(ciSrc, /local-discovery-windows:[\s\S]*?runs-on: windows-latest[\s\S]*?test-windows-local-discovery\.ps1/);
 });
 
 await test('实跑语法检查：全库通过', () => {

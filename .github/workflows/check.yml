@@ -9,13 +9,38 @@ jobs:
         with:
           node-version: '22'
       - run: node tools/lint.mjs
+      - run: node tools/release-artifact-integrity.test.mjs
       # 先真实构建，再跑含全库检查的 check.mjs：audit-all 要求 dist/ 存在。
       - run: node tools/build-dist.mjs
       - run: node tools/check.mjs --layer=cloud
+      - run: node tools/local-data-preflight.test.mjs
+      # 各专项 PR 只运行分支中实际存在的专项测试；联合集成分支存在两组文件时会自动运行两组。
+      - name: Check local data inventory syntax (when included)
+        if: ${{ hashFiles('tools/local-data-inventory.mjs') != '' }}
+        run: node --check tools/local-data-inventory.mjs
+      - name: Test local data inventory (when included)
+        if: ${{ hashFiles('tools/local-data-inventory.mjs') != '' && hashFiles('tools/test-local-data-inventory.mjs') != '' }}
+        run: node tools/test-local-data-inventory.mjs
+      - run: node tools/launch-pwa-safe.test.mjs
+      - run: node tools/launch-pwa-safe.e2e.test.mjs
+      - run: node --check tools/launch-pwa-safe.mjs
+      - run: node --check tools/dev-server.mjs
       - run: node tools/test-sw-version.mjs
+      - run: node tools/test-figure-boxes-ambiguous-layout.mjs
+      - run: node tools/test-layout-details-figures.mjs
+      - run: node tools/test-subject-detect-math-latex.mjs
+      - run: node tools/test-legacy-import-errors.mjs
+      - run: node tools/test-pdf-vector-boxes.mjs
+      - run: node tools/test-source-mapping.mjs
       - run: node --check server/src/app.js
       - run: node --check server/src/store.js
       - run: cd server && npm ci && npm run test:schema
+      - name: Check runtime diagnostics syntax (when included)
+        if: ${{ hashFiles('server/src/routes/diag.js', 'tools/diag-runtime.mjs') != '' }}
+        run: node --check server/src/routes/diag.js && node --check tools/diag-runtime.mjs
+      - name: Test runtime diagnostics (when included)
+        if: ${{ hashFiles('server/src/routes/diag.js') != '' && hashFiles('tools/diag-runtime.mjs') != '' && hashFiles('tools/test-runtime-diag.mjs') != '' }}
+        run: node tools/test-runtime-diag.mjs
       - run: cd server && npm run test:smoke
       - run: cd server && npm run test:security
       - run: cd server && npm run test:pglite
@@ -47,6 +72,9 @@ jobs:
       - name: Run Windows Edge UI flow
         working-directory: server
         run: npm run test:ui-flow
+      - name: Run isolated local acceptance (synthetic only)
+        working-directory: .
+        run: node tools/local-acceptance/browser-runner.mjs
       - name: Cleanup services and temp data
         if: always()
         shell: pwsh
@@ -58,3 +86,43 @@ jobs:
           }
           Get-ChildItem $env:TEMP -Filter 'tiku-ui-flow-*' -Directory -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  safe-launcher-windows:
+    # 独立验证实验性启动器在 Windows 上的只读预检与端口保护；只使用 CI 临时合成数据。
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run synthetic safe-launcher tests
+        run: node tools/launch-pwa-safe.test.mjs
+      - name: Verify launcher syntax
+        run: node --check tools/launch-pwa-safe.mjs
+      - name: Run synthetic end-to-end startup test
+        run: node tools/launch-pwa-safe.e2e.test.mjs
+
+
+  local-discovery-windows:
+    # 只验证本机环境发现脚本；测试仅使用 CI 临时合成目录，不接触真实用户数据。
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run synthetic Windows local discovery test
+        if: ${{ hashFiles('tools/test-windows-local-discovery.ps1') != '' }}
+        shell: pwsh
+        run: ./tools/test-windows-local-discovery.ps1
+      - name: Parse discovery script
+        if: ${{ hashFiles('tools/windows-local-discovery.ps1') != '' && hashFiles('tools/test-windows-local-discovery.ps1') != '' }}
+        shell: pwsh
+        run: |
+          $files = @('tools/windows-local-discovery.ps1','tools/test-windows-local-discovery.ps1')
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          }

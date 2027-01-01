@@ -52,6 +52,17 @@ await test('挂靠关系：材料组首题 lead，其余 child；blankNo 连续�
   assert.equal(byNo['46'].materialRole, 'lead', '填空首题 lead');
 });
 
+await test('英语题目原文区间统一为 0-based 闭区间且不越界', () => {
+  assert.ok(Array.isArray(res.lines) && res.lines.length > 0, '切题结果应保留原文行');
+  for (const q of res.questions) {
+    assert.ok(Number.isInteger(q.lineStart) && q.lineStart >= 0, '第 ' + q.no + ' 题 lineStart 无效');
+    assert.ok(Number.isInteger(q.lineEnd) && q.lineEnd >= q.lineStart, '第 ' + q.no + ' 题 lineEnd 无效');
+    assert.ok(q.lineEnd < res.lines.length, '第 ' + q.no + ' 题 lineEnd 越过最后一行');
+  }
+  const writing = res.questions.find((q) => q.type === 'writing');
+  assert.equal(writing.lineEnd, res.lines.length - 1, '末尾书面表达应覆盖到原文最后一行，不能多出一行');
+});
+
 await test('书面表达单题、无选项、不误判成阅读/填空', () => {
   const w = res.questions.find((q) => q.type === 'writing');
   assert.ok(w, '应有一道 writing');

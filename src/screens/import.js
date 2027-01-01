@@ -353,7 +353,7 @@ export async function render(el) {
       <p class="hint" style="margin:8px 0 0">可以只重导这几页，不用整卷重来；也可以拍照后在「其他导入方式 → 手动新建题目」补录。</p>
     </div>`;
   };
-  const wireFailedRetry = (out, failed = [], fileName = '') => {
+  const wireFailedRetry = (out, failed = [], fileName = '', sourceDocId = '') => {
     const btn = out.querySelector('[data-retry-failed]');
     if (!btn) return;
     btn.addEventListener('click', async () => {
@@ -366,6 +366,7 @@ export async function render(el) {
         const r = await importer.importPageImages(pages, {
           source: `失败页重导 · ${fileName}`,
           subject: el.querySelector('[data-import-subject]')?.value || 'auto',
+          sourceDocId,
           onProgress: (msg) => { if (btn.isConnected) btn.textContent = msg; },
         });
         const left = Array.isArray(r.failedPages) ? r.failedPages.length : 0;
@@ -1102,6 +1103,9 @@ export async function render(el) {
             stem: '（图片题，待手动录入）',
             images: r.image ? [r.image] : [],
             source: `手动补录 · ${file.name}`,
+            sourceDocId: r.sourceDocId || '',
+            page: Number(r.page) || 1,
+            pageEnd: Number(r.page) || 1,
             sourceText: '自动识别失败，保留原图，等待老师手动录入。',
           }]);
           toast('已存为待录入草稿，去「校对」补题干', 6000);
@@ -1292,7 +1296,7 @@ export async function render(el) {
             ${r.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}
           </ul>
         </div>` : ''}`;
-      wireFailedRetry(out, failed, file.name);
+      wireFailedRetry(out, failed, file.name, r.sourceDocId);
       out.querySelector('[data-go-proof-2]').addEventListener('click', () => goScreen('proof'));
       out.querySelector('[data-pdf-retry]')?.addEventListener('click', () => retryAsImage(file));
       await refreshStats();
@@ -1328,7 +1332,7 @@ export async function render(el) {
         ? '<p class="hint" style="margin:8px 0 0">识别服务没连上。检查网络和设置页的云端 AI 连接，再试一次；Word/PDF 有文字层的不用模型。</p>'
         : '';
       out.innerHTML = `<span class="badge bad"><span class="dot bad"></span>${esc(humanError(err, '导入失败'))}</span>${hint}${failedPagesHtml(err.failedPages)}`;
-      wireFailedRetry(out, err.failedPages ?? [], file.name);
+      wireFailedRetry(out, err.failedPages ?? [], file.name, err.sourceDocId || '');
     }
   });
 
@@ -1449,8 +1453,16 @@ export async function render(el) {
         </div>` : '';
       const healthDetail = health ? `<div class="hint" style="margin:4px 0 0;font-size:var(--f-xs);color:var(--ink-3)">${esc(health.advice || '')}</div>` : '';
 
+      const paperBoundaryHtml = Array.isArray(split.paperBoundaries) && split.paperBoundaries.length
+        ? `<div class="intake-warn" role="alert" style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--warn);border-radius:9px">
+            <b>发现疑似多套试卷（${split.paperBoundaries.length} 处边界）</b>
+            <div style="margin-top:4px">全部题目都会保留，并按卷册分别进入待校对批次。请先核对每套试卷的范围；答案表若没有卷册标识，不会自动猜答案归属。</div>
+            <ul style="margin:6px 0 0;padding-left:20px">${split.paperBoundaries.map((b) => `<li>${esc(b.title)}（上一题 ${esc(b.previousQuestionNo || '—')} 后开始；新卷首题行 ${Number(b.firstQuestionLine) + 1}）</li>`).join('')}</ul>
+          </div>`
+        : '';
       const overview = `<div class="split-overview" style="border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:10px;background:var(--line-soft)">
         ${healthHtml}
+        ${paperBoundaryHtml}
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
           <span class="badge ok">共 ${parsed.length} 题</span>
           <span class="badge">答案命中 ${withAnswer}/${parsed.length}</span>
@@ -1530,7 +1542,7 @@ export async function render(el) {
       });
       await refreshStats();
       const subjectWarn = (res.warnings ?? []).filter((w) => /学科|未分类/.test(w));
-      toast(`已生成 ${res.created} 条草稿 → 去「校对」逐题确认${subjectWarn.length ? '。' + subjectWarn.join('；') : ''}`, 7000);
+      toast(`已生成 ${res.created} 条草稿 → 去「校对」逐题确认${split.paperBoundaries?.length ? '。注意：检测到多套试卷，当前仍在同一批次，请先分卷核对' : ''}${subjectWarn.length ? '。' + subjectWarn.join('；') : ''}`, 9000);
     } catch (err) { toastError(err); }
   });
 

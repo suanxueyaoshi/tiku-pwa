@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "purpose": "只收录可公开进 CI 的确定性合成回归场景；本机标准测试样本库与任何真实试卷不复制进仓库。",
+  "cases": [
+    { "id": "CI-FIG-001", "synthetic": true, "scenario": "相邻两题图片归属歧义，必须保留未归属状态并阻止候选题自动通过", "test": "test-image-figures.mjs", "fixture": "tools/fixtures/synthetic/figure-ocr.md" },
+    { "id": "CI-DOCX-001", "synthetic": true, "scenario": "DOCX 图片/公式 rId 缺失或目标文件断链，必须产生可观测提示", "test": "test-docx-audit.mjs" },
+    { "id": "CI-DOCX-002", "synthetic": true, "scenario": "DOCX 显式分页符进入页标记，供跨页切题与原页回查", "test": "test-docx-audit.mjs" },
+    { "id": "CI-XLSX-001", "synthetic": true, "scenario": "真实 OOXML XLSX 工作簿解析、列映射与题目转换", "test": "test-xlsx-real.mjs" },
+    { "id": "CI-PAGE-001", "synthetic": true, "scenario": "跨页题干与选择题选项续接的保守判定", "test": "test-cross-page.mjs" }
+  ]
+}

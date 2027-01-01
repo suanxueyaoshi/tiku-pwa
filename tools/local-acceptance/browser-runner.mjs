@@ -109,7 +109,17 @@ async function ensureTeacherSession() {
   if (!ok) throw new Error('temporary teacher/admin session is not active');
 }
 async function pendingDrafts() {
-  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, no:d.no, stem:d.stem, sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
+  return cdp.evaluate("(async () => { const p = await import('/src/modules/proof/index.js'); return (await p.list()).map(d => ({ id:d.id, no:d.no, stem:d.stem, options:d.options || [], answer:d.answer || '', solution:d.solution || '', sourceDocId:d.sourceDocId || '', figureConflict:!!d.figureConflict, details:d.figureConflictDetails || [], status:d.status })); })()");
+}
+
+async function clickDraftThumb(draftId) {
+  await waitFor(
+    () => cdp.evaluate("Boolean(document.querySelector('[data-thumb-strip] [data-draft-id]'))"),
+    'rendered draft thumbnails',
+  );
+  const clicked = await cdp.evaluate("(() => { const id=" + JSON.stringify(String(draftId)) +
+    "; const b=[...document.querySelectorAll('[data-thumb-strip] [data-draft-id]')].find(x => x.dataset.draftId === id); if(!b) return false; b.click(); return true; })()");
+  if (!clicked) throw new Error('draft thumbnail not found for id=' + draftId);
 }
 async function offlineDraftRows() {
   return cdp.evaluate("(async () => { const db=await new Promise((resolve,reject)=>{ const r=indexedDB.open('tiku'); r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); }); try { return await new Promise((resolve,reject)=>{ const tx=db.transaction(['draft'],'readonly'); const q=tx.objectStore('draft').getAll(); q.onsuccess=()=>resolve(q.result.map(d=>({stem:d.stem,status:d.status}))); q.onerror=()=>reject(q.error); }); } finally { db.close(); } })()");
@@ -215,12 +225,14 @@ try {
   rows = await pendingDrafts();
   const docxIndex = rows.findIndex((d) => d.id === docxDraft.id);
   if (docxIndex < 0) throw new Error('DOCX draft disappeared before original preview');
-  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
-  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; return {pages:r.querySelectorAll('section.docx').length,images:r.querySelectorAll('img').length,tables:r.querySelectorAll('table').length,math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
+  await clickDraftThumb(docxDraft.id);
+  const richDocx = await waitFor(() => cdp.evaluate("(() => { const r=document.querySelector('[data-docx-original-preview]'); if(!r) return null; const pages=r.querySelectorAll('section.docx').length; if(pages < 2) return null; return {pages,images:r.querySelectorAll('img').length,loadedImages:[...r.querySelectorAll('img')].filter(i=>i.complete&&i.naturalWidth>0).length,tables:r.querySelectorAll('table').length,tableText:r.innerText.includes('LOCAL_DOCX_TABLE_TOKEN'),math:r.querySelectorAll('math').length,formulaText:r.innerText.includes('x+1=3'),crossPageText:r.innerText.includes('LOCAL_DOCX_CROSS_PAGE_TOKEN')}; })()"),
     'rich DOCX original page preview');
-  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.tables < 1 || richDocx.math < 1 || !richDocx.formulaText || !richDocx.tableText || !richDocx.crossPageText) {
+  if (richDocx.pages !== 2 || richDocx.images < 1 || richDocx.loadedImages < 1 || richDocx.tables < 1 || !richDocx.tableText || richDocx.math < 1 || !richDocx.formulaText || !richDocx.crossPageText) {
     throw new Error('DOCX original preview missed page/image/table/formula content: ' + JSON.stringify(richDocx));
   }
+  const docxOriginalIntegrity = await cdp.evaluate("(() => { const p=document.querySelector('[data-original-source-panel]'); return Boolean(p?.querySelector('a[download][href^=\"data:\"]')) && !p?.querySelector('[contenteditable=\"true\"],textarea,input'); })()");
+  if (!docxOriginalIntegrity) throw new Error('DOCX original pane download link or read-only boundary is missing');
   const docxMarks = await cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark').length");
   if (docxMarks !== 2) throw new Error('DOCX preview did not expose both original page markers');
   const initialDocxMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
@@ -230,12 +242,26 @@ try {
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[0]?.click(); })()");
   const docxMapping = `(async () => { const p=await import('/src/modules/proof/index.js'); const d=await p.get(${JSON.stringify(docxDraft.id)}); return {pages:d.sourcePages || [],status:d.sourceMappingStatus}; })()`;
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1)), 'first DOCX page mapping save');
+  await waitFor(() => cdp.evaluate("[...document.querySelectorAll('[data-source-mapping-badge]')].length > 0 && [...document.querySelectorAll('[data-source-mapping-badge]')].every(b => b.textContent.trim() === '老师已确认位置')"), 'all DOCX source mapping badges synchronize');
   await cdp.evaluate("(() => { const b=document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark'); b[1]?.click(); })()");
   await waitFor(() => cdp.evaluate(docxMapping).then((v) => v.status === 'teacher-confirmed' && v.pages.includes(1) && v.pages.includes(2)), 'cross-page DOCX mapping save');
+  const originalImmutable = await cdp.evaluate(`(async () => {
+    const data=await import('/src/modules/data/index.js');
+    const p=await import('/src/modules/proof/index.js');
+    const source=await data.get('sourceDoc', ${JSON.stringify(docxDraft.sourceDocId)});
+    const before=source.dataUrl;
+    const draft=await p.get(${JSON.stringify(docxDraft.id)});
+    const oldStem=draft.stem;
+    await p.update(draft.id,{stem:oldStem+' [右栏编辑隔离验收]'});
+    const after=(await data.get('sourceDoc', ${JSON.stringify(docxDraft.sourceDocId)})).dataUrl;
+    await p.update(draft.id,{stem:oldStem});
+    return before === after;
+  })()`);
+  if (!originalImmutable) throw new Error('editing the right-hand draft changed the original DOCX source record');
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after DOCX reload');
   const docxIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
-  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(docxIndexAfterReload)) + "]'); if(!b) return false; b.click(); return true; })()");
+  await clickDraftThumb(docxDraft.id);
   await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'DOCX original preview after reload');
   const restoredDocx = await cdp.evaluate(docxMapping);
   const restoredMarks = await cdp.evaluate("Array.from(document.querySelectorAll('[data-docx-original-preview] .pu-docx-page-mark')).map(b=>b.textContent.trim())");
@@ -279,11 +305,13 @@ try {
   rows = await pendingDrafts();
   const pdfIndex = rows.findIndex((d) => d.id === pdfDraftId);
   if (pdfIndex < 0) throw new Error('synthetic PDF draft is missing from review queue');
-  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(pdfIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
+  await clickDraftThumb(pdfDraftId);
   const pageOptions = await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.options.length || 0"), 'PDF original page selector');
   if (pageOptions !== 2) throw new Error('PDF original page selector did not expose all pages: ' + pageOptions);
   await cdp.evaluate("(() => { const s=document.querySelector('[data-original-page-picker]'); s.value='2'; s.dispatchEvent(new Event('change',{bubbles:true})); })()");
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.isConnected"), 'PDF page 2 original render');
+  const pdfOriginalIntegrity = await cdp.evaluate("(() => { const p=document.querySelector('[data-original-source-panel]'); return Boolean(p?.querySelector('a[download][href^=\"data:\"]')) && !p?.querySelector('[contenteditable=\"true\"],textarea,input'); })()");
+  if (!pdfOriginalIntegrity) throw new Error('PDF original pane download link or read-only boundary is missing');
   const initialPdfMark = await cdp.evaluate("document.querySelector('[data-original-page-mark=\"2\"]')?.textContent.trim()");
   if (!initialPdfMark?.includes('标记为本题原页')) throw new Error('unconfirmed PDF page guess was shown as confirmed');
   await click('[data-original-page-mark="2"]');
@@ -292,7 +320,7 @@ try {
   await cdp.send('Page.reload');
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'review screen after PDF reload');
   const pdfIndexAfterReload = (await pendingDrafts()).findIndex((d) => d.id === pdfDraftId);
-  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(pdfIndexAfterReload)) + "]'); if(!b) return false; b.click(); return true; })()");
+  await clickDraftThumb(pdfDraftId);
   await waitFor(() => cdp.evaluate("document.querySelector('[data-original-page-picker]')?.value === '2'"), 'PDF confirmed page after reload');
   pass('PDF original source: all-page navigation, manual page confirmation and reload persistence');
 
@@ -304,7 +332,7 @@ try {
   await waitFor(() => cdp.evaluate("Boolean(document.querySelector('.app') && document.querySelector('[data-main]'))"), 'reopened review screen', 45000);
   rows = await pendingDrafts();
   for (const token of ['LOCAL_IMAGE_AMBIGUITY_TOKEN_A', 'LOCAL_DOCX_ACCEPTANCE_TOKEN', 'LOCAL_DOCX_CROSS_PAGE_TOKEN', 'LOCAL_XLSX_ACCEPTANCE_TOKEN', 'LOCAL_PDF_SOURCE_NAV_TOKEN']) {
-    if (!rows.some((d) => String(d.stem).includes(token))) throw new Error('draft did not survive reload: ' + token);
+    if (!rows.some((d) => [d.stem, ...(d.options || []), d.answer, d.solution].join(' ').includes(token))) throw new Error('draft did not survive reload: ' + token);
   }
   pass('IndexedDB draft persistence across page reload');
 
@@ -325,7 +353,7 @@ try {
     if (!offlineRows.some((d) => String(d.stem).includes(token))) throw new Error('offline IndexedDB recovery lost draft: ' + token);
   }
   const offlineDocxIndex = (await pendingDrafts()).findIndex((d) => d.id === docxDraft.id);
-  await cdp.evaluate("(() => { const b=document.querySelector('[data-thumb=" + JSON.stringify(String(offlineDocxIndex)) + "]'); if(!b) return false; b.click(); return true; })()");
+  await clickDraftThumb(docxDraft.id);
   await waitFor(() => cdp.evaluate("document.querySelectorAll('[data-docx-original-preview] section.docx').length === 2"), 'offline DOCX original preview from cached vendor files', 45000);
   pass('service-worker offline reload, IndexedDB recovery and offline Word original preview');
 

@@ -15,6 +15,8 @@
 //                      tableIdxs, imageIdxs, questionNos, lineStart }]
 // ---------------------------------------------------------------------------
 
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
+
 /* ---------------- 行级正则 ---------------- */
 
 const NUM_LINE = /^(\d{1,3})\s*[.、．)）]\s*(?!\d)(.*)$/;
@@ -41,6 +43,7 @@ const NOISE = [
   /^(姓名|班级|学号|考号|准考证号)\s*[:：_]/,
   /^[\d\s]+$/,
 ];
+
 
 /** 后置材料题：题干说"概括下面这则材料 / 下面是…总结"，材料跟在题后面 */
 const REAR_MAT = /下面这[则段篇个]?\s*的?(材料|文字|总结|图表|表格|语段|邮件|书信|通知|启事)|下面是.{0,24}?(总结|材料|信件|邮件|通知|启事|广告)/;
@@ -210,6 +213,7 @@ export function splitPaperChinese(rawText) {
   let ansTarget = null;     // 答案当前归属的题号
   let solTarget = null;     // 解析当前归属的题号
   let lastNo = 0;
+  const paperBoundaries = [];
 
   const ansMap = new Map(); // 题号 → 答案行数组
   const solMap = new Map(); // 题号 → 解析行数组
@@ -321,6 +325,21 @@ export function splitPaperChinese(rawText) {
 
   for (let lineNo = 0; lineNo < lines.length; lineNo += 1) {
     const raw = lines[lineNo];
+    // 严格识别汇编新卷：先截断上一题，再重置题号状态，避免卷名污染题干。
+    const boundary = sawNumber ? findNextPaperBoundary(lines, lineNo) : null;
+    if (boundary) {
+      const previousQuestionNo = String(cur?.no ?? questions.at(-1)?.no ?? '');
+      closeQuestion();
+      sealMaterial();
+      mode = null;
+      activeMat = null;
+      part = '';
+      sectionNo = '';
+      lastNo = 0;
+      paperBoundaries.push({ ...boundary, previousQuestionNo });
+      lineNo = boundary.titleEndLine;
+      continue;
+    }
     const marks = (raw.match(/\[\[(?:IMG|TBL):\d+\]\]/g) ?? []).join('');
     const bare = marks ? raw.replace(/\[\[(?:IMG|TBL):\d+\]\]/g, '').trim() : raw;
     if (cur) cur.lineEnd = lineNo;
@@ -492,14 +511,18 @@ export function splitPaperChinese(rawText) {
   }
 
   // ---------- 组装：答案 / 解析回填 ----------
-  for (const q of questions) {
-    q.answer = normalizeAnswerCn((ansMap.get(Number(q.no)) ?? []).join('\n'));
-    q.solution = (solMap.get(Number(q.no)) ?? []).join('\n').trim();
-    // 作文（D4）：例文不是答案 → 挪进解析的【例文】块
-    if (q.type === 'essay' && q.answer) {
-      const sample = q.answer.replace(/^例文[:：]?\s*\n?/, '').trim();
-      q.solution = ['【例文】', sample, q.solution].filter(Boolean).join('\n');
-      q.answer = '';
+  // 汇编多卷的集中答案区若没有逐卷标识，单凭题号无法判断属于哪一卷。
+  // 宁可留空让老师按卷补，也不能把甲卷第 1 题答案填到乙卷第 1 题。
+  if (!paperBoundaries.length) {
+    for (const q of questions) {
+      q.answer = normalizeAnswerCn((ansMap.get(Number(q.no)) ?? []).join('\n'));
+      q.solution = (solMap.get(Number(q.no)) ?? []).join('\n').trim();
+      // 作文（D4）：例文不是答案 → 挪进解析的【例文】块
+      if (q.type === 'essay' && q.answer) {
+        const sample = q.answer.replace(/^例文[:：]?\s*\n?/, '').trim();
+        q.solution = ['【例文】', sample, q.solution].filter(Boolean).join('\n');
+        q.answer = '';
+      }
     }
   }
   // 大题只有一道题且只给了总分（"六、本大题45分"）→ 总分就是这题的分（R6）
@@ -546,11 +569,25 @@ export function splitPaperChinese(rawText) {
   }
 
   // ---------- 卷名 ----------
-  const titleCandidate = preamble.find((l) => l.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评)/.test(l));
-  title = titleCandidate ?? (preamble[0]?.slice(0, 40) ?? '');
+  const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评)/.test(cleanPaperTitle(l)));
+  title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(lines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
+  }
 
   // ---------- 体检报告 ----------
   const warnings = [];
+  if (paperBoundaries.length) {
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次`);
+    warnings.push('语文汇编的集中答案/解析没有可靠的逐卷标识，已暂停按重复题号自动回填，避免答案串卷；请在各卷批次内分别补充答案和解析。');
+  }
   const nos = questions.map((q) => Number(q.no)).filter((n) => Number.isFinite(n) && n > 0);
   if (nos.length) {
     const max = Math.max(...nos);
@@ -579,7 +616,24 @@ export function splitPaperChinese(rawText) {
     }
   }
 
-  return { title, questions, materialGroups, lines, warnings };
+  // 专用语文切题器也要把原文页标记落实到每道题；不能依赖过滤空行前的旧行号。
+  const pageAt = (at) => {
+    let page = null;
+    for (let i = 0; i <= Math.min(Number(at) || 0, lines.length - 1); i += 1) {
+      const mark = /^\[\[PAGE:(\d+)\]\]$/.exec(String(lines[i] ?? '').trim());
+      if (mark) page = Number(mark[1]);
+    }
+    return page;
+  };
+  for (const q of questions) {
+    const start = Math.max(0, Number(q.lineStart) || 0);
+    let end = Math.min(lines.length - 1, Number(q.lineEnd ?? start));
+    while (end > start && /^\[\[PAGE:\d+\]\]$/.test(String(lines[end] ?? '').trim())) end -= 1;
+    q.page = pageAt(start);
+    q.pageEnd = pageAt(end) ?? q.page;
+  }
+
+  return { title, questions, materialGroups, lines, warnings, paperBoundaries };
 }
 
 /** 实测用：drop 统计（散行丢弃计数）。splitPaperChinese 每次调用开头会重置，

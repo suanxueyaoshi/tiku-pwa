@@ -222,6 +222,7 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
 
   const pages = [];
   const images = [];
+  const vectorBoxes = [];
   const tableImages = [];
   const tableList = [];
   let charCount = 0;
@@ -368,8 +369,9 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
           });
         }
       }
-      let boxes = [...found.images];
-      if (vectors) boxes.push(...pickVectorFigures(found.vectors, [...found.images, ...found.tables]));
+      const selectedVectors = vectors ? pickVectorFigures(found.vectors, [...found.images, ...found.tables]) : [];
+      vectorBoxes.push(...selectedVectors.map((box) => ({ ...box, page: p })));
+      let boxes = [...found.images, ...selectedVectors];
       const tableImgs = await cropBoxes(page, viewport, imageTables);
       tableImages.push(...tableImgs.map((im) => im.dataUrl));
       pageImgs = [...await cropBoxes(page, viewport, boxes), ...tableImgs];
@@ -495,7 +497,7 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
   }
   return {
     text: cleaned.join('\n'), pages: numPages, pageStarts, pageTexts: cleanedPages.map((x) => x.join('\n')),
-    hasText: charCount > 50, images, tableImages, tables: tableList, pageLayout: pages,
+    hasText: charCount > 50, images, vectorBoxes, tableImages, tables: tableList, pageLayout: pages,
     tableMerge,
   };
 }
@@ -528,6 +530,24 @@ export async function renderPdfPage(bytes, pageNo = 1, { scale = 2 } = {}) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
     return canvas.toDataURL('image/png');
+  } finally {
+    await doc.destroy();
+  }
+}
+
+/** 读取 PDF 总页数而不逐页生成图片；供原件页选择器显示完整页码范围。 */
+export async function pdfPageCount(bytes) {
+  if (typeof document === 'undefined') throw new Error('这个功能只能在浏览器里用（需要 canvas）');
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({
+    data: copyPdfBytes(bytes),
+    isEvalSupported: false,
+    cMapUrl: vendorUrl('cmaps/'),
+    cMapPacked: true,
+    standardFontDataUrl: vendorUrl('standard_fonts/'),
+  }).promise;
+  try {
+    return doc.numPages;
   } finally {
     await doc.destroy();
   }

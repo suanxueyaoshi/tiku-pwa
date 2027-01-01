@@ -7,6 +7,7 @@ import { askPrompt, askChoice } from '../ui/ask.js';
 import { confirmAction, toastError } from '../ui/action.js';
 import { humanError } from '../ui/errors.js';
 import { proofToolbar } from './proof/toolbar.js';
+import { parseBatchAnswerText, matchPendingBatchAnswers } from '../modules/proof/batch-answers.js';
 import * as proof from '../modules/proof/index.js';
 import * as chapter from '../modules/bank/chapter.js';
 import { chapterOptionsHtml } from './bank/chapter-ui.js';
@@ -25,6 +26,7 @@ import { openFormulaSourceEditor } from './proof/formula-source-editor.js';
 import { filterDrafts, sortByPaperOrder, sortByRisk, withRiskScores } from '../modules/proof/nav.js';
 import { riskScoreOf } from '../modules/proof/approval.js';
 import { pageSpanOf } from '../modules/proof/cross-page.js';
+import { sourceMappingOf } from '../modules/proof/source-mapping.js';
 import * as data from '../modules/data/index.js';
 import { inferAll } from '../modules/importer/meta.js';
 import * as renderMod from '../modules/render/index.js';
@@ -41,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -69,17 +71,63 @@ const hasSourceDocument = (d) => Boolean(
 );
 
 const state = {
-  viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, bulk: false, issues: new Map(),
+  viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, batchFilterId: null, bulk: false, issues: new Map(),
   typeFilter: '', cropTried: new Set(), cropLoading: new Set(), memory: null,
   // P0-2 异常优先：默认风险优先，但只是排序——不隐藏任何题。
   sortMode: 'risk', riskFilter: 'all',
 };
 let keyHandler = null;
+// 批量快速过的单题入库：和单题精修一样，遇到审批/查重闸门必须老师逐条确认，
+// 不允许批量流程自动确认低可信度题，也不允许绕过硬阻断。
+async function approveBulkWithGate(d, patch) {
+  let approval = null;
+  let forceDup = false;
+  for (let round = 0; round < 4; round += 1) {
+    try {
+      return await proof.approve(d.id, patch, { force: forceDup, approval });
+    } catch (err) {
+      if (err.code === 'E_APPROVAL_BLOCKED') {
+        const detail = (err.blockers ?? []).map((x) => `· ${x.msg}`).join('\n');
+        await confirmAction(
+          `这道题不能入库：\n${detail || err.message}\n\n请回原页补好证据（看原页 / 重新切图）再确认。`,
+          { title: '缺原页证据 · 已拦下', okText: '知道了' },
+        );
+        return null;
+      }
+      if (err.code === 'E_APPROVAL_CONFIRM') {
+        const detail = (err.warnings ?? []).map((x) => `· ${x.msg}`).join('\n')
+          || String(err.message ?? '').split('；').map((x) => `· ${x}`).join('\n');
+        const ok = await confirmAction(
+          `自动检查发现这几处疑点：\n${detail}\n\n` +
+          '批量入库同样要逐题确认。要现在入库吗？\n点“取消”= 不入库，回去再核。',
+          { title: '有疑点 · 二次确认', okText: '仍要入库' },
+        );
+        if (!ok) return null;
+        approval = { ...(err.approval ?? {}), confirmed: true, forced: false, reason: '' };
+        continue;
+      }
+      if (err.code === 'E_DUPLICATE_CONFIRM') {
+        const m = err.check?.matches?.[0];
+        const dupOk = await confirmAction(
+          `发现几乎一样的题（${m?.score ?? 0}%）：\n\n` +
+          `${String(m?.stem ?? '').slice(0, 240)}\n\n` +
+          '确定还要入库吗？\n点“取消”= 不入库，保留待校对。',
+        );
+        if (!dupOk) return null;
+        forceDup = true;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('确认流程没走完，题没入库');
+}
 // 即时改题：每道题打开时存一份识别原值快照（还原用）+ 当前聚焦的原文行号。
 // 快照按 id 存，切题回来还是同一份；入库/跳过时清掉，避免攒垃圾。
 const fieldOriginals = new Map();
 
-export async function render(el) {
+export async function render(el, ctx = {}) {
+  state.batchFilterId = ctx?.batchId ? String(ctx.batchId) : null;
   const s = await auth.session();
   if (!s) { await goScreen('login'); return; }
   state.chapters = await chapter.list().catch(() => []);
@@ -93,26 +141,32 @@ export async function render(el) {
 
   // ① 批量填答案：贴「1 B」这样的行
   el.querySelector('[data-batch-answer]')?.addEventListener('click', async () => {
-    const pending = await proof.list({ status: 'pending' });
+    const pendingRows = await proof.list({ status: 'pending' });
+    const pending = state.batchFilterId
+      ? pendingRows.filter((d) => String(d.batchId || d.sourceDocId || '') === state.batchFilterId)
+      : pendingRows;
     if (!pending.length) { toast('没有待校对的题'); return; }
     const box = await askPrompt('把答案贴进来：每行一个，格式「题号 答案」\n例如：\n1 B\n2 A\n21 -1<x<3\n\n共 ' + pending.length + ' 道待校对', '');
     if (!box) return;
-    const map = new Map();
-    for (const line of String(box).split(/\r?\n/)) {
-      const m = /^\s*(\d{1,3})\s*[.．、:：]?\s+(.+?)\s*$/.exec(line);
-      if (m) map.set(m[1], m[2].trim());
-    }
-    if (!map.size) { toast('没看懂：每行要写成「题号 空格 答案」，例如 1 B', 6000); return; }
+    const answers = parseBatchAnswerText(box);
+    if (!answers.size) { toast('没看懂：每行要写成「题号 空格 答案」，例如 1 B', 6000); return; }
+    const plan = matchPendingBatchAnswers(answers, pending);
     let done = 0;
     const failed = [];
-    for (const d of pending) {
-      const no = String(d.no ?? '').trim();
-      if (!map.has(no)) continue;
-      try { await proof.update(d.id, { answer: map.get(no) }); done++; }
-      catch (e) { failed.push({ no, id: d.id, reason: humanError(e) }); }
+    for (const hit of plan.matched) {
+      const d = hit.draft;
+      try { await proof.update(d.id, { answer: hit.answer }); done++; }
+      catch (e) { failed.push({ no: hit.no, id: d.id, reason: humanError(e) }); }
     }
-    const unmatched = Math.max(0, map.size - done - failed.length);
-    toast(`批量填答案：成功 ${done} 道${failed.length ? `，失败 ${failed.length} 道（可重试）` : ''}${unmatched ? `，${unmatched} 个题号没对上` : ''}`, 5000);
+    const ambiguousText = plan.ambiguous.length
+      ? '；重复题号未修改：' + plan.ambiguous.map((x) => x.no).join('、') + '（可能来自不同批次）'
+      : '';
+    const unmatchedText = plan.unmatched.length
+      ? '；未匹配题号：' + plan.unmatched.join('、')
+      : '';
+    toast('批量填答案：成功 ' + done + ' 道'
+      + (failed.length ? '，失败 ' + failed.length + ' 道（可重试）' : '')
+      + ambiguousText + unmatchedText, 7000);
     showBatchResult({
       host: el.querySelector('[data-batch-result]'),
       title: '批量填答案', ok: done, failed,
@@ -120,7 +174,7 @@ export async function render(el) {
       retry: async (items) => {
         const still = [];
         for (const f of items) {
-          try { await proof.update(f.id, { answer: map.get(String(f.no)) }); }
+          try { await proof.update(f.id, { answer: answers.get(String(f.no)) }); }
           catch (e) { still.push({ ...f, reason: humanError(e) }); }
         }
         return still;
@@ -139,7 +193,10 @@ export async function render(el) {
   // 长页分块切碎公式。这条路只替换这题的文字，切图不动，仍需人工确认入库。
   el.querySelector('[data-crop-ocr]')?.addEventListener('click', async () => {
     if (!aiReady()) { toast('还没配好云端识别：先去设置页配好 Key 或启动本地后端，再重认', 8000); return; }
-    const pending = await proof.list({ status: 'pending' });
+    const pendingRows = await proof.list({ status: 'pending' });
+    const pending = state.batchFilterId
+      ? pendingRows.filter((d) => String(d.batchId || d.sourceDocId || '') === state.batchFilterId)
+      : pendingRows;
     const targets = pending.filter((d) => d.sourceCrop);
     if (!targets.length) { toast('这批题还没有原卷切图，先等切图出来再重认'); return; }
     const ok = await confirmAction(
@@ -221,12 +278,16 @@ export async function render(el) {
     else load();
   });
   el.querySelector('[data-wipe]').addEventListener('click', async () => {
-    const st = await proof.stats();
-    if (!st.pending) { toast('队列本来就是空的'); return; }
-    if (!(await confirmAction(`把 ${st.pending} 条待校对全部扔掉？（扔掉的不会进题库）`, { title: '清空待校对', okText: '扔掉' }))) return;
-    for (const d of await proof.list()) await proof.reject(d.id, '批量清空');
+    const pendingRows = await proof.list({ status: 'pending' });
+    const targets = state.batchFilterId
+      ? pendingRows.filter((d) => String(d.batchId || d.sourceDocId || '') === state.batchFilterId)
+      : pendingRows;
+    if (!targets.length) { toast('当前队列没有待校对的题'); return; }
+    const scopeLabel = state.batchFilterId ? '当前导入批次' : '全部批次';
+    if (!(await confirmAction(`把${scopeLabel}的 ${targets.length} 条待校对题全部扔掉？（扔掉的不会进题库）`, { title: '清空待校对', okText: '扔掉' }))) return;
+    for (const d of targets) await proof.reject(d.id, '批量清空');
     await load();
-    toast('已清空待校对');
+    toast(`已清空${scopeLabel}待校对`);
   });
   el.querySelector('[data-export-feedback]')?.addEventListener('click', async () => {
     try {
@@ -245,7 +306,7 @@ export async function render(el) {
   });
 
   el.querySelector('[data-clear]').addEventListener('click', async () => {
-    const r = await proof.clearDone();
+    const r = await proof.clearDone({ batchId: state.batchFilterId });
     toast(`清掉 ${r.cleared} 条已处理草稿`);
     await load();
   });
@@ -349,7 +410,7 @@ export async function render(el) {
       ].filter(Boolean).join('\n');
       const ok = await confirmAction(lines, { title: '跨页合并', okText: '合并' });
       if (!ok) return;
-      const r = await proof.autoMergeCrossPage({ only: 'all' });
+      const r = await proof.autoMergeCrossPage({ only: 'all', batchId: state.batchFilterId });
       toast(`已合并 ${r.merged.length} 处${r.skipped ? `，跳过 ${r.skipped} 处` : ''}`, 5000);
       await load();
     } catch (e) {
@@ -365,10 +426,15 @@ export async function render(el) {
     // 失败静默降级：记忆是辅助，绝不能挡住校对。
     if (state.memory === null) state.memory = await rebuildMemory().catch(() => null);
     // 旧导入可能把同一道题重复塞进队列；先静默合并，避免导航里 5、5、5
-    const dd = await proof.dedupePending().catch(() => ({ removed: 0 }));
+    const dd = state.batchFilterId
+      ? { removed: 0 }
+      : await proof.dedupePending().catch(() => ({ removed: 0 }));
     if (dd.removed) toast(`已自动合并 ${dd.removed} 条重复草稿`, 4000);
     state.allRows = await proof.list({ status: 'all', limit: 50000 });
-    state.all = state.allRows.filter((d) => d.status === 'pending');
+    const visibleRows = state.batchFilterId
+      ? state.allRows.filter((d) => String(d.batchId || d.sourceDocId || '') === state.batchFilterId)
+      : state.allRows;
+    state.all = visibleRows.filter((d) => d.status === 'pending');
     // 导入时可能没带元数据；校对页先按题干里的明确信息自动补
     for (const d of state.all) {
       const m = inferAll(`${d.stem ?? ''} ${d.group ?? ''} ${d.source ?? ''}`, state.chapters ?? []);
@@ -379,12 +445,12 @@ export async function render(el) {
         d.chapterPath = m.chapterPath;
       }
     }
-    const st = await proof.stats();
+    const st = await proof.stats({ batchId: state.batchFilterId });
     // 「30 道题怎么显示 55」的答案：队列会跨批次累积，界面必须自己说清哪个是新的一批。
     // 以最新一条草稿的 batchId 当"本批"，其余算更早导入的旧草稿（不隐去、不自动删）。
-    let newestBatch = null;
+    let newestBatch = state.batchFilterId;
     let newestAt = -1;
-    for (const d of state.allRows) {
+    for (const d of (state.batchFilterId ? visibleRows : state.allRows)) {
       const key = String(d.batchId || d.sourceDocId || '');
       const at = Number(d.createdAt) || Date.parse(d.createdAt) || 0;
       if (key && at > newestAt) { newestAt = at; newestBatch = key; }
@@ -400,9 +466,9 @@ export async function render(el) {
       approved: batchRows.filter((d) => d.status === 'approved').length,
       rejected: batchRows.filter((d) => d.status === 'rejected').length,
     } : null;
-    const olderDrafts = newestBatch
+    const olderDrafts = state.batchFilterId ? [] : (newestBatch
       ? state.all.filter((d) => String(d.batchId || d.sourceDocId || '') && String(d.batchId || d.sourceDocId || '') !== newestBatch)
-      : [];
+      : []);
     const olderCount = olderDrafts.length;
     // 只放"有批次号且不是本批"的，手工粘贴/贴图题（没有批次号）一律不动，免得误删
     state.olderIds = olderDrafts.map((d) => d.id);
@@ -604,6 +670,221 @@ export async function render(el) {
     slot.replaceWith(wrap);
   }
 
+  /** 左侧始终先展示导入的原始文件页面；不以切题结果代替原件。 */
+  async function mountOriginalSourcePanel(root, d) {
+    const slot = root.querySelector('[data-source-crop-slot]');
+    if (!slot) return;
+    const stamp = String(d?.id ?? '') + '|' + String(d?.sourceDocId || d?.source_file || '');
+    if (slot.dataset.originalFor === stamp && slot.querySelector('[data-original-source-panel]')) return;
+    slot.dataset.originalFor = stamp;
+    const old = slot.querySelector('[data-original-source-panel]');
+    old?.remove();
+    const panel = document.createElement('section');
+    panel.className = 'pu-original';
+    panel.dataset.originalSourcePanel = '1';
+    panel.innerHTML = '<div class="pu-head"><b>原始文件 · 只读</b><span class="hint">左侧保留导入文件本身；右侧才是可编辑的入库题目</span></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
+    slot.prepend(panel);
+    const body = panel.querySelector('.pu-original-body');
+    try {
+      const result = await originalPagesOf(d, {
+        onProgress: (message) => { if (body.isConnected) body.textContent = message; },
+      });
+      if (!body.isConnected || slot.dataset.originalFor !== stamp) return;
+      const fileLink = result.originalDataUrl
+        ? `<a class="btn btn-xs" href="${esc(result.originalDataUrl)}" download="${esc(result.name || '原始文件')}">下载原始文件</a>`
+        : '';
+      if (!result.ok) {
+        body.innerHTML = `<div class="pu-original-note warn">${esc(result.reason || '原始文件暂不可查看')}</div>`;
+        return;
+      }
+      if (result.kind === 'docx') {
+        body.innerHTML = `
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <span class="badge">Word原件排版预览</span>
+            <span class="badge warn" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
+            <span class="hint">${esc(result.name || '原始 DOCX')}</span>
+            <span class="spacer"></span>${fileLink}
+          </div>
+          <div class="pu-original-note">下面的页面由本机浏览器根据原始 DOCX 的排版信息呈现，原始文件不会被修改，也不会上传到第三方。不同电脑的字体和 Word 版本可能造成细微差异。</div>
+          <div class="pu-docx-preview" data-docx-original-preview><span class="hint">正在呈现 Word 原件页面…</span></div>`;
+        const preview = body.querySelector('[data-docx-original-preview]');
+        try {
+          const rendered = await renderDocxOriginal(d, preview, {
+            onPageSelect: async (page, nextPages) => {
+              try {
+                const next = Array.isArray(nextPages) ? nextPages : [page];
+                await proof.update(d.id, {
+                  sourcePages: next,
+                  sourcePage: next[0] ?? null,
+                  sourceMappingStatus: next.length ? 'teacher-confirmed' : 'pending',
+                });
+                const fresh = await proof.get(d.id);
+                const index = state.list.findIndex((item) => item.id === d.id);
+                if (index >= 0) state.list[index] = fresh;
+                root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                  const mapping = sourceMappingOf(fresh);
+                  badge.textContent = mapping.label;
+                  badge.classList.toggle('ok', mapping.state === 'confirmed');
+                  badge.classList.toggle('bad', mapping.state === 'missing');
+                  badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+                });
+                toast(next.length
+                  ? `已确认 Word 第 ${next.join('、')} 页与这道题对应；原文件没有被修改`
+                  : '已取消这道题的 Word 原页定位；原文件没有被修改');
+                return true;
+              } catch (error) { toastError(error); return false; }
+            },
+          });
+          const note = body.querySelector('.pu-original-note');
+          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。`;
+        } catch (error) {
+          preview.innerHTML = `<div class="pu-original-note warn">${esc(humanError(error, 'Word 页面呈现失败'))}。仍可下载原始 DOCX，在 Word 中查看。</div>`;
+        }
+        return;
+      }
+      let selectedPages = new Set(
+        d.sourceMappingStatus === 'teacher-confirmed'
+          ? (Array.isArray(d.sourcePages) && d.sourcePages.length ? d.sourcePages.map(Number)
+            : Number(d.sourcePage) > 0 ? [Number(d.sourcePage)] : [])
+          : [],
+      );
+      let currentPage = Number(result.pages[0]?.page) || Number(d.sourcePage || d.page) || 1;
+      body.innerHTML = `
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <span class="badge ok">${result.kind === 'pdf' ? 'PDF原页呈现' : '原始图片'}</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}" data-source-mapping-badge>${sourceMappingOf(d).label}</span>
+          <span class="hint">${esc(result.name || '原始文件')}</span>
+          ${result.kind === 'pdf' ? `<label class="hint">查看原件第 <select data-original-page-picker>${Array.from({ length: result.pageCount }, (_, i) => `<option value="${i + 1}" ${i + 1 === currentPage ? 'selected' : ''}>${i + 1}</option>`).join('')}</select> 页（可切换整份 PDF）</label>` : ''}
+          <span class="spacer"></span>
+          ${fileLink}
+        </div>
+        <div class="pu-original-note">${result.kind === 'pdf' ? '页码识别结果只作参考。可切换任意原件页，逐页标记本题所在页；跨页题可标记多个页面。' : '这是导入的原始图片；可确认本题对应这张原图。'}</div>
+        <div class="pu-original-pages" data-original-page-host></div>`;
+      const pageHost = body.querySelector('[data-original-page-host]');
+      const paintPages = (pages) => {
+        pageHost.innerHTML = pages.map((page) => `
+          <figure class="pu-original-page">
+            <figcaption>原件第 ${page.page} 页</figcaption>
+            <img src="${esc(page.image)}" alt="原件第 ${page.page} 页" loading="lazy" data-original-zoom="${page.page}">
+            <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button class="btn btn-xs" data-original-page-mark="${page.page}">${selectedPages.has(page.page) ? '取消本题原页标记' : '标记为本题原页'}</button>
+              <button class="btn btn-xs" data-source-manual-map="${page.page}">框选本页题目位置</button>
+            </div>
+          </figure>`).join('');
+        pageHost.querySelectorAll('[data-original-zoom]').forEach((img) => {
+          img.addEventListener('click', () => openImageZoom({
+            title: `${result.name || '原始文件'} · 第 ${img.dataset.originalZoom} 页`,
+            src: img.src, width: '1200px', zoomable: true,
+          }));
+        });
+        pageHost.querySelectorAll('[data-original-page-mark]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.originalPageMark);
+            const next = new Set(selectedPages);
+            if (next.has(page)) next.delete(page); else next.add(page);
+            const ordered = [...next].sort((a, b) => a - b);
+            button.disabled = true;
+            try {
+              const cropPage = Number(d.sourceCropPage ?? d.page);
+              const keepCrop = Boolean(d.sourceCrop) && ordered.includes(cropPage);
+              await proof.update(d.id, {
+                sourcePages: ordered,
+                sourcePage: ordered[0] ?? null,
+                sourceMappingStatus: ordered.length ? 'teacher-confirmed' : 'pending',
+                ...(!keepCrop ? { sourceCrop: '', sourceCropPage: null, sourceCropVersion: null, bbox: null } : {}),
+              });
+              selectedPages = next;
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              if (!keepCrop) {
+                slot.querySelector('.pu-crop')?.remove();
+                root.querySelector('.proof-unified')?.classList.add('no-crop');
+              }
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+              });
+              pageHost.querySelectorAll('[data-original-page-mark]').forEach((item) => {
+                const selected = selectedPages.has(Number(item.dataset.originalPageMark));
+                item.textContent = selected ? '取消本题原页标记' : '标记为本题原页';
+                item.classList.toggle('btn-primary', selected);
+              });
+              toast(ordered.length
+                ? `已确认原件第 ${ordered.join('、')} 页与这道题对应`
+                : '已取消原件页定位；原件仍完整保留');
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) button.disabled = false;
+            }
+          });
+        });
+        pageHost.querySelectorAll('[data-source-manual-map]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const page = Number(button.dataset.sourceManualMap);
+            button.disabled = true;
+            const oldText = button.textContent;
+            button.textContent = '正在打开框选…';
+            try {
+              const shot = await recropSourceForDraft(d, { page });
+              if (!shot) return;
+              const ordered = [...new Set([...selectedPages, page])].sort((a, b) => a - b);
+              await proof.update(d.id, {
+                sourceCrop: shot.image,
+                sourceCropPage: shot.page ?? page,
+                sourceFileName: shot.sourceName || d.sourceFileName || result.name || '',
+                sourceCropVersion: SOURCE_CROP_VERSION,
+                sourcePage: ordered[0],
+                sourcePages: ordered,
+                sourceMappingStatus: 'teacher-confirmed',
+                bbox: shot.box ?? null,
+              });
+              const fresh = await proof.get(d.id);
+              const index = state.list.findIndex((item) => item.id === d.id);
+              if (index >= 0) state.list[index] = fresh;
+              slot.dataset.cropFor = '';
+              mountSourceCropCard(root, fresh);
+              root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
+                const mapping = sourceMappingOf(fresh);
+                badge.textContent = mapping.label;
+                badge.classList.toggle('ok', mapping.state === 'confirmed');
+                badge.classList.toggle('bad', mapping.state === 'missing');
+                badge.classList.toggle('warn', mapping.state !== 'confirmed' && mapping.state !== 'missing');
+              });
+              toast(`已保存老师确认的原件第 ${page} 页位置；原始文件没有被修改`);
+            } catch (error) {
+              toastError(error);
+            } finally {
+              if (button.isConnected) { button.disabled = false; button.textContent = oldText; }
+            }
+          });
+        });
+      };
+      paintPages(result.pages);
+      body.querySelector('[data-original-page-picker]')?.addEventListener('change', async (event) => {
+        const page = Number(event.currentTarget.value);
+        currentPage = page;
+        const picker = event.currentTarget;
+        picker.disabled = true;
+        try {
+          const next = await originalPagesOf(d, { pageOverride: page });
+          if (!next.ok) throw new Error(next.reason || '原件页面呈现失败');
+          paintPages(next.pages);
+        } catch (error) {
+          toastError(error);
+        } finally {
+          if (picker.isConnected) picker.disabled = false;
+        }
+      });
+    } catch (error) {
+      if (body.isConnected) body.innerHTML = `<div class="pu-original-note warn">原始文件读取失败：${esc(humanError(error, '未知原因'))}</div>`;
+    }
+  }
+
   /**
    * 双轨呈现：原页切图 + 来源锚点。
    * 只把原卷那道题物理切下来摆在这里；绝不拿图覆盖文字，左边照旧点字就改。
@@ -616,8 +897,9 @@ export async function render(el) {
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
     if (!d?.sourceCrop) {
       slot.innerHTML = ''; slot.dataset.cropFor = '';
-      slot.hidden = true;
+      slot.hidden = false;
       unified?.classList.add('no-crop');
+      mountOriginalSourcePanel(root, d);
       return;
     }
     slot.hidden = false;
@@ -651,13 +933,14 @@ export async function render(el) {
           <span class="badge">${esc(file)}</span>
           ${page ? `<span class="badge">第 ${page} 页</span>` : ''}
           ${bbox ? `<span class="badge" title="原页坐标 [x1,y1,x2,y2]">${esc(bbox)}</span>` : ''}
-          <span class="badge ok">来源锚点已挂</span>
+          <span class="badge ${sourceMappingOf(d).state === 'confirmed' ? 'ok' : 'warn'}">${sourceMappingOf(d).label}</span>
         </div>
       </div>`;
     const zoom = () => openImageZoom({
       title: `第 ${no || '?'} 题原卷切图 · ${file}`,
       src: d.sourceCrop, width: '1200px', zoomable: true,
     });
+    mountOriginalSourcePanel(root, d);
     slot.querySelector('[data-source-crop-zoom]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-zoom-btn]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-compare]')?.addEventListener('click', () => {
@@ -685,6 +968,7 @@ export async function render(el) {
           sourceCropPage: shot.page ?? d.page ?? null,
           sourceFileName: shot.sourceName || d.sourceFileName || '',
           sourceCropVersion: SOURCE_CROP_VERSION,
+          sourceMappingStatus: 'teacher-confirmed',
           bbox: shot.box ?? d.bbox ?? null,
         });
         const fresh = await proof.get(d.id);
@@ -904,8 +1188,11 @@ export async function render(el) {
         <span class="badge">${d.score ?? 5} 分</span>
         ${d.part ? `<span class="badge">${esc(d.part.includes('非选择') ? '卷二·主观' : '卷一·客观')}</span>` : ''}
         <span class="badge tier-${fc.tier}" title="题干/选项/答案分别打分后的总可信度；高≥${fc.thresholds.high}、中≥${fc.thresholds.low}、低&lt;${fc.thresholds.low}">可信度 ${fc.overall} · ${{ high: '高', mid: '中', low: '低' }[fc.tier]}档</span>
+        ${d.paperTitle ? `<span class="badge" title="当前题目所属试卷">${esc(d.paperTitle)}</span>` : ''}
+        ${Number(d.paperIndex) > 0 ? `<span class="badge">第 ${Number(d.paperIndex) + 1} 套</span>` : ''}
+        ${d.page ? `<span class="badge">原卷第 ${Number(d.page)} 页${Number(d.pageEnd) > Number(d.page) ? `–${Number(d.pageEnd)} 页` : ''}</span>` : ''}
         ${d.source ? `<span class="badge">${esc(d.source)}</span>` : ''}
-        ${d.sourceCrop ? '<span class="badge ok" title="这道题有原页裁图">原页已存</span>' : hasSourceDocument(d) ? '<span class="badge warn" title="原始文件已保存；Word 文件目前不生成逐页截图，PDF 可打开原页">原件已存 · 暂无页图</span>' : '<span class="badge bad" title="没有原件或原页证据，请补传原卷">缺原页</span>'}
+${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state === 'confirmed' ? 'ok' : m.state === 'missing' ? 'bad' : 'warn'}" data-source-mapping-badge title="原件保存与题目位置定位是两件事">${m.label}</span>`; })()}
         ${(d.mergedFrom ?? []).length ? `<span class="badge warn" title="原本是两条（跨页被切开），已合并成一道">合并 ${d.mergedFrom.length} 处</span>` : ''}
         <span data-page-slot></span>
         <span data-cross-slot></span>
@@ -916,16 +1203,25 @@ export async function render(el) {
         <button class="btn" data-next ${state.idx >= state.list.length - 1 ? 'disabled' : ''}>下一条</button>
       </div>
 
-      ${state.list.length > 1 ? `<div class="thumb-strip" data-thumb-strip title="每题一张原页小图；红点=有疑点，点一下跳到那题">
+      ${state.list.some((x) => typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:')) ? `<div class="thumb-strip" data-thumb-strip title="每题一张原页小图；红点=有疑点，点一下跳到那题">
         ${state.list.map((x, i) => {
           const score = Number(x.__riskScore ?? 0);
           const risky = score > 0 || Boolean(x.flagged) || (state.issues.get(x.id) ?? []).length > 0;
           const src = typeof x.sourceCrop === 'string' && x.sourceCrop.startsWith('data:') ? x.sourceCrop : '';
-          const noPageImage = src ? '' : (hasSourceDocument(x) ? '原件已存，但没有页图' : '缺原件');
-          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
-            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${hasSourceDocument(x) ? '无页图' : '缺原件'}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
+          const mapping = sourceMappingOf(x);
+          const noPageImage = src ? '' : (mapping.state === 'missing' ? '缺原件'
+            : mapping.state === 'pending' ? '原件已存，题目位置待定位'
+              : mapping.state === 'confirmed' ? '原件页已定位' : '自动定位待核对');
+          const thumbLabel = mapping.state === 'confirmed' && (x.sourcePage || x.sourcePages?.length)
+            ? 'Word原页已定位' : mapping.state === 'pending' ? '待定位' : mapping.state === 'missing' ? '缺原件' : '无切图';
+          return `<button class="thumb${i === state.idx ? ' on' : ''}${risky ? ' risky' : ''}" data-thumb="${i}" data-draft-id="${esc(String(x.id))}" title="第 ${esc(String(x.no || i + 1))} 题${risky ? ' · 有疑点' : ''}${noPageImage ? ` · ${noPageImage}` : ''}">${src
+            ? `<img src="${esc(src)}" alt="">` : `<span class="thumb-none">${thumbLabel}</span>`}${risky ? '<i class="thumb-dot"></i>' : ''}</button>`;
         }).join('')}
-      </div>` : ''}
+      </div>` : (state.list.length > 1 ? `<div class="thumb-summary" data-thumb-summary style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--ink-2);font-size:var(--f-sm)" title="本批次暂无原页切图；先给题目标记原页，之后这里会显示逐题小图">
+        <span>本批次 ${state.list.length} 题均未定位原页</span>
+        <span class="hint">先点左边「查看本题原件页面 / 定位」，标记本题页码后，这里会变成逐题小图</span>
+        <button class="btn btn-xs" data-thumb-go-first>从第 1 题开始标记</button>
+      </div>` : '')}
 
       ${d.flagged ? `
       <div class="flagbar">
@@ -936,13 +1232,13 @@ export async function render(el) {
         // 演示页四项检查清单的真实版本：题干 / 疑点 / 原页凭证 / 答案来源
         const hasStem = Boolean(String(d.stem ?? '').trim());
         const issuesN = (state.issues.get(d.id) ?? []).length;
-        const hasCrop = Boolean(d.sourceCrop) || hasSourceDocument(d);
+        const hasOriginal = hasSourceDocument(d);
         const hasAnswer = Boolean(String(d.answer ?? '').trim());
         const cell = (ok, label) => `<span class="dm-check ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '!'} ${label}</span>`;
         return `<div class="dm-checklist">
           ${cell(hasStem, '题干')}
           ${cell(!issuesN, issuesN ? `疑点 ${issuesN}` : '公式/疑点')}
-          ${cell(hasCrop, hasCrop ? '原页凭证' : '缺原页')}
+          ${cell(hasOriginal, hasOriginal ? '原件已存' : '缺原件')}
           ${cell(hasAnswer, hasAnswer ? '答案' : '答案待补')}
         </div>`;
       })()}
@@ -1077,6 +1373,13 @@ export async function render(el) {
     main.querySelectorAll('[data-thumb]').forEach((b) => b.addEventListener('click', () => {
       const to = Number(b.dataset.thumb);
       if (Number.isInteger(to) && to >= 0 && to < state.list.length) { state.idx = to; paint(); }
+    }));
+
+    // 整批都没有原页切图时的摘要行：点一下从第 1 题开始标记原页
+    main.querySelectorAll('[data-thumb-go-first]').forEach((b) => b.addEventListener('click', () => {
+      if (!state.list.length) return;
+      state.idx = 0;
+      paint();
     }));
 
     paintPreview();
@@ -1777,7 +2080,8 @@ export async function render(el) {
       };
       try {
         await proof.update(d.id, patch);
-        const res = await proof.approve(d.id, patch);
+        const res = await approveBulkWithGate(d, patch);
+        if (!res) { tr.style.background = '#fef3f2'; return; }
         tr.style.background = '#ecfdf3';
         state.list.splice(i, 1);
         paintBulk();

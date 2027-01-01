@@ -17,6 +17,7 @@
 //                      tableIdxs, imageIdxs, questionNos, lineStart }]
 // ---------------------------------------------------------------------------
 import { splitEnglishAnswerSection, parseEnglishAnswerLines, backfillEnglishAnswers } from './english-answers.js';
+import { findNextPaperBoundary, cleanPaperTitle } from './paper-boundaries.js';
 
 /* ---------------- 行级正则 ---------------- */
 
@@ -197,7 +198,9 @@ export function splitPaperEnglish(rawText) {
     // 全落进 preamble 被丢弃（2026-11-15 实测：完整卷只切出 10 题、多份续页 0 题）。
     // 只剥离标题前缀、不删行：bodyLines 下标与原文行号仍一一对应，原文对照不受影响。
     .map((l) => l.replace(/^#{1,6}\s+/, ''))
-    .filter((l) => l !== '' && !NOISE.some((re) => re.test(l)));
+    // [[PAGE:n]] 必须保留在行数组里：后续题目的 lineStart/page 对应原 PDF 页。
+    // 处理循环仍会把页标记当噪声跳过，但不能在这里提前删掉，否则整份 PDF 的页码会错位。
+    .filter((l) => l !== '' && (!NOISE.some((re) => re.test(l)) || /^\[\[PAGE:\d+\]\]$/.test(l)));
 
   // P0-①：卷末答案区单独切出来。上层 splitAnswerKey 不认「【答案】」标签，
   // 若留在这里，答案行会被当成篇章正文吸进材料组；以前管线内又直接丢弃，两头落空。
@@ -208,6 +211,9 @@ export function splitPaperEnglish(rawText) {
   // 先按「卷 / 大题」切成区块（区块内再做篇章/小题切分）。
   // idxs 与 lines 一一对应，记录每行在 bodyLines 里的真实下标，供校对页原文对照用（P0-②）。
   const sections = [];
+  const paperBoundaries = [];
+  let sawQuestionBeforeBoundary = false;
+  let lastQuestionNo = '';
   let part = '';
   let cur = null;
   const preamble = [];
@@ -215,6 +221,18 @@ export function splitPaperEnglish(rawText) {
 
   for (let li = 0; li < bodyLines.length; li += 1) {
     const line = bodyLines[li];
+    const boundary = sawQuestionBeforeBoundary ? findNextPaperBoundary(bodyLines, li) : null;
+    if (boundary) {
+      if (cur) sections.push(cur);
+      cur = null;
+      part = '';
+      paperBoundaries.push({ ...boundary, previousQuestionNo: lastQuestionNo });
+      lastQuestionNo = '';
+      li = boundary.titleEndLine;
+      continue;
+    }
+    const currentNumber = NUM_LINE.exec(line);
+    if (currentNumber) { sawQuestionBeforeBoundary = true; lastQuestionNo = currentNumber[1]; }
     const pl = PART_LINE.exec(line);
     if (pl) {
       if (cur) sections.push(cur);
@@ -320,7 +338,7 @@ export function splitPaperEnglish(rawText) {
     const meta = sec.meta;
 
     const secStart = sec.idxs[0] ?? 0;
-    const secEnd = (sec.idxs[sec.idxs.length - 1] ?? secStart) + 1;
+    const secEnd = sec.idxs[sec.idxs.length - 1] ?? secStart;
 
     if (t === 'writing') {
       const lines = sec.lines;
@@ -344,7 +362,7 @@ export function splitPaperEnglish(rawText) {
             stem: q.stem, options: q.options, type: t === 'listening' ? 'listening' : 'choice',
             score: meta.perScore, materialId: null,
             lineStart: sec.idxs[startAt] ?? secStart,
-            lineEnd: (sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart) + 1,
+            lineEnd: sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart,
           }));
         } else i += 1;
       }
@@ -388,7 +406,7 @@ export function splitPaperEnglish(rawText) {
         const q = parseQuestionBlock(sec.lines, i);
         if (!q) { i += 1; continue; }
         q.lineStart = sec.idxs[startAt] ?? secStart;
-        q.lineEnd = (sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart) + 1;
+        q.lineEnd = sec.idxs[Math.min(q.end, sec.idxs.length) - 1] ?? secStart;
         unit.qIdx.push(q);
         i = q.end;
       } else {
@@ -435,19 +453,35 @@ export function splitPaperEnglish(rawText) {
   }
 
   // ---------- 卷名 ----------
-  const titleCandidate = preamble.find((l) => l.length <= 40 && /(试卷|考试|月考|期中|期末|模拟|调研|联考|测评|真题)/.test(l));
-  const title = titleCandidate ?? (preamble[0]?.slice(0, 40) ?? '');
+  const titleCandidate = preamble.find((l) => cleanPaperTitle(l) && cleanPaperTitle(l).length <= 40 && /(试卷|试题|考试|月考|期中|期末|模拟|调研|联考|测评|真题)/.test(cleanPaperTitle(l)));
+  let title = cleanPaperTitle(titleCandidate ?? preamble.find((l) => cleanPaperTitle(l))?.slice(0, 40) ?? '');
+  const firstQuestionLine = Number(questions[0]?.lineStart);
+  if (Number.isFinite(firstQuestionLine)) {
+    for (let i = 0; i < firstQuestionLine; i += 1) {
+      const firstHeader = findNextPaperBoundary(bodyLines, i);
+      if (firstHeader?.firstQuestionLine === firstQuestionLine) {
+        title = cleanPaperTitle(firstHeader.title, title);
+        break;
+      }
+    }
+  }
 
   // P0-④：材料出处统一回填卷名，让材料卡能追回原卷
   for (const mat of materialGroups) if (!mat.source) mat.source = title;
 
-  // P0-①：卷末答案/解析回填（上层 splitAnswerKey 不认英语的【答案】标签）
-  const backfill = parsedAnswers ? backfillEnglishAnswers(questions, parsedAnswers) : { filledAnswers: 0, filledSolutions: 0 };
+  // P0-①：卷末答案/解析回填（上层 splitAnswerKey 不认英语的【答案】标签）。
+  // 汇编多卷的答案区只有题号、没有可靠卷册归属时，不能把相同题号的答案复制到每一卷。
+  const backfill = parsedAnswers && !paperBoundaries.length
+    ? backfillEnglishAnswers(questions, parsedAnswers)
+    : { filledAnswers: 0, filledSolutions: 0 };
 
   // ---------- 体检报告 ----------
   const warnings = [];
-  if (answerSplit.found) {
+  if (answerSplit.found && !paperBoundaries.length) {
     warnings.push(`已读到卷末答案区：回填 ${backfill.filledAnswers} 题答案、${backfill.filledSolutions} 题解析`);
+  }
+  if (answerSplit.found && paperBoundaries.length) {
+    warnings.push('英语汇编的卷末答案/解析没有可靠的逐卷标识，已暂停按重复题号自动回填，避免答案串卷；请在各卷批次内分别补充答案和解析。');
   }
   const numbered = questions.filter((q) => /^\d+$/.test(String(q.no)));
   const nos = numbered.map((q) => Number(q.no)).filter((n) => n > 0);
@@ -465,7 +499,30 @@ export function splitPaperEnglish(rawText) {
 
   // lines 用「剥离答案区后的正文」，题目 lineStart/lineEnd 就是按它算的；
   // 若返回原始 rawLines，校对页原文对照会整体错位。
-  return { title, questions, materialGroups, lines: bodyLines, warnings };
+  if (paperBoundaries.length) {
+    warnings.push(`检测到 ${paperBoundaries.length} 处疑似多套试卷分界；已保留全部试题，导入时会按卷册拆成独立待校对批次`);
+  }
+  // 保留页标记并按过滤后的 bodyLines 行号回填页码，确保 PDF/图片题目仍指向原始页。
+  const pageAt = (at) => {
+    let page = null;
+    for (let i = 0; i <= Math.min(Number(at) || 0, bodyLines.length - 1); i += 1) {
+      const mark = /^\[\[PAGE:(\d+)\]\]$/.exec(String(bodyLines[i] ?? '').trim());
+      if (mark) page = Number(mark[1]);
+    }
+    return page;
+  };
+  for (const q of questions) {
+    const start = Math.max(0, Number(q.lineStart) || 0);
+    let end = Math.min(bodyLines.length - 1, Number(q.lineEnd ?? start));
+    while (end > start && /^\[\[PAGE:\d+\]\]$/.test(String(bodyLines[end] ?? '').trim())) end -= 1;
+    q.page = pageAt(start);
+    q.pageEnd = pageAt(end) ?? q.page;
+    // 页标记只负责溯源，不能泄漏到题干/选项或校对预览。
+    q.stem = String(q.stem ?? '').replace(/\[\[PAGE:\d+\]\]/g, '').trim();
+    q.options = (q.options ?? []).map((value) => String(value ?? '').replace(/\[\[PAGE:\d+\]\]/g, '').trim());
+  }
+
+  return { title, questions, materialGroups, lines: bodyLines, warnings, paperBoundaries };
 }
 
 export function describe() {

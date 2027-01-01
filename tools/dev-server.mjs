@@ -6,7 +6,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const ROOT = resolve(process.env.APP_ROOT || fileURLToPath(new URL('..', import.meta.url)));
 const PORT = Number(process.env.PORT || 5177);
 const HOST = process.env.HOST || '127.0.0.1';
 // 本地预览把 /api/* 同源转发到后端，避免 5177 → 8787 的跨域预检失败。
@@ -78,6 +78,11 @@ function safeJoin(root, urlPath) {
 const server = createServer(async (req, res) => {
   try {
     const rawPath = (req.url || '/').split(/[?#]/)[0] || '/';
+    if (rawPath === '/__experience-health') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, instanceId: process.env.TIKU_EXPERIENCE_INSTANCE_ID || null }));
+      return;
+    }
     if (rawPath.startsWith('/api/')) {
       lastHit = Date.now();
       hits++;

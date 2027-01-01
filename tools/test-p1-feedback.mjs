@@ -1,6 +1,6 @@
 // P1-③ 回归：低置信度分流 + 纠错回流（含真实草稿→入库链路）
 import assert from 'node:assert/strict';
-import { test, openFresh } from './lib/harness.mjs';
+import { test, openFresh, approveWithTeacherConfirm } from './lib/harness.mjs';
 import * as auth from '../src/modules/auth/index.js';
 import * as proof from '../src/modules/proof/index.js';
 import * as bank from '../src/modules/bank/index.js';
@@ -94,7 +94,12 @@ await test('③ 校对页改答案/题干 → change_log 落在草稿 → 随题
   assert.ok(after.change_log.some((e) => e.field === 'answer' && e.from === 'A' && e.to === 'B'));
   assert.equal(after.change_log[0].source, 'teacher');
 
-  const res = await proof.approve(d.id, {}, { force: true });
+  await assert.rejects(
+    () => proof.approve(d.id, {}, { force: true }),
+    (e) => e.code === 'E_APPROVAL_CONFIRM',
+    '低可信度题必须先弹人工确认，不能被 force 绕过',
+  );
+  const res = await approveWithTeacherConfirm(d.id, {}, { force: true });
   const q = await bank.get(res.questionId);
   assert.equal(q.change_log.length, 2, '入库这一步不能把纠错记录弄丢');
   const s = summarizeFeedback(q.change_log);

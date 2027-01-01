@@ -163,7 +163,12 @@ try {
   if (s) await account.restoreFullBankView().catch(() => {});
   // URL hash 优先；没有 hash 时按角色落到默认页
   const defaultScreen = !s ? 'login' : s.role === 'student' ? 'student-home' : 'bank';
-  await goScreen((await initialScreen()) || defaultScreen);
+  const landingScreen = (await initialScreen()) || defaultScreen;
+  // 刷新时恢复当前历史记录携带的页面上下文（例如工作台进入校对页的 batchId）。
+  // 只在历史记录页面与实际落地页一致时恢复，避免把旧页面参数带到新页面。
+  const landingState = typeof history !== 'undefined' ? history.state : null;
+  const landingCtx = landingState?.screen === landingScreen ? (landingState.ctx ?? {}) : {};
+  await goScreen(landingScreen, landingCtx);
 
 } catch (err) {
   console.error(err);

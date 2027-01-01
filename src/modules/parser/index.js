@@ -9,7 +9,7 @@ import { normalizeLatex } from '../render/normalize.js';
 import { vectorPlaceholder } from './wmf.js';
 import { drawingToSvg, svgDataUrl, captionNo } from './docml.js';
 import { answerHeadStart } from '../importer/answer-split.js';
-import { scanDocxRefs, auditDocxObjects, vectorFormulaSignal } from './docx-audit.js';
+import { scanDocxRefs, findBrokenDocxRefs, auditDocxObjects, vectorFormulaSignal } from './docx-audit.js';
 import { replaceEqFields } from './eq-field.js';
 import { decodeSymbolChars } from './symbol-font.js';
 import { extractLiteralTables } from './literal-table.js';
@@ -486,6 +486,7 @@ export async function parseDocx(bytes) {
 
   const paragraphs = withTables.split(/<\/w:p>/);
   const lines = [];
+  let docxPage = 1;
 
   for (const p of paragraphs) {
     /**
@@ -515,7 +516,7 @@ export async function parseDocx(bytes) {
     //  ① <w:tabs>、<w:tab> 也以 <w:t 开头 —— 必须要求 w:t 后面紧跟空格 / > / /，否则会截错
     //  ② <w:t/>（自闭合空文本）不能进"成对匹配"，否则会把后面的 XML 一起吞掉
     //  ③ MathType 公式是 OLE 对象（<w:object><v:imagedata r:id=…/>），正文里没有任何文字
-    const re = /<w:drawing>([\s\S]*?)<\/w:drawing>|<a:blip[^>]*?r:embed="([^"]+)"[^>]*?\/?>|<v:imagedata[^>]*?r:id="([^"]+)"[^>]*?\/?>|<w:t(?=[\s/>])(?![^>]*\/>)[^>]*>([\s\S]*?)<\/w:t>|<w:sym[^>]*?w:char="([^"]+)"[^>]*?\/>|<w:br\s*\/>/g;
+    const re = /<w:drawing>([\s\S]*?)<\/w:drawing>|<a:blip[^>]*?r:embed="([^"]+)"[^>]*?\/?>|<v:imagedata[^>]*?r:id="([^"]+)"[^>]*?\/?>|<w:t(?=[\s/>])(?![^>]*\/>)[^>]*>([\s\S]*?)<\/w:t>|<w:sym[^>]*?w:char="([^"]+)"[^>]*?\/>|(<w:br(?=[\s/>])[^>]*?\/>)/g;
     const withSupSub = markSupSub(p);
     let m;
     while ((m = re.exec(withSupSub))) {
@@ -556,6 +557,11 @@ export async function parseDocx(bytes) {
           const ch = decodeSymbolChars(String.fromCharCode(code));
           if (ch && !/[\uE000-\uF8FF]/.test(ch)) pieces.push(ch);
         }
+      } else if (m[6]) {
+        if (/w:type=["']page["']/.test(m[6])) {
+          docxPage += 1;
+          pieces.push(`\n[[PAGE:${docxPage}]]\n`);
+        } else pieces.push('\n');
       } else {
         pieces.push('\n');
       }
@@ -581,8 +587,10 @@ export async function parseDocx(bytes) {
 
   // 第 1 批（替代渲页面图）：文档引用了几张图/几个公式对象，解析器吃进去几个，对一次账。
   // 用**原始** docXml：convertFormulas 之后 w:object 已经变成 w:t，公式对象就数不到了。
+  const docxRefs = scanDocxRefs(docXml);
+  const brokenRelationships = findBrokenDocxRefs(docxRefs, rels, (p) => zip.has(`word/${p}`));
   const audit = auditDocxObjects({
-    refs: scanDocxRefs(docXml),
+    refs: docxRefs,
     rels,
     claimed: claimedPaths,
     exempt: exemptPaths,
@@ -611,6 +619,7 @@ export async function parseDocx(bytes) {
     formulaFailed: formulaCount,                           // 仍是〔公式〕占位的
     formulaImages: images.filter((x) => x.kind === 'formula').length,
     audit,                                                 // 对象对账（图/公式有没有漏）
+    brokenRelationships,                                   // rId 缺失或目标文件断链，供导入报告提示
     // 公式是不是「画」出来的（这类卷文字层里没有公式，只能另存 PDF 再导）
     formulaSignal,
   };

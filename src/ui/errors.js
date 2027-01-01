@@ -20,6 +20,7 @@ const BY_CODE = {
   E_QUOTA: '额度用完了',
   E_STORAGE: '本机存储写不进去了（可能空间不足）',
   E_PARSE: '文件解析失败（格式可能不支持）',
+  UNSUPPORTED_FORMAT: '暂不支持这种文件格式，请改用 Word、PDF、Excel 或可识别的图片格式',
   // AI 补答案/对话：明确说清模型为什么没用上，不再静默换模型
   E_MODEL_MISMATCH: '你选的模型没用上，本次没有生成候选，请重试或换个模型',
   need_vendor_key: '这个模型需要先在「设置 → 换模型」填对应厂商的 Key 才能用',
@@ -85,6 +86,7 @@ export function humanError(err, fallback = '操作没成功，再试一次') {
   const text = stripPrefix(raw);
   if (!text) return fallback;
   if (/^E_[A-Z_]+$/.test(text) && BY_CODE[text]) return BY_CODE[text];
+  if (text === 'UNSUPPORTED_FORMAT') return BY_CODE.UNSUPPORTED_FORMAT;
 
   // AI 上游错误码兜底：绝不让 ai_http_500 / xxx_key_invalid 这类英文码漏给老师
   if (/(?:^|_)(?:key_invalid|quota|http_\d+|rate_limited|not_configured|timeout)$/.test(text)) {
@@ -94,6 +96,12 @@ export function humanError(err, fallback = '操作没成功，再试一次') {
     return 'AI 服务这会儿不太稳定，稍后重试';
   }
 
+  if (/Unsupported ZIP encryption|encrypted.*(?:zip|workbook)|workbook.*encrypted/i.test(text)) {
+    return '这个 Excel 文件受密码保护或使用了当前不支持的加密方式，请在 Excel 中另存为未加密的 .xlsx 后再导入';
+  }
+  if (/not a valid zip|central directory|找不到中央目录|不是有效的 zip/i.test(text)) {
+    return '这个文件不是有效的 Word 文档，或文件已损坏；请确认文件格式，必要时用 Word 另存为 .docx 后再导入';
+  }
   // 英文技术错误 → 换成能懂的
   // A6：加密 PDF 以前直接把 pdf.js 的 "No password given" 甩给老师
   if (/No password given|password.*(?:required|needed)|encrypted pdf|PDF.*encrypted/i.test(text)) {

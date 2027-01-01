@@ -168,7 +168,13 @@ function persistAiSetups() {
 }
 
 // 旧明文只在新文件写成功后才被替换；失败会直接报错，不会静默退回明文。
-if (needsMigration) persistAiSetups();
+// 安全启动器额外设运行时防线：即使预检后文件被替换，也不允许导入阶段隐式迁移。
+if (needsMigration) {
+  if (process.env.TIKU_SAFE_LAUNCHER === '1') {
+    throw new Error('检测到旧版明文 AI 配置；安全启动器不会自动迁移或改写密钥文件，请先完成独立备份与显式迁移。');
+  }
+  persistAiSetups();
+}
 
 function setupOf(userId) { return aiSetups[userId] || {}; }
 function lockAiKey(userId) {

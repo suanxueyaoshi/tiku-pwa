@@ -19,7 +19,7 @@ import { evaluateQuestions } from './evaluate.js';
 const NOISE = /^(?:\[\[(?:PAGE|IMG|TBL)[^\]]*\]\]|第?\s*\d{1,3}\s*页(?:共\s*\d+\s*页)?|[-—=＝_·．.。\s]{0,8})$/;
 const ANSWER_BLOCK = /^(?:【(?:答案|解析|详解|例文|参考译文|导语|\d+\s*题详解)】?|参考答案|答案[:：]|解析[:：]|分析[:：]|详解[:：]|\d{1,3}\s*[.．、]\s*【答案】|[①②③④⑤⑥⑦⑧⑨⑩])/;
 // 版式/结构行：卷头、大题标题、材料导语，本来就不属于任何一道题，不回收也不标红
-const STRUCT_LINE = /^(?:[一二三四五六七八九十]+\s*[、.]|卷[一二三四五六七八九十]|本试卷|注意事项|阅读下面的|完成下面|完成下列)/;
+const STRUCT_LINE = /^(?:(?:19|20)\d{2}年.{0,30}(?:试卷|试题)$|[一二三四五六七八九十]+\s*[、.]|卷[一二三四五六七八九十]|本试卷|注意事项|阅读下面的|完成下面|完成下列)/;
 // 答案/评分细则碎片：看似散行，其实属于参考答案，不能回收进题干
 const ANSWER_FRAGMENT = /^(?:内容上|结构上|语言上|立意|示例|点评|参考)[:：]|[①②③④⑤⑥⑦⑧⑨⑩]/;
 // 选项行（含「A. x  B. y」挤在一行的情况）：早已收进 q.options，不算无主行
@@ -32,7 +32,9 @@ function isAnswerLine(line) { return ANSWER_BLOCK.test(line); }
 /** 行号缺失的管线（英语等）：按题号在原文里定位区间，用于覆盖率与原文对照 */
 function inferLineRanges(questions, lines) {
   const withNo = questions.filter((q) => q.no !== '' && q.no != null);
-  const broken = questions.filter((q) => !q.lineEnd || (q.lineStart === 0 && q.lineEnd === 0));
+  const broken = questions.filter((q) => q.lineStart == null || q.lineEnd == null
+    || !Number.isFinite(Number(q.lineStart)) || !Number.isFinite(Number(q.lineEnd))
+    || Number(q.lineEnd) < Number(q.lineStart));
   if (!broken.length || withNo.length < 2) return 0;
   const marks = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -44,7 +46,7 @@ function inferLineRanges(questions, lines) {
     const at = marks.findIndex((x) => x.no === String(q.no));
     if (at < 0) continue;
     q.lineStart = marks[at].idx;
-    q.lineEnd = at + 1 < marks.length ? marks[at + 1].idx : lines.length;
+    q.lineEnd = at + 1 < marks.length ? marks[at + 1].idx - 1 : lines.length - 1;
     inferred += 1;
   }
   return inferred;
@@ -62,7 +64,8 @@ function coveredMask(questions, materialGroups, lines) {
   // 否则每题最后一行（常见是 (2) 小问 / 末选项）被当孤儿行回收，重复追加进题干。
   for (const q of questions) {
     const s = Number(q.lineStart) || 0;
-    const e = Number(q.lineEnd) || s;
+    const rawEnd = q.lineEnd == null ? NaN : Number(q.lineEnd);
+    const e = Number.isFinite(rawEnd) ? rawEnd : s;
     mark(s, e + 1);
   }
   // 材料正文行也算「已收纳」，不能因为不在 stem 里就被当成孤儿塞进题干
@@ -119,7 +122,7 @@ export function finalizeSplit(result, subject = '') {
     if (!anchor) { run = []; return; }
     const addition = run.map((x) => x.text).join('\n');
     anchor.stem = [String(anchor.stem ?? '').trim(), addition].filter(Boolean).join('\n');
-    anchor.lineEnd = Math.max(Number(anchor.lineEnd) || 0, run[run.length - 1].idx + 1);
+    anchor.lineEnd = Math.max(Number(anchor.lineEnd) || 0, run[run.length - 1].idx);
     for (const x of run) covered[x.idx] = 1;
     recovered.push(...run.map((x) => ({ line: x.idx, no: anchor.no })));
     run = [];

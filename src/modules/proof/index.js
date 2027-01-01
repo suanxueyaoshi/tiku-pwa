@@ -14,6 +14,7 @@ import { sortByPaperOrder } from './nav.js';
 import { firstPassStats } from './first-pass.js';
 import { UNCLASSIFIED_SUBJECT } from '../subject/index.js';
 import { mergeOptionImages, normalizeOptionImages } from '../render/image-list.js';
+import { mergeSourceMapping, splitSourceMapping, sourceMappingForApproval } from './source-mapping.js';
 
 export const id = 'proof';
 export const label = '校对';
@@ -44,7 +45,12 @@ export function draftKey(d = {}) {
   const no = String(d.no ?? '').trim();
   if (!no) return '';
   const stem = String(d.stem ?? '').replace(/\s+/g, '').replace(/[，。；：、,.!?！？]/g, '').slice(0, 260);
-  return stem ? `${no}|${stem}` : '';
+  // 同一份汇编中的不同卷允许题号和题干都相同；以稳定卷册标记隔离，
+  // 不能把每次导入生成的临时 batchId 放进查重键，否则重导同一份卷无法去重。
+  const paperScope = Number(d.paperIndex) > 0
+    ? `${Number(d.paperIndex)}:${String(d.paperTitle ?? '').trim()}`
+    : '';
+  return stem ? `${paperScope}|${no}|${stem}` : '';
 }
 
 /**
@@ -66,6 +72,8 @@ const figurePatchOf = (it, old = {}) => {
     id: old.id,
     images: it.images ?? [],
     stemImages: it.stemImages ?? [],
+    figureConflict: Boolean(it.figureConflict),
+    figureConflictDetails: it.figureConflictDetails ?? [],
     optionImages: normalizeOptionImages(it.optionImages ?? old.optionImages ?? []),
     formulaImages: it.formulaImages ?? [],
     formulaLatex: it.formulaLatex ?? [],
@@ -86,6 +94,8 @@ const figurePatchOf = (it, old = {}) => {
     sourceFileName: sourceChanged ? nextFileName : (it.sourceFileName ?? old.sourceFileName ?? ''),
     // 归到本批：否则刚刷新过的题又会被「清掉更早导入的」当成旧批删掉。
     batchId: it.batchId ?? old.batchId ?? null,
+    paperIndex: it.paperIndex ?? old.paperIndex ?? 0,
+    paperTitle: it.paperTitle ?? old.paperTitle ?? '',
     sourceDocId: sourceChanged ? nextDocId : (it.sourceDocId ?? old.sourceDocId ?? ''),
     source_file: sourceChanged ? (nextFileName || nextDocId) : (it.sourceFileName || it.sourceDocId || old.source_file || ''),
   };
@@ -165,6 +175,8 @@ export async function addDrafts(items) {
       blankNo: it.blankNo ?? null,
       part: it.part ?? '',
       batchId: it.batchId ?? null,
+      paperIndex: Number.isInteger(it.paperIndex) ? it.paperIndex : 0,
+      paperTitle: it.paperTitle ?? '',
       sourceDocId: it.sourceDocId ?? '',
       confidence: it.confidence ?? null,   // 导入时的可信度（低分排前面让老师先看）
       ...(Array.isArray(it.confidenceWhy) && it.confidenceWhy.length ? { confidenceWhy: [...it.confidenceWhy] } : {}),
@@ -202,16 +214,22 @@ export async function addDrafts(items) {
   return { created, skipped, refreshed, ids: made };
 }
 
-export async function list({ status = 'pending', limit = 500 } = {}) {
+export async function list({ status = 'pending', limit = 500, strict = false } = {}) {
   await me();
-  const { rows } = await data.list('draft', { limit });
+  const { rows, total } = await data.list('draft', { limit });
+  if (strict && rows.length < total) {
+    throw fail('E_LIST_TRUNCATED', `草稿记录共 ${total} 条，本次只读取 ${rows.length} 条；为避免漏审，请提高读取上限后重试`, { total, returned: rows.length });
+  }
   return rows
     .filter((d) => (status === 'all' ? true : d.status === status))
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 }
 
-export async function stats() {
-  const all = await list({ status: 'all' });
+export async function stats({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const all = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   return {
     pending: all.filter((d) => d.status === 'pending').length,
     approved: all.filter((d) => d.status === 'approved').length,
@@ -306,6 +324,13 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
   if (!a || !b) throw fail('E_NOT_FOUND', '找不到要合并的草稿');
   if (a.status !== 'pending' || b.status !== 'pending') throw fail('E_CONFLICT', '只能合并待校对的草稿');
   const join = (x, y) => [String(x ?? '').trim(), String(y ?? '').trim()].filter(Boolean).join('\n');
+  const sourceMapping = mergeSourceMapping(a, b);
+  const sourceA = String(a.sourceDocId || a.source_file || '');
+  const sourceB = String(b.sourceDocId || b.source_file || '');
+  const sameSource = Boolean(sourceA && sourceB && sourceA === sourceB);
+  const primary = sourceA ? a : b;
+  const pageSpan = (sameSource ? [a.page, a.pageEnd, b.page, b.pageEnd] : [primary.page, primary.pageEnd])
+    .map(Number).filter((n) => Number.isInteger(n) && n > 0);
   await data.put('draft', {
     id: prevId,
     stem: join(a.stem, b.stem),
@@ -313,6 +338,7 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     answer: a.answer || b.answer || '',
     solution: join(a.solution, b.solution),
     sourceText: join(a.sourceText, b.sourceText),
+    ...sourceMapping,
     images: [...(a.images ?? []), ...(b.images ?? [])],
     // 跨页合并必须把「挂位图」也并过来：只并 images 会让后一页 (b) 的图
     // 只剩在超集里、没有题干/选项归属，校对页只能把它们当孤儿图丢到底部 → 老师看到的「图乱」。
@@ -320,7 +346,8 @@ export async function mergeDrafts(prevId, nextId, { reason = '' } = {}) {
     optionImages: mergeOptionImages(a.optionImages, b.optionImages),
     formulaImages: [...(a.formulaImages ?? []), ...(b.formulaImages ?? [])],
     tables: [...(a.tables ?? []), ...(b.tables ?? [])],
-    page: a.page ?? b.page ?? null,
+    page: pageSpan.length ? Math.min(...pageSpan) : null,
+    pageEnd: pageSpan.length ? Math.max(...pageSpan) : null,
     confidence: Math.min(Number(a.confidence ?? 100) || 100, Number(b.confidence ?? 100) || 100),
     flagNote: reason ? `已合并第 ${b.page ?? '?'} 页的续写：${reason}` : (a.flagNote ?? ''),
     mergedFrom: [...(a.mergedFrom ?? []), {
@@ -374,7 +401,7 @@ export async function splitDraft(id, atLine) {
   const first = lines.slice(0, at).join('\n').trim();
   const second = lines.slice(at).join('\n').trim();
   if (!first || !second) throw fail('E_VALIDATION', '拆出来的两段不能有空题');
-  await data.put('draft', { id, stem: first, confidence: 70 });
+  await data.put('draft', { id, stem: first, confidence: 70, ...splitSourceMapping() });
   const created = await data.put('draft', {
     no: d.no ? `${d.no}-2` : null,
     group: d.group ?? '',
@@ -395,6 +422,9 @@ export async function splitDraft(id, atLine) {
     subjectRaw: d.subjectRaw ?? '',
     source: d.source ?? '',
     sourceDocId: d.sourceDocId ?? '',
+    source_file: d.source_file ?? '',
+    ...splitSourceMapping(),
+    sourceFileName: d.sourceFileName ?? '',
     chapterId: d.chapterId ?? '',
     chapterPath: d.chapterPath ?? '',
     confidence: 60,
@@ -411,9 +441,12 @@ export async function splitDraft(id, atLine) {
  * 列表必须按原卷顺序（sortByPaperOrder）——「相邻」只在原卷顺序里有意义，
  * 按可信度排会把不相邻的两道题凑成一对。
  */
-export async function crossPageCandidates() {
-  const all = sortByPaperOrder(await list({ status: 'pending' }));
-  return findCrossPagePairs(all);
+export async function crossPageCandidates({ batchId = null } = {}) {
+  const rows = await list({ status: 'pending', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
+  return findCrossPagePairs(sortByPaperOrder(scoped));
 }
 
 /**
@@ -421,8 +454,8 @@ export async function crossPageCandidates() {
  * @param {'auto'|'all'} only  auto = 只合并证据充分的（默认）；all = 连「疑似」一起合
  * @returns {{merged:Array, suggestions:number, skipped:number}}
  */
-export async function autoMergeCrossPage({ only = 'auto' } = {}) {
-  const pairs = await crossPageCandidates();
+export async function autoMergeCrossPage({ only = 'auto', batchId = null } = {}) {
+  const pairs = await crossPageCandidates({ batchId });
   const { auto, suggest } = partitionPairs(pairs);
   const targets = only === 'all' ? [...auto, ...suggest] : auto;
   const merged = [];
@@ -607,14 +640,9 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     regions: merged.regions ?? [],
     tables: merged.tables ?? [],
     // 双轨入库：原页切图 + 来源锚点随题落库；文字轨照旧负责搜索/组卷/判分。
-    ...(merged.sourceCrop ? {
-      sourceCrop: merged.sourceCrop,
-      sourceCropPage: merged.sourceCropPage ?? merged.page ?? null,
-      sourceFileName: merged.sourceFileName ?? '',
-    } : {}),
+    // 原件来源字段独立组装并测试，确保确认入库后仍能回到原始文件。
+    ...sourceMappingForApproval(merged),
     ...(merged.sourceCropVersion != null ? { sourceCropVersion: merged.sourceCropVersion } : {}),
-    sourceDocId: merged.sourceDocId ?? '',
-    source_file: merged.sourceFileName || merged.source_file || merged.sourceDocId || '',
     ...(merged.sourceText ? { sourceText: merged.sourceText } : {}),
     page: merged.page ?? null,
     pageEnd: merged.pageEnd ?? merged.page ?? null,
@@ -647,6 +675,8 @@ export async function approve(id, patch = {}, { force = false, approval = null }
     chapterPath: merged.chapterPath ?? '',     // 教材章节整串（显示/筛选用）
     materialId: merged.materialId ?? null,     // 材料题：小题挂在同一篇材料下
     batchId: merged.batchId ?? null,           // 导入批次（可整批撤回）
+    paperIndex: Number.isInteger(merged.paperIndex) ? merged.paperIndex : 0,
+    paperTitle: merged.paperTitle ?? '',
     blankNo: merged.blankNo ?? null,
     conceptIds: (merged.conceptIds ?? []).length ? merged.conceptIds : autoConcept.ids,
     conceptSource: (merged.conceptIds ?? []).length ? (merged.conceptSource ?? 'manual') : autoConcept.source,
@@ -793,10 +823,13 @@ export async function reject(id, reason = '') {
 }
 
 /** 清掉已处理的草稿（保留历史会越攒越多） */
-export async function clearDone() {
-  const rows = await list({ status: 'all' });
+export async function clearDone({ batchId = null } = {}) {
+  const rows = await list({ status: 'all', limit: 50000, strict: true });
+  const scoped = batchId
+    ? rows.filter((d) => String(d.batchId || d.sourceDocId || '') === String(batchId))
+    : rows;
   let n = 0;
-  for (const d of rows) {
+  for (const d of scoped) {
     if (d.status !== 'pending') { await data.hardDelete('draft', d.id); n++; }
   }
   return { cleared: n };

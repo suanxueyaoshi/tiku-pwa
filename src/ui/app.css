@@ -506,7 +506,7 @@ tr.clickable:hover { background: var(--brand-soft); }
 @media (max-width: 900px) { .proof-split { grid-template-columns: 1fr; } }
 /* ---------- 校对：左右双轨（左原卷切图，右可改文字 + 实时入库预览） ---------- */
 .proof-unified { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); gap: 12px; align-items: start; }
-.proof-unified.no-crop { grid-template-columns: 1fr; }
+.proof-unified.no-crop { grid-template-columns: minmax(0, 58%) minmax(0, 1fr); }
 .proof-unified.orig-first { grid-template-columns: minmax(0, 58%) minmax(0, 1fr); }
 @media (max-width: 1100px) { .proof-unified { grid-template-columns: 1fr; } }
 .pu-left, .pu-right { min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
@@ -518,6 +518,20 @@ tr.clickable:hover { background: var(--brand-soft); }
 .pu-surface .proof-field { border-radius: 8px; padding: 2px 4px; margin: -2px -4px; cursor: text; transition: background .15s; }
 .pu-surface .proof-field:hover { background: var(--brand-soft); }
 .pu-surface .proof-field.textarea-open { background: transparent; }
+
+
+.pu-docx-preview { max-height: 72vh; overflow: auto; padding: 12px; background: #e9edf3; border: 1px solid var(--line); border-radius: 9px; }
+.pu-docx-preview .docx-wrapper { padding: 10px 0; }
+.pu-docx-preview .docx { position: relative; margin: 0 auto 14px; box-shadow: 0 2px 12px rgba(15,23,42,.16); }
+.pu-docx-page-mark { position: absolute; z-index: 4; top: 8px; right: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.pu-original { border-bottom: 1px solid var(--line); background: #f8fafc; }
+.pu-original-body { padding: 10px 12px; }
+.pu-original-note { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; font-size: var(--f-sm); line-height: 1.65; background: #fff; }
+.pu-original-note.warn { border-color: #e8c98a; background: #fffaf0; color: #805400; }
+.pu-original-pages { display: grid; gap: 10px; }
+.pu-original-page { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.pu-original-page figcaption { font-size: var(--f-xs); color: var(--ink-3); margin: 0 0 6px; }
+.pu-original-page img { display: block; width: 100%; height: auto; object-fit: contain; cursor: zoom-in; }
 .pu-crop { padding: 12px 14px; background: #fff; }
 .pu-crop-figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #fff; }
 .pu-crop-figure img { display: block; width: 100%; max-height: 560px; object-fit: contain; cursor: zoom-in; background: #fff; }

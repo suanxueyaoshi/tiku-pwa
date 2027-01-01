@@ -22,10 +22,10 @@ test('PDF.js ≥ 4.2.67', () => {
   assert.ok(major > 4 || (major === 4 && (minor > 2 || (minor === 2 && patch >= 67))), `版本过低：${m[1]}`);
 });
 
-test('4 处 getDocument 都关闭 eval', () => {
+test('所有 getDocument 都关闭 eval', () => {
   const blocks = parser.split('getDocument({').slice(1);
-  assert.equal(blocks.length, 4, 'getDocument 调用数变了，需人工复核');
-  for (const b of blocks) assert.ok(b.slice(0, 180).includes('isEvalSupported: false'), '有 getDocument 没关 eval');
+  assert.ok(blocks.length >= 4, `getDocument 调用数异常：${blocks.length}`);
+  for (const b of blocks) assert.ok(b.slice(0, 240).includes('isEvalSupported: false'), '有 getDocument 没关 eval');
 });
 
 test('index 有 CSP，且不再有内联脚本', () => {

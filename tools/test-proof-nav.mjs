@@ -6,6 +6,7 @@ import { createMemoryAdapter } from '../src/modules/data/adapters/memory.js';
 import * as data from '../src/modules/data/index.js';
 import * as auth from '../src/modules/auth/index.js';
 import * as proof from '../src/modules/proof/index.js';
+import { approveWithTeacherConfirm } from './lib/harness.mjs';
 import { labelOf, typeCounts, filterDrafts, sortByPaperOrder, sortByRisk } from '../src/modules/proof/nav.js';
 
 let passed = 0;
@@ -168,7 +169,12 @@ await test('标记不影响自动检查结果', async () => {
 
 await test('已入库的草稿不能再标记（E_CONFLICT）', async () => {
   const [d] = await proof.list();
-  await proof.approve(d.id);
+  await assert.rejects(
+    () => proof.approve(d.id),
+    (e) => e.code === 'E_APPROVAL_CONFIRM',
+    '低可信度题必须先弹人工确认',
+  );
+  await approveWithTeacherConfirm(d.id);
   await assert.rejects(() => proof.setFlag(d.id, { on: true }), (e) => e.code === 'E_CONFLICT');
 });
 
