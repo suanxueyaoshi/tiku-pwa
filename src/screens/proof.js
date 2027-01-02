@@ -43,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, stitchImages, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, stitchImages, originalPagesOf, renderDocxOriginal, loadSourceDoc } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -671,7 +671,7 @@ export async function render(el, ctx = {}) {
   }
 
   /** 左侧始终先展示导入的原始文件页面；不以切题结果代替原件。 */
-  async function mountOriginalSourcePanel(root, d) {
+  async function mountOriginalSourcePanel(root, d, { openDetails = false, summary = '原始文件 · 只读（整页原件）', hint = '点开看整页、切换页码或标记本题所在页' } = {}) {
     const slot = root.querySelector('[data-source-crop-slot]');
     if (!slot) return;
     const stamp = String(d?.id ?? '') + '|' + String(d?.sourceDocId || d?.source_file || '');
@@ -682,7 +682,7 @@ export async function render(el, ctx = {}) {
     const panel = document.createElement('section');
     panel.className = 'pu-original';
     panel.dataset.originalSourcePanel = '1';
-    panel.innerHTML = '<details class="pu-orig-details"><summary class="pu-head"><b>原始文件 · 只读（整页原件）</b><span class="hint">点开看整页、切换页码或标记本题所在页</span></summary><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div></details>';
+    panel.innerHTML = `<details class="pu-orig-details"${openDetails ? ' open' : ''}><summary class="pu-head"><b>${esc(summary)}</b><span class="hint">${esc(hint)}</span></summary><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div></details>`;
     slot.append(panel);
     const body = panel.querySelector('.pu-original-body');
     try {
@@ -736,7 +736,7 @@ export async function render(el, ctx = {}) {
             },
           });
           const note = body.querySelector('.pu-original-note');
-          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。`;
+          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。Word 没有原卷页面图，不能像 PDF 那样按题切图；需要原卷切图请把 Word 另存为 PDF 后重新导入。`;
         } catch (error) {
           preview.innerHTML = `<div class="pu-original-note warn">${esc(humanError(error, 'Word 页面呈现失败'))}。仍可下载原始 DOCX，在 Word 中查看。</div>`;
         }
@@ -890,11 +890,28 @@ export async function render(el, ctx = {}) {
    * 只把原卷那道题物理切下来摆在这里；绝不拿图覆盖文字，左边照旧点字就改。
    * 没有原文凭证（Word 导入）就完全没有这一块，不造假图。
    */
-  function mountSourceCropCard(root, d) {
+  async function mountSourceCropCard(root, d) {
     const slot = root.querySelector('[data-source-crop-slot]');
     if (!slot) return;
     const unified = root.querySelector('.proof-unified');
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
+    // Word 没有固定页面图，不能像 PDF/图片那样按题切「原卷切图」；
+    // 左栏直接展开 Word 原件的本机排版预览，不给无效的「框选本题位置」入口。
+    const srcDoc = await loadSourceDoc(d?.sourceDocId || d?.source_file).catch(() => null);
+    const wordSource = Boolean(srcDoc?.kind) && !['pdf', 'image'].includes(srcDoc.kind);
+    if (!d?.sourceCrop && wordSource) {
+      slot.dataset.cropFor = '';
+      slot.hidden = false;
+      unified?.classList.add('no-crop');
+      slot.querySelectorAll('.pu-crop').forEach((n) => n.remove());
+      slot.dataset.originalFor = '';
+      mountOriginalSourcePanel(root, d, {
+        openDetails: true,
+        summary: '原始文件 · 只读（Word 排版预览）',
+        hint: '按原始 DOCX 排版信息在本机呈现，不是 Word 截图，也不是原卷页面图',
+      });
+      return;
+    }
     if (!d?.sourceCrop) {
       slot.dataset.cropFor = '';
       slot.hidden = false;
