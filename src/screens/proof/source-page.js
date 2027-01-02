@@ -63,7 +63,7 @@ export async function canShowSourcePage(d) {
 }
 
 /** 把多页图片上下拼成一张（跨页题一次看全，不用自己翻页） */
-function stitchImages(images = []) {
+export function stitchImages(images = []) {
   if (images.length <= 1) return images[0] ?? '';
   return new Promise((resolve) => {
     const imgs = [];
@@ -362,7 +362,7 @@ async function pdfPagesOf(d, bytes, { scale, maxPages, pages }) {
  * 走 pdf.js 文字层定位题号 + 本地 canvas 裁图：不联网、不调 AI、不用 OCR。
  * 返回 [{ image, page(1-based), no }]；Word 卷/无文字层返回空数组，调用方据此隐藏这一路。
  */
-export async function cropQuestionImages(d, { scale = 2, maxPages = 40 } = {}) {
+export async function cropQuestionImages(d, { scale = 2.5, maxPages = 40 } = {}) {
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
   if (!doc?.dataUrl || doc.kind !== 'pdf') return [];
   const bytes = dataUrlToBytes(doc.dataUrl);
@@ -402,14 +402,19 @@ export async function cropQuestionImages(d, { scale = 2, maxPages = 40 } = {}) {
  * PDF 走文字层题号定位（cropQuestionImages）；图片走已有 bbox。
  * 返回 { image, page, no, sourceName, box }；切不出来就 null，绝不拿文字渲染图冒充原卷。
  */
-export async function cropSourceForDraft(d) {
+export async function cropSourceForDraft(d, { scale = 2.5 } = {}) {
   const info = await canShowSourcePage(d);
   if (!info.ok) return null;
   const key = d?.sourceDocId || d?.source_file;
   if (info.kind === 'pdf') {
-    const shots = await cropQuestionImages(d);
+    // 先按 2.5 倍渲染找题号框；找不到再换 3 倍重试一次（渲染偶发失败或小字号题号更清楚）
+    let shots = await cropQuestionImages(d, { scale });
+    if (!shots.length) shots = await cropQuestionImages(d, { scale: 3 });
     if (!shots.length) return null;
-    return { image: shots[0].image, page: shots[0].page, no: shots[0].no, sourceName: info.name || '', box: null };
+    // 跨页题：把各页切出来的部分上下拼成一张原卷切图（一题一图，不丢后半道题）
+    let image = shots.length > 1 ? await stitchImages(shots.map((s) => s.image)) : shots[0].image;
+    try { const cleaned = await cleanCrop(image); if (cleaned) image = cleaned; } catch { /* 清理失败就用原裁图 */ }
+    return { image, page: shots[0].page, pages: shots.map((s) => s.page), no: shots[0].no, sourceName: info.name || '', box: null };
   }
   if (info.kind === 'image') {
     const doc = await loadSourceDoc(key);
@@ -417,8 +422,9 @@ export async function cropSourceForDraft(d) {
     if (!doc?.dataUrl || !box) return null;
     try {
       const { cropPageBox } = await import('../../modules/ocr/regions.js');
-      const image = await cropPageBox(doc.dataUrl, box, { pad: 4 });
+      let image = await cropPageBox(doc.dataUrl, box, { pad: 4 });
       if (!image) return null;
+      try { const cleaned = await cleanCrop(image); if (cleaned) image = cleaned; } catch { /* 清理失败就用原裁图 */ }
       return { image, page: Number(d?.page) || null, no: String(d?.no ?? ''), sourceName: info.name || '', box };
     } catch {
       return null;

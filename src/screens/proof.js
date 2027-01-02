@@ -43,7 +43,7 @@ import { variantHtml } from '../modules/importer/variants.js';
 import { audioHtml } from '../modules/importer/audio.js';
 import { showBatchResult } from './proof/batch-result.js';
 import { openImageZoom, openAudioDialog, openCropCompare } from './proof/dialogs.js';
-import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
+import { canShowSourcePage, openSourcePage, pageImageOf, cropQuestionImages, cropSourceForDraft, recropSourceForDraft, stitchImages, originalPagesOf, renderDocxOriginal } from './proof/source-page.js';
 import { buildFormulaMessages, parseFormulaReply, planFormulaFix, replaceFormulas, formulaPlanLine } from '../modules/parser/formula-ai.js';
 import { recognizeCrop } from '../modules/importer/crop-ocr.js';
 import { collectFormulaTargets, formulaTargetsLine, collectFormulaUpdate, formulaFieldLabel } from '../modules/parser/formula-targets.js';
@@ -911,6 +911,7 @@ export async function render(el, ctx = {}) {
           <div class="hint">左边默认应显示这道题在原卷里的切图（一题一图）。自动定位没成功时，点下面按钮在整页原件上把这道题框出来，存一次以后左边就是这道题自己的图。</div>
           <div class="row" style="gap:8px;flex-wrap:wrap">
             <button class="btn btn-primary" data-crop-locate>框选本题位置</button>
+            <button class="btn" data-crop-auto-retry title="再按文字层题号自动定位一次（扫描卷可能认不出题号）">再自动识别一次</button>
             <button class="btn" data-crop-view-original>看整页原件</button>
           </div>
         </div>`);
@@ -918,32 +919,66 @@ export async function render(el, ctx = {}) {
       const locate = slot.querySelector('[data-crop-locate]');
       locate?.addEventListener('click', async () => {
         const old = locate.textContent;
-        locate.disabled = true; locate.textContent = '正在打开框选…';
+        locate.disabled = true;
         try {
-          const page = Number(d.sourcePage ?? d.sourceCropPage ?? d.page) || null;
-          const shot = await recropSourceForDraft(d, { page });
-          if (!shot) return;                       // 老师取消：不改动任何东西
-          const chosenPage = Number(shot.page ?? page) || null;
-          const existingPages = Array.isArray(d.sourcePages) ? d.sourcePages.map(Number) : [];
-          const ordered = [...new Set([...existingPages, chosenPage].filter((n) => n > 0))].sort((a, b) => a - b);
+          // 跨页题逐页框选（最多 3 页），每页框一次，最后上下拼成一张图；任意一页取消就整体不保存
+          const span = pageSpanOf(d);
+          const mapped = d.sourceMappingStatus === 'teacher-confirmed' && Array.isArray(d.sourcePages) && d.sourcePages.length
+            ? d.sourcePages.map(Number).filter((n) => n > 0) : null;
+          const pages = [...new Set((mapped && mapped.length ? mapped : span.pages).filter((n) => n > 0))].sort((a, b) => a - b).slice(0, 3);
+          if (!pages.length) pages.push(Number(d.sourcePage ?? d.sourceCropPage ?? d.page) || 1);
+          const shots = [];
+          for (let i = 0; i < pages.length; i += 1) {
+            const page = pages[i];
+            locate.textContent = pages.length > 1 ? `框选第 ${i + 1}/${pages.length} 页（原件第 ${page} 页）…` : '正在打开框选…';
+            const shot = await recropSourceForDraft(d, { page });
+            if (!shot) return;                       // 老师取消：前面框的也不保存，保持原样
+            shots.push(shot);
+          }
+          const image = shots.length > 1 ? await stitchImages(shots.map((s) => s.image)) : shots[0].image;
+          const ordered = [...new Set(shots.map((s) => Number(s.page) || pages[0]).filter((n) => n > 0))].sort((a, b) => a - b);
           await proof.update(d.id, {
-            sourceCrop: shot.image,
-            sourceCropPage: chosenPage,
-            sourceFileName: shot.sourceName || d.sourceFileName || '',
+            sourceCrop: image,
+            sourceCropPage: ordered[0] ?? pages[0],
+            sourceFileName: shots[0].sourceName || d.sourceFileName || '',
             sourceCropVersion: SOURCE_CROP_VERSION,
-            sourcePage: ordered[0] ?? chosenPage,
+            sourcePage: ordered[0] ?? pages[0],
             sourcePages: ordered,
             sourceMappingStatus: 'teacher-confirmed',
-            bbox: shot.box ?? d.bbox ?? null,
+            bbox: shots[0].box ?? d.bbox ?? null,
           });
           const fresh = await proof.get(d.id);
           const i = state.list.findIndex((item) => item.id === d.id);
           if (i >= 0) state.list[i] = fresh;
           slot.dataset.cropFor = '';
           mountSourceCropCard(el.querySelector('[data-main]'), fresh);
-          toast(`已保存第 ${String(fresh.no ?? '').trim() || '?'} 题的原卷切图；左边现在就是这道题自己的图，题干文字没有改动`);
+          slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          toast(`已保存第 ${String(fresh.no ?? '').trim() || '?'} 题的原卷切图${ordered.length > 1 ? `（跨 ${ordered.length} 页拼成一张）` : ''}；左边现在就是这道题自己的图，题干文字没有改动`);
         } catch (error) { toastError(error); }
         finally { if (locate.isConnected) { locate.disabled = false; locate.textContent = old; } }
+      });
+      const retryAuto = slot.querySelector('[data-crop-auto-retry]');
+      retryAuto?.addEventListener('click', async () => {
+        const old = retryAuto.textContent;
+        retryAuto.disabled = true; retryAuto.textContent = '正在自动识别…';
+        try {
+          const shot = await cropSourceForDraft(d);
+          if (!shot) { toast('还是没自动定位到这道题（扫描卷没有文字层，认不出题号），请用「框选本题位置」'); return; }
+          await proof.update(d.id, {
+            sourceCrop: shot.image,
+            sourceCropPage: shot.page,
+            sourceFileName: shot.sourceName || d.sourceFileName || '',
+            sourceCropVersion: SOURCE_CROP_VERSION,
+          });
+          const fresh = await proof.get(d.id);
+          const i = state.list.findIndex((item) => item.id === d.id);
+          if (i >= 0) state.list[i] = fresh;
+          slot.dataset.cropFor = '';
+          mountSourceCropCard(el.querySelector('[data-main]'), fresh);
+          slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          toast('已自动切出这道题的原卷图');
+        } catch (error) { toastError(error); }
+        finally { if (retryAuto.isConnected) { retryAuto.disabled = false; retryAuto.textContent = old; } }
       });
       slot.querySelector('[data-crop-view-original]')?.addEventListener('click', () => {
         const details = slot.querySelector('.pu-orig-details');
