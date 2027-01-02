@@ -176,12 +176,34 @@ export async function loginTeacher({ account, password }) {
  * 学生登录页只需要班级名称和可供点选的学生名单。
  * 通过认证模块内部授权读取，绝不把通用 class 表或邀请码交给页面。
  */
+const studentCodeHits = new Map();
+const STUDENT_CODE_MAX = 8;
+const STUDENT_CODE_WINDOW = 10 * 60 * 1000;
+function studentCodeBlocked(code) {
+  const rec = studentCodeHits.get(code);
+  if (!rec) return false;
+  if (Date.now() > rec.resetAt) { studentCodeHits.delete(code); return false; }
+  return rec.count >= STUDENT_CODE_MAX;
+}
+function studentCodeFail(code) {
+  const now = Date.now();
+  const rec = studentCodeHits.get(code);
+  if (!rec || now > rec.resetAt) {
+    studentCodeHits.set(code, { count: 1, resetAt: now + STUDENT_CODE_WINDOW });
+  } else {
+    rec.count += 1;
+  }
+  if (studentCodeHits.size > 500) {
+    for (const [key, val] of studentCodeHits) if (now > val.resetAt) studentCodeHits.delete(key);
+  }
+}
 export async function resolveStudentRoster(joinCode) {
   await data.open();
   const code = normalizeCode(joinCode);
   if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
+  if (studentCodeBlocked(code)) throw fail('E_AUTH', '尝试次数过多，请 10 分钟后再试');
   const cls = await data.resolveClassByJoinCode(code, INTERNAL_AUTH);
-  if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
+  if (!cls) { studentCodeFail(code); throw fail('E_AUTH', MSG.codeNotFound); }
   return {
     id: cls.id,
     name: cls.name,
@@ -201,11 +223,13 @@ export async function loginStudent({ joinCode, studentId }) {
   const code = normalizeCode(joinCode);
   if (!isCodeValid(code)) throw fail('E_AUTH', MSG.codeInvalid);
   // 登录前按班级码走专用解析：普通 class 读取不向未登录者暴露邀请码和花名册。
+  if (studentCodeBlocked(code)) throw fail('E_AUTH', '尝试次数过多，请 10 分钟后再试');
   const cls = await data.resolveClassByJoinCode(code, INTERNAL_AUTH);
-  if (!cls) throw fail('E_AUTH', MSG.codeNotFound);
+  if (!cls) { studentCodeFail(code); throw fail('E_AUTH', MSG.codeNotFound); }
 
   const member = (cls.members ?? []).find((m) => m.studentId === studentId);
-  if (!member) throw fail('E_AUTH', '名单里没有这个人');
+  if (!member) { studentCodeFail(code); throw fail('E_AUTH', '名单里没有这个人'); }
+  studentCodeHits.delete(code);
 
   // 数据层再用班级码/名单/身份三重校验并建档或加入班级；不接受普通 mode 字符串。
   await data.joinStudentByCode(INTERNAL_AUTH, { joinCode: code, classId: cls.id, studentId });

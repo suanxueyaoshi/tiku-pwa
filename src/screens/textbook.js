@@ -11,6 +11,7 @@ export const meta = { id: 'textbook', title: '电子课本', group: '上课', ba
 
 const KINDS = { pdf: 'PDF', image: '图片', docx: 'Word', pptx: 'PPT', doc: 'Word(旧)', ppt: 'PPT(旧)', other: '文件' };
 
+let tbResizeHandler = null;
 const state = {
   file: null,        // 当前文件记录
   strokes: [],
@@ -253,7 +254,9 @@ export async function render(el) {
     });
     viewer.querySelector('[data-tool="pen"]').style.background = 'var(--brand-soft)';
 
-    window.addEventListener('resize', fitCanvas);
+    if (tbResizeHandler) window.removeEventListener('resize', tbResizeHandler);
+    tbResizeHandler = fitCanvas;
+    window.addEventListener('resize', tbResizeHandler);
     fitCanvas();
     setTimeout(fitCanvas, 120);
   }

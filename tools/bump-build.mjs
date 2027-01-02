@@ -11,7 +11,10 @@ const oldId = old.match(/id:\s*'([^']+)'/)?.[1] ?? '';
 const note = old.match(/note:\s*'([^']*)'/)?.[1] ?? '界面与交互迭代';
 const now = new Date();
 const pad = (n) => String(n).padStart(2, '0');
-const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`;
+const nowStamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`;
+const prevStamp = /^\d{12}-/.test(oldId) ? oldId.slice(0, 12) : '';
+// 本机时钟回拨时也不能让版本号变小，否则客户端按时间戳比较会永远不提示更新
+const stamp = prevStamp && nowStamp < prevStamp ? prevStamp : nowStamp;
 // 并发防降级：不能只看工作区当前 id；git 历史里可能已有更高的版本号。
 let historyMax = 0;
 try {

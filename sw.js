@@ -5,7 +5,7 @@
 //   · 断网时页面回落到缓存首页
 // 改了代码要 bump 下面的 VERSION（tools/sync-sw-version.mjs 会自动改）。
 
-const VERSION = 'tiku-202701022004-282';
+const VERSION = 'tiku-202701022329-283';
 // 只预缓存"启动就要用"的东西。
 // 2026-10-30：PDF.js（1.7MB）和 SheetJS（0.42MB）只在"导入文件"时才按需加载，
 //   放进 SHELL = 每个新用户首次安装白下 2.2MB。改用运行时缓存（用一次就记住）。
@@ -24,9 +24,9 @@ const SHELL = [
   './src/screens/bank-inventory.js',
   './src/modules/bank/inventory.js',
   './src/ui/tokens.css',
-  './src/ui/tokens.css?v=202701022004-282',
+  './src/ui/tokens.css?v=202701022329-283',
   './src/ui/app.css',
-  './src/ui/app.css?v=202701022004-282',
+  './src/ui/app.css?v=202701022329-283',
   './src/ui/boot-fallback.js',
   './src/vendor/katex.min.js',
   './src/vendor/katex.min.css',
@@ -71,8 +71,13 @@ function isNoCache(pathname) {
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(VERSION);
-    // 单个失败不要让整个安装挂掉
-    await Promise.all(SHELL.map((url) => cache.add(url).catch(() => {})));
+    // 个别字体等可选资源失败可忽略；但核心壳文件必须成功，否则保留旧 SW，避免断网白屏
+    const CORE = new Set(['./', './index.html', './src/main.js', './src/build-info.js']);
+    let coreFailed = '';
+    await Promise.all(SHELL.map(async (url) => {
+      try { await cache.add(url); } catch { if (CORE.has(url)) coreFailed = url; }
+    }));
+    if (coreFailed) throw new Error('SW 预缓存核心文件失败: ' + coreFailed);
     // 版本更新直接接管，避免旧 CSS 一直卡着（下次刷新就是新界面）
     await self.skipWaiting();
   })());
@@ -133,8 +138,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const fresh = await fetch(req);
-        const cache = await caches.open(VERSION);
-        cache.put(req, fresh.clone()).catch(() => {});
+        if (fresh && fresh.ok) {
+          const cache = await caches.open(VERSION);
+          cache.put(req, fresh.clone()).catch(() => {});
+        }
         return fresh;
       } catch {
         const cache = await caches.open(VERSION);

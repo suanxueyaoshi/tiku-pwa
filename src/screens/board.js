@@ -48,9 +48,13 @@ const state = {
   lastPointer: null,    // 放大锚点：跟着鼠标那一点放大
 };
 
+let boardUiAbort = null;
 export async function render(el, { boardId: initialBoardId } = {}) {
   const s = await auth.session();
   if (!s) { await goScreen('login'); return; }
+  boardUiAbort?.abort();
+  boardUiAbort = new AbortController();
+  const uiSignal = boardUiAbort.signal;
 
   el.innerHTML = `
     <style data-lecture-mode-style>${LECTURE_MODE_CSS}</style>
@@ -143,7 +147,7 @@ export async function render(el, { boardId: initialBoardId } = {}) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     redraw();
   };
-  window.addEventListener('resize', fit);
+  window.addEventListener('resize', fit, { signal: uiSignal });
 
   /* ---------- 绘制 ---------- */
   function redraw() {
@@ -585,8 +589,8 @@ export async function render(el, { boardId: initialBoardId } = {}) {
     }
   };
   const onKeyUp = (e) => { if (e.code === 'Space') el.spaceDown = false; };
-  window.addEventListener('keydown', onKey);
-  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('keydown', onKey, { signal: uiSignal });
+  window.addEventListener('keyup', onKeyUp, { signal: uiSignal });
 
   /* ---------- 工具栏 ---------- */
   el.querySelectorAll('button[data-tool]').forEach((b) => b.addEventListener('click', () => {
@@ -788,7 +792,7 @@ export async function render(el, { boardId: initialBoardId } = {}) {
     try { await useBackground(await readImageFile(file)); }
     catch (err) { toastError(err); }
   };
-  window.addEventListener('paste', onPaste);
+  window.addEventListener('paste', onPaste, { signal: uiSignal });
   /* ---------- 讲题条 / 答案面板 ---------- */
   const { initLecture } = createLecture({ state, el, redraw, updateInfo, flushSave, renderBgHtml, loadBgImage });
 
@@ -845,6 +849,7 @@ export async function render(el, { boardId: initialBoardId } = {}) {
   el.querySelector('button[data-tool="pen"]').style.background = 'var(--brand-soft)';
 
   window.addEventListener('hashchange', () => {
+    boardUiAbort?.abort();
     // 离开黑板页前尽力把没落盘的笔迹刷下去（换题、切黑板时已各自 await 过）
     flushSave();
     window.removeEventListener('resize', fit);

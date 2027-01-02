@@ -324,6 +324,20 @@ export function createIdbAdapter() {
 
     get(table, id) { return wrap(store(table).get(id)); },
     all(table) { return wrap(store(table).getAll()); },
+    getMany(table, ids = []) {
+      if (!ids.length) return Promise.resolve([]);
+      const os = store(table);
+      const tx = os.transaction;
+      return new Promise((resolve, reject) => {
+        const out = new Array(ids.length).fill(null);
+        try {
+          ids.forEach((id, i) => { const r = os.get(id); r.onsuccess = () => { out[i] = r.result ?? null; }; });
+        } catch (e) { reject(e); return; }
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    },
     hardDelete(table, id) { return wrap(store(table, 'readwrite').delete(id)); },
     count(table) { return wrap(store(table).count()); },
 

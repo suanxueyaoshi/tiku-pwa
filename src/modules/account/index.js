@@ -20,7 +20,7 @@ export function bindAccountTrust(port) {
 }
 
 /** 会被"移交"的表（只改归属，不碰内容） */
-const TRANSFERABLE = ['question', 'material', 'paper', 'template', 'lecture', 'board', 'practice'];
+const TRANSFERABLE = ['question', 'material', 'paper', 'paperArchive', 'paperVersion', 'template', 'lecture', 'board', 'boardNote', 'practice', 'concept', 'conceptEdge', 'chapter', 'draft', 'sourceDoc', 'textbook', 'attempt', 'assignment', 'assignmentSubmission', 'searchDoc'];
 
 function fail(code, message) {
   const e = new Error(message);

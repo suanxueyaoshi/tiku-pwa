@@ -16,20 +16,27 @@ export const SCHEMA_PATH = new URL('../../schema.sql', import.meta.url);
 
 function json(res, status, body) {
   const data = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(data) });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(data) });
   res.end(data);
   return true; // 让各路由的 `return json(...)` 能被 app.js 的「命中即止」分发表识别为已处理
 }
 function readBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let raw = ''; let size = 0; let done = false;
+    const chunks = []; let size = 0; let done = false;
     req.on('data', (c) => {
       if (done) return;
-      size += c.length;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      size += buf.length;
       if (size > maxBytes) { done = true; reject(new Error('body_too_large')); req.destroy(); return; }
-      raw += c;
+      chunks.push(buf);
     });
-    req.on('end', () => { if (done) return; try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('bad_json')); } });
+    req.on('end', () => {
+      if (done) return;
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch { reject(new Error('bad_json')); }
+    });
     req.on('error', reject);
   });
 }

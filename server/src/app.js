@@ -37,7 +37,9 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 404, { ok: false, error: 'not_found' });
   } catch (e) {
-    return json(res, 400, { ok: false, error: String(e.message || e) });
+    if (res.headersSent) { try { res.end(); } catch { /* 已断开 */ } return; }
+    const status = Number.isInteger(e?.status) && e.status >= 400 && e.status < 500 ? e.status : 500;
+    return json(res, status, { ok: false, error: status >= 500 ? 'internal_error' : String(e.message || e) });
   }
 });
 

@@ -317,7 +317,7 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
     // 顺序不能反：先 clean 后 decode 的话，符号已经被删没了。
     const clean = (s) => foldMathAlnum(decodeSymbolChars(String(s)))
       .replace(/[\uE000-\uF8FF]/g, '')
-      .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
+      .replace(/[\u{10000}-\u{10FFFF}]/gu, (ch) => { const cp = ch.codePointAt(0) || 0; return cp >= 0x1D400 && cp <= 0x1D7FF ? ch : ''; })
       .replace(/[\u200B-\u200D\uFEFF]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -509,30 +509,37 @@ export async function parsePdf(bytes, { tables = false, vectors = false, forms =
  * @param {{scale?:number, maxPages?:number, onPage?:(i:number,total:number)=>void}} opts
  * @returns {Promise<string[]>} PNG dataURL 数组
  */
+const pdfDocCache = new WeakMap();
+async function cachedPdfDoc(bytes) {
+  let p = pdfDocCache.get(bytes);
+  if (!p) {
+    const pdfjs = await loadPdfjs();
+    p = pdfjs.getDocument({
+      data: copyPdfBytes(bytes),
+      isEvalSupported: false,
+      cMapUrl: vendorUrl('cmaps/'),
+      cMapPacked: true,
+      standardFontDataUrl: vendorUrl('standard_fonts/'),
+    }).promise;
+    pdfDocCache.set(bytes, p);
+    p.catch(() => pdfDocCache.delete(bytes));
+  }
+  return p;
+}
+
 export async function renderPdfPage(bytes, pageNo = 1, { scale = 2 } = {}) {
   if (typeof document === 'undefined') throw new Error('这个功能只能在浏览器里用（需要 canvas）');
-  const pdfjs = await loadPdfjs();
-  const doc = await pdfjs.getDocument({
-    data: copyPdfBytes(bytes),
-    isEvalSupported: false,
-    cMapUrl: vendorUrl('cmaps/'),
-    cMapPacked: true,
-    standardFontDataUrl: vendorUrl('standard_fonts/'),
-  }).promise;
-  try {
-    const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, pageNo)));
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport }).promise;
-    return canvas.toDataURL('image/png');
-  } finally {
-    await doc.destroy();
-  }
+  const doc = await cachedPdfDoc(bytes);
+  const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, pageNo)));
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas.toDataURL('image/png');
 }
 
 /** 读取 PDF 总页数而不逐页生成图片；供原件页选择器显示完整页码范围。 */

@@ -1,6 +1,12 @@
 // 鉴权与班级域路由：注册 / 登录 / 班级 / 花名册 / 学生加入 / 登出 / 当前用户。
 // 每个 handle* 返回 true 表示已处理该请求；app.js 按序分发，命中即止。
 import { json, readBody, auth, limited, joinLimited, LOGIN_HITS, tokenOf } from './shared.js';
+
+// 反代（Caddy 等）后所有请求 remoteAddress 都是 127.0.0.1，限流必须按真实客户端 IP 分桶
+function clientAddress(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.socket?.remoteAddress || 'unknown';
+}
 import { uid, now, hashPassword, verifyPassword, createSession, destroySession, destroySessionsForUser, users, classes, members, snapshot, audit } from '../store.js';
 import { newCode, normalizeCode, resolveJoinCode } from '../code.js';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
@@ -59,7 +65,7 @@ export async function handleAuthClasses(req, res, url) {
 
   // 服务端管理员只用于备份/恢复等全局操作；首次用部署方设置的一次性引导码创建。
   if (req.method === 'POST' && pathname === '/api/admin/bootstrap') {
-    if (limited(LOGIN_HITS, 'adminboot:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
+    if (limited(LOGIN_HITS, 'adminboot:' + clientAddress(req), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     if (!ADMIN_BOOTSTRAP_CODE) return json(res, 403, { ok: false, error: 'admin_bootstrap_closed' });
     const b = await readBody(req);
     // 必须在请求体读取完成后再检查：并发请求可能同时进入 await 之前的旧检查，
@@ -80,7 +86,7 @@ export async function handleAuthClasses(req, res, url) {
   }
 
   if (req.method === 'POST' && pathname === '/api/teacher/register') {
-    if (limited(LOGIN_HITS, 'reg:' + (req.socket.remoteAddress || 'unknown'), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
+    if (limited(LOGIN_HITS, 'reg:' + clientAddress(req), 5)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     const b = await readBody(req);
     if (!b.username || !b.password || !b.name) return json(res, 400, { ok: false, error: 'missing_fields' });
     const username = normalizeUsername(b.username);
@@ -98,7 +104,7 @@ export async function handleAuthClasses(req, res, url) {
   }
 
   if (req.method === 'POST' && pathname === '/api/teacher/login') {
-    if (limited(LOGIN_HITS, 'login:' + (req.socket.remoteAddress || 'unknown'), 10)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
+    if (limited(LOGIN_HITS, 'login:' + clientAddress(req), 10)) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     const b = await readBody(req);
     const u = users.byName(b.username);
     if (u?.status === 'disabled') return json(res, 403, { ok: false, error: 'account_disabled' });
@@ -205,7 +211,7 @@ export async function handleAuthClasses(req, res, url) {
   }
 
   if (req.method === 'POST' && pathname === '/api/student/join') {
-    if (joinLimited(req.socket.remoteAddress || 'unknown')) return json(res, 429, { ok: false, error: 'too_many_attempts' });
+    if (joinLimited(clientAddress(req))) return json(res, 429, { ok: false, error: 'too_many_attempts' });
     const b = await readBody(req);
     const joinCode = resolveJoinCode(b.code);
     const c = joinCode ? classes.byCode(joinCode) : null;

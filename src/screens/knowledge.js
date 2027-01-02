@@ -223,7 +223,6 @@ function bindShell(el) {
   });
   el.querySelector('[data-seed-chapters]')?.addEventListener('click', async () => { try { await chapter.seedSubjectChapters(state.subject); toast('教材目录已铺'); await render(el); } catch (e) { toastError(e); } });
   el.querySelectorAll('[data-ksubject]').forEach((b) => b.addEventListener('click', async () => { state.subject = b.dataset.ksubject; state.selectedId = ''; await render(el); }));
-  el.querySelectorAll('[data-ksubject]').forEach((b) => b.addEventListener('click', async () => { state.subject = b.dataset.ksubject; state.selectedId = ''; await render(el); }));
   el.querySelectorAll('[data-kview]').forEach((b) => b.addEventListener('click', () => {
     state.view = b.dataset.kview;
     el.querySelectorAll('[data-kview]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.kview === state.view)));
@@ -464,6 +463,8 @@ function bindPanZoom(el, W, H) {
   const host = el.querySelector('.kgraph');
   const svg = el.querySelector('[data-ksvg]');
   if (!host || !svg) return;
+  if (host.dataset.pzBound === '1') return;
+  host.dataset.pzBound = '1';
   let drag = null;
   host.addEventListener('pointerdown', (e) => {
     if (e.target.closest('[data-knode]')) return;

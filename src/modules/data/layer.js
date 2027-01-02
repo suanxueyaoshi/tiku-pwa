@@ -299,6 +299,7 @@ function fail(code, message) {
       .filter((r) => matches(r, where));
     const visibility = await Promise.all(rows.map((r) => visibleRow(r, table)));
     rows = rows.filter((r, i) => visibility[i]);
+    if (limit === 0) return { rows: [], total: rows.length };
     rows.sort((a, b) => {
       const av = a[order] ?? 0, bv = b[order] ?? 0;
       return (av > bv ? 1 : av < bv ? -1 : 0) * (desc ? -1 : 1);
@@ -324,10 +325,12 @@ function fail(code, message) {
   
   async function getMany(table, ids = []) {
     const a = need();
+    if (table === 'settings') ids.forEach((id) => assertSettingsRead(table, id));
+    const rows = typeof a.getMany === 'function'
+      ? await a.getMany(table, ids)
+      : await Promise.all(ids.map((id) => a.get(table, id)));
     const out = [];
-    for (const id of ids) {
-      if (table === 'settings') assertSettingsRead(table, id);
-      const row = await a.get(table, id);
+    for (const row of rows) {
       // 保持与 get() 一致的可见性规则，不能因为走批量就绕开权限
       if (row && !row.deleted && (table !== 'settings' || settingsVisible(row)) && await visibleRow(row, table)) {
         out.push(projectRow(table, row));

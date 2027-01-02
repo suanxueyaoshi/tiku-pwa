@@ -75,6 +75,7 @@ export function createMemoryAdapter(shared = null) {
       return row.id;
     },
     async all(table) { return [...t(table).values()]; },
+    async getMany(table, ids = []) { return ids.map((id) => t(table).get(id) ?? null); },
     async hardDelete(table, id) { t(table).delete(id); invalidate(table); },
     // 内存适配器先校验全部数据，再同步替换；中间不会暴露半份恢复结果。
     async replaceTablesAtomic(tables) {

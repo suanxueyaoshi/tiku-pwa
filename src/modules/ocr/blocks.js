@@ -171,10 +171,13 @@ export function mergeBlockText(parts) {
 export async function ocrImageBlocks(dataUrl, { ocr, onProgress, maxHeight = 1500, overlap = 80 } = {}) {
   const blocks = await splitImageBlocks(dataUrl, { maxHeight, overlap });
   const texts = [];
+  let failed = 0;
   for (let i = 0; i < blocks.length; i += 1) {
     onProgress?.(`识别第 ${i + 1}/${blocks.length} 块…`);
-    const r = await ocr(blocks[i]);
-    if (r?.text) texts.push(r.text);
+    try {
+      const r = await ocr(blocks[i]);
+      if (r?.text) texts.push(r.text);
+    } catch { failed += 1; }
   }
-  return { text: mergeBlockText(texts), blocks: blocks.length };
+  return { text: mergeBlockText(texts), blocks: blocks.length, failed };
 }

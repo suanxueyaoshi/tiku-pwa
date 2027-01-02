@@ -600,9 +600,10 @@ async function sha256Bytes(bytes) {
   } catch { return ''; }
 }
 
-export async function saveSourceDoc(fileName, bytes, { kind = 'docx', maxBytes = 0 } = {}) {
+export async function saveSourceDoc(fileName, bytes, { kind = 'docx', maxBytes = 20 * 1024 * 1024 } = {}) {
   try {
-    if (maxBytes && bytes.length > maxBytes) return '';
+    const cap = Number(maxBytes) > 0 ? Number(maxBytes) : 20 * 1024 * 1024;
+    if (bytes.length > cap) return '';
     const dataUrl = `data:application/octet-stream;base64,${toBase64(bytes)}`;
     const sha256 = await sha256Bytes(bytes);
     const { id } = await data.put('sourceDoc', {

@@ -70,6 +70,7 @@ const hasSourceDocument = (d) => Boolean(
   d?.sourceCrop || d?.sourceRef?.present || d?.sourceRef?.sourceDocId || d?.sourceDocId || d?.source_file,
 );
 
+let proofUiAbort = null;
 const state = {
   viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, batchFilterId: null, bulk: false, issues: new Map(),
   typeFilter: '', cropTried: new Set(), cropLoading: new Set(), memory: null,
@@ -127,6 +128,9 @@ async function approveBulkWithGate(d, patch) {
 const fieldOriginals = new Map();
 
 export async function render(el, ctx = {}) {
+  proofUiAbort?.abort();
+  proofUiAbort = new AbortController();
+  const uiSignal = proofUiAbort.signal;
   state.batchFilterId = ctx?.batchId ? String(ctx.batchId) : null;
   const s = await auth.session();
   if (!s) { await goScreen('login'); return; }
@@ -269,7 +273,7 @@ export async function render(el, ctx = {}) {
       toast('已移动，记得核对两题');
       load();
     } catch (err) { toastError(err, 5000); }
-  });
+  }, { signal: uiSignal });
 
   el.querySelector('[data-bulk]').addEventListener('click', () => {
     state.bulk = !state.bulk;
@@ -2360,7 +2364,7 @@ ${(() => { const m = sourceMappingOf(d); return `<span class="badge ${m.state ==
     // 且不放行 A 键批量通过 / Enter 直接入库——闸门只能显式点「确认」。
   };
   keyHandler = onKey;
-  window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onKey, { signal: uiSignal });
 
   await load();
 }
