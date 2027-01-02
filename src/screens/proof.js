@@ -74,7 +74,7 @@ const state = {
   viewMode: 'original', idx: 0, list: [], all: [], allRows: [], batchStats: null, batchFilterId: null, bulk: false, issues: new Map(),
   typeFilter: '', cropTried: new Set(), cropLoading: new Set(), memory: null,
   // P0-2 异常优先：默认风险优先，但只是排序——不隐藏任何题。
-  sortMode: 'risk', riskFilter: 'all',
+  sortMode: 'paper', riskFilter: 'all',
 };
 let keyHandler = null;
 // 批量快速过的单题入库：和单题精修一样，遇到审批/查重闸门必须老师逐条确认，
@@ -340,6 +340,7 @@ export async function render(el, ctx = {}) {
     if (reset || state.idx >= state.list.length) state.idx = 0;
     paintRiskBar();
     paint();
+    autoEnsureWordCrops();
   }
 
   function paintRiskBar() {
@@ -1163,6 +1164,48 @@ export async function render(el, ctx = {}) {
     });
   }
 
+  /**
+   * Word 题一题一图自动切好：进入校对队列后按题号顺序，把还没有切图的 Word 草稿逐题从排版预览里
+   * 自动定位并切出来。切不出来/位置识别不准的题保留手动「框选本题位置」兜底，不挡校对。
+   */
+  let wordAutoCropRunning = false;
+  let wordAutoCropAgain = false;
+  async function autoEnsureWordCrops() {
+    if (wordAutoCropRunning) { wordAutoCropAgain = true; return; }
+    wordAutoCropRunning = true;
+    try {
+      do {
+        wordAutoCropAgain = false;
+        const queue = [...(state.list ?? [])].filter((item) => item && !item.sourceCrop && item.status === 'pending' && !state.cropTried.has(item.id));
+        for (const item of queue) {
+          if (!state.list.some((x) => x.id === item.id && !x.sourceCrop)) continue;
+          const srcDoc = await loadSourceDoc(item.sourceDocId || item.source_file).catch(() => null);
+          if (!srcDoc || srcDoc.kind !== 'docx') continue;
+          try {
+            const shot = await cropSourceForDraft(item);
+            if (!shot || !shot.fromWordPreview) continue;
+            const latest = await proof.get(item.id);
+            if (!latest || latest.status !== 'pending' || latest.sourceCrop) continue;
+            await proof.update(item.id, {
+              sourceCrop: shot.image,
+              sourceCropPage: shot.page,
+              sourceFileName: shot.sourceName || item.sourceFileName || '',
+              sourceCropVersion: SOURCE_CROP_VERSION,
+              sourceCropOrigin: 'word-layout-preview',
+            });
+            const updated = await proof.get(item.id);
+            const idx = state.list.findIndex((x) => x.id === item.id);
+            if (idx >= 0) state.list[idx] = updated;
+            if (state.list[state.idx]?.id === item.id) {
+              const mainEl = el.querySelector('[data-main]');
+              if (mainEl) mountSourceCropCard(mainEl, updated);
+            }
+          } catch { /* 单题自动切图失败：保留手动入口 */ }
+        }
+      } while (wordAutoCropAgain);
+    } finally { wordAutoCropRunning = false; }
+  }
+
   /** 第一次遇到有原文凭证的题时切一次图并存进草稿；切不出来就当没有，不挡校对。 */
   async function ensureSourceCrop(d) {
     if (!d || state.cropTried.has(d.id)) return;
@@ -1182,6 +1225,7 @@ export async function render(el, ctx = {}) {
         sourceCropPage: shot.page,
         sourceFileName: shot.sourceName,
         sourceCropVersion: SOURCE_CROP_VERSION,
+        ...(shot.fromWordPreview ? { sourceCropOrigin: 'word-layout-preview' } : {}),
         ...(shot.box && !Array.isArray(fresh.bbox) ? { bbox: shot.box } : {}),
       });
       const updated = await proof.get(d.id);

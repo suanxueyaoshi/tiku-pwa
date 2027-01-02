@@ -475,7 +475,181 @@ export async function docxPageImageOf(d, pageNo = 1) {
   }
 }
 
+const docxLayoutCache = new Map();
+
+function loadBitmapImage(src) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('位图加载失败'));
+    im.src = src;
+  });
+}
+
+/** 把 Word 原文件在本机排版成预览页，同时记录每页每段的坐标（用于按题号自动找位置）。缓存当前 1~2 份文件。 */
+async function buildDocxLayout(d) {
+  if (typeof document === 'undefined' || typeof XMLSerializer === 'undefined') return null;
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'docx') return null;
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) return null;
+  const key = `${String(d?.sourceDocId || d?.source_file || '')}|${doc.dataUrl.length}`;
+  if (docxLayoutCache.has(key)) return docxLayoutCache.get(key);
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-99999px;top:0;width:900px;background:#fff;visibility:hidden;pointer-events:none;z-index:-1;';
+  document.body.appendChild(host);
+  try {
+    const renderer = await loadDocxRenderer();
+    await renderer.renderAsync(bytes, host, host, {
+      className: 'docx', inWrapper: true, ignoreWidth: false, ignoreHeight: false, ignoreFonts: false,
+      breakPages: true, ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
+      renderFootnotes: true, renderEndnotes: true, renderComments: false, renderAltChunks: false, useBase64URL: true,
+    });
+    const pageEls = [...host.querySelectorAll('.docx')];
+    const pages = [];
+    for (let pi = 0; pi < pageEls.length; pi += 1) {
+      const pageEl = pageEls[pi];
+      const width = Math.max(200, Math.ceil(pageEl.offsetWidth || 800));
+      const height = Math.max(200, Math.ceil(pageEl.offsetHeight || 1100));
+      const pageRect = pageEl.getBoundingClientRect();
+      const blocks = [];
+      const blockEls = [...pageEl.querySelectorAll('p, table, h1, h2, h3, h4, h5, h6, li')]
+        .filter((elx) => elx.tagName === 'TABLE' || !elx.closest('table'));
+      for (const elx of blockEls) {
+        const text = String(elx.textContent || '').replace(/\s+/g, ' ').trim();
+        const r = elx.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) continue;
+        if (!text && !elx.querySelector('img, svg, math, canvas')) continue;
+        blocks.push({ text, x: r.left - pageRect.left, y: r.top - pageRect.top, w: r.width, h: r.height });
+      }
+      const styles = [...host.querySelectorAll('style')]
+        .map((el) => `<style>${String(el.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</style>`).join('');
+      const pageXml = new XMLSerializer().serializeToString(pageEl);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+        + `<foreignObject x="0" y="0" width="${width}" height="${height}">`
+        + `<div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:${width}px;height:${height}px;background:#fff;">`
+        + styles + pageXml + '</div></foreignObject></svg>';
+      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      let img;
+      try {
+        img = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = () => reject(new Error('Word 预览页转图失败'));
+          im.src = url;
+        });
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
+      const ratio = Math.max(1, Math.min(2.5, 1600 / width));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * ratio));
+      canvas.height = Math.max(1, Math.round(height * ratio));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const bitmap = canvas.toDataURL('image/png');
+      if (!String(bitmap).startsWith('data:image/')) continue;
+      const image = await loadBitmapImage(bitmap);
+      pages.push({ page: pi + 1, width, height, ratio, image, blocks });
+    }
+    if (!pages.length) return null;
+    const layout = { name: doc.name || '', pages };
+    if (docxLayoutCache.size >= 2) docxLayoutCache.delete(docxLayoutCache.keys().next().value);
+    docxLayoutCache.set(key, layout);
+    return layout;
+  } catch {
+    return null;
+  } finally {
+    host.remove();
+  }
+}
+
+/** 在排版预览里按题号找这道题的起止段落，换算成每页要裁的矩形（跨页会得到多段）。 */
+function docxQuestionRanges(layout, d) {
+  const rawNo = String(d?.no ?? '').trim().replace(/[.．、)）\s]/g, '');
+  if (!rawNo || !/^\d+$/.test(rawNo)) return null;
+  const blocks = [];
+  layout.pages.forEach((pg, pi) => pg.blocks.forEach((b) => blocks.push({ ...b, pi })));
+  const escNo = rawNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const reStrong = new RegExp('^\\s*' + escNo + '\\s*[\\.．、)）]');
+  const reLoose = new RegExp('^\\s*' + escNo + '\\s+\\S');
+  let candidates = blocks.map((b, i) => ({ b, i })).filter((x) => reStrong.test(x.b.text));
+  if (!candidates.length) candidates = blocks.map((b, i) => ({ b, i })).filter((x) => reLoose.test(x.b.text));
+  if (!candidates.length) return null;
+  const plain = (t) => String(t || '').replace(/\$[^$]*\$/g, '').replace(/\\[a-zA-Z]+/g, '').replace(/[\s{}^_]/g, '');
+  const stemHead = plain(d?.stem).slice(0, 8);
+  let startIdx = candidates[0].i;
+  if (stemHead.length >= 4) {
+    const hit = candidates.find((x) => plain(blocks.slice(x.i, x.i + 4).map((b) => b.text).join('')).includes(stemHead.slice(0, 4)));
+    if (hit) startIdx = hit.i;
+  }
+  const nextQ = /^\s*(\d{1,3})\s*[\.．、)）]\s*\S/;
+  let endIdx = blocks.length - 1;
+  for (let i = startIdx + 1; i < blocks.length; i += 1) {
+    const m = nextQ.exec(blocks[i].text);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (n > 0 && n !== Number(rawNo)) { endIdx = i - 1; break; }
+  }
+  if (endIdx < startIdx) endIdx = startIdx;
+  const byPage = new Map();
+  for (let i = startIdx; i <= endIdx; i += 1) {
+    const b = blocks[i];
+    if (!byPage.has(b.pi)) byPage.set(b.pi, []);
+    byPage.get(b.pi).push(b);
+  }
+  const out = [];
+  for (const [pi, arr] of byPage) {
+    const pg = layout.pages[pi];
+    const x1 = Math.max(0, Math.min(...arr.map((b) => b.x)) - 4);
+    const y1 = Math.max(0, Math.min(...arr.map((b) => b.y)) - 4);
+    const x2 = Math.min(pg.width, Math.max(...arr.map((b) => b.x + b.w)) + 4);
+    const y2 = Math.min(pg.height, Math.max(...arr.map((b) => b.y + b.h)) + 4);
+    if (x2 - x1 < 10 || y2 - y1 < 10) continue;
+    out.push({ pi, page: pg.page, x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+  }
+  return out.length ? out : null;
+}
+
+/** Word 题自动切图：按题号在排版预览里定位 → 从整页位图裁出这一题 → 去白边调画质。失败返回 null（保留手动框选兜底）。 */
+export async function autoCropDocxForDraft(d) {
+  try {
+    const layout = await buildDocxLayout(d);
+    if (!layout?.pages?.length) return null;
+    const ranges = docxQuestionRanges(layout, d);
+    if (!ranges?.length) return null;
+    const images = [];
+    const pagesUsed = [];
+    for (const r of ranges.slice(0, 3)) {
+      const pg = layout.pages[r.pi];
+      const sx = Math.max(0, Math.floor(r.x * pg.ratio));
+      const sy = Math.max(0, Math.floor(r.y * pg.ratio));
+      const sw = Math.max(1, Math.min(pg.image.naturalWidth - sx, Math.ceil(r.w * pg.ratio)));
+      const sh = Math.max(1, Math.min(pg.image.naturalHeight - sy, Math.ceil(r.h * pg.ratio)));
+      if (sw < 12 || sh < 12) continue;
+      const canvas = document.createElement('canvas');
+      canvas.width = sw; canvas.height = sh;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, sw, sh);
+      ctx.drawImage(pg.image, sx, sy, sw, sh, 0, 0, sw, sh);
+      let image = canvas.toDataURL('image/jpeg', 0.92);
+      try { const cleaned = await cleanCrop(image); if (cleaned) image = cleaned; } catch { /* 清理失败就用原裁图 */ }
+      images.push(image);
+      pagesUsed.push(r.page);
+    }
+    if (!images.length) return null;
+    const image = images.length > 1 ? await stitchImages(images) : images[0];
+    return { image, page: pagesUsed[0], pages: pagesUsed, no: String(d?.no ?? '').trim(), sourceName: layout.name || '', box: null, fromWordPreview: true };
+  } catch {
+    return null;
+  }
+}
+
 export async function cropSourceForDraft(d, { scale = 2.5 } = {}) {
+  const srcDoc = await loadSourceDoc(d?.sourceDocId || d?.source_file).catch(() => null);
+  if (srcDoc?.dataUrl && srcDoc.kind === 'docx') {
+    return await autoCropDocxForDraft(d);
+  }
   const info = await canShowSourcePage(d);
   if (!info.ok) return null;
   const key = d?.sourceDocId || d?.source_file;
