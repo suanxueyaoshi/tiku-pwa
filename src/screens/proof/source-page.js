@@ -406,6 +406,20 @@ export async function cropQuestionImages(d, { scale = 2.5, maxPages = 40 } = {})
  * PDF 走文字层题号定位（cropQuestionImages）；图片走已有 bbox。
  * 返回 { image, page, no, sourceName, box }；切不出来就 null，绝不拿文字渲染图冒充原卷。
  */
+/** 载入位图；超时按失败处理，避免 SVG 转图既不 onload 也不 onerror 时把自动切图永远卡住。 */
+function loadImageWithTimeout(src, ms = 8000) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    let done = false;
+    const timer = setTimeout(() => { if (!done) { done = true; reject(new Error('页面转图超时')); } }, ms);
+    im.onload = () => { if (!done) { done = true; clearTimeout(timer); resolve(im); } };
+    im.onerror = () => { if (!done) { done = true; clearTimeout(timer); reject(new Error('页面转图失败')); } };
+    im.src = src;
+  });
+}
+
+const docxLayoutFailures = new Set();
+
 const docxPageBitmapCache = new Map();
 
 /**
@@ -448,12 +462,7 @@ export async function docxPageImageOf(d, pageNo = 1) {
     const url = URL.createObjectURL(blob);
     let img;
     try {
-      img = await new Promise((resolve, reject) => {
-        const im = new Image();
-        im.onload = () => resolve(im);
-        im.onerror = () => reject(new Error('Word 预览页转图失败'));
-        im.src = url;
-      });
+      img = await loadImageWithTimeout(url, 10000);
     } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
     // 拍照倍率按宽 1600 像素封顶，清晰够框选又不至于过大
     const ratio = Math.max(1, Math.min(2.5, 1600 / width));
@@ -495,6 +504,7 @@ async function buildDocxLayout(d) {
   if (!bytes) return null;
   const key = `${String(d?.sourceDocId || d?.source_file || '')}|${doc.dataUrl.length}`;
   if (docxLayoutCache.has(key)) return docxLayoutCache.get(key);
+  if (docxLayoutFailures.has(key)) return null;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-99999px;top:0;width:900px;background:#fff;visibility:hidden;pointer-events:none;z-index:-1;';
   document.body.appendChild(host);
@@ -533,12 +543,7 @@ async function buildDocxLayout(d) {
       const url = URL.createObjectURL(blob);
       let img;
       try {
-        img = await new Promise((resolve, reject) => {
-          const im = new Image();
-          im.onload = () => resolve(im);
-          im.onerror = () => reject(new Error('Word 预览页转图失败'));
-          im.src = url;
-        });
+        img = await loadImageWithTimeout(url, 10000);
       } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
       const ratio = Math.max(1, Math.min(2.5, 1600 / width));
       const canvas = document.createElement('canvas');
@@ -552,12 +557,13 @@ async function buildDocxLayout(d) {
       const image = await loadBitmapImage(bitmap);
       pages.push({ page: pi + 1, width, height, ratio, image, blocks });
     }
-    if (!pages.length) return null;
+    if (!pages.length) { docxLayoutFailures.add(key); return null; }
     const layout = { name: doc.name || '', pages };
     if (docxLayoutCache.size >= 2) docxLayoutCache.delete(docxLayoutCache.keys().next().value);
     docxLayoutCache.set(key, layout);
     return layout;
   } catch {
+    docxLayoutFailures.add(key);
     return null;
   } finally {
     host.remove();

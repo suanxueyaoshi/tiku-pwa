@@ -737,7 +737,7 @@ export async function render(el, ctx = {}) {
             },
           });
           const note = body.querySelector('.pu-original-note');
-          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。Word 没有原卷页面图，不能像 PDF 那样按题切图；需要原卷切图请把 Word 另存为 PDF 后重新导入。`;
+          if (note) note.textContent = `共呈现 ${rendered.pageCount} 页。点任一页右上角“标记为本题原页”，即可建立人工确认的题目—原件页对应关系。此预览依据原文件排版信息生成，不是 Word 软件截图。Word 切图取自这份排版预览（不是扫描原卷）；预览里显示不出来的图片或公式，切图里也不会有，需要原卷保真请把 Word 另存为 PDF 后重新导入。`;
         } catch (error) {
           preview.innerHTML = `<div class="pu-original-note warn">${esc(humanError(error, 'Word 页面呈现失败'))}。仍可下载原始 DOCX，在 Word 中查看。</div>`;
         }
