@@ -682,8 +682,8 @@ export async function render(el, ctx = {}) {
     const panel = document.createElement('section');
     panel.className = 'pu-original';
     panel.dataset.originalSourcePanel = '1';
-    panel.innerHTML = '<div class="pu-head"><b>原始文件 · 只读</b><span class="hint">左侧保留导入文件本身；右侧才是可编辑的入库题目</span></div><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div>';
-    slot.prepend(panel);
+    panel.innerHTML = '<details class="pu-orig-details"><summary class="pu-head"><b>原始文件 · 只读（整页原件）</b><span class="hint">点开看整页、切换页码或标记本题所在页</span></summary><div class="pu-original-body"><span class="hint">正在读取原始文件…</span></div></details>';
+    slot.append(panel);
     const body = panel.querySelector('.pu-original-body');
     try {
       const result = await originalPagesOf(d, {
@@ -798,8 +798,8 @@ export async function render(el, ctx = {}) {
               const index = state.list.findIndex((item) => item.id === d.id);
               if (index >= 0) state.list[index] = fresh;
               if (!keepCrop) {
-                slot.querySelector('.pu-crop')?.remove();
-                root.querySelector('.proof-unified')?.classList.add('no-crop');
+                slot.dataset.cropFor = '';
+                mountSourceCropCard(root, fresh);   // 清掉切图后左栏回到「框选本题位置」入口，不再被整页占满
               }
               root.querySelectorAll('[data-source-mapping-badge]').forEach((badge) => {
                 const mapping = sourceMappingOf(fresh);
@@ -896,10 +896,59 @@ export async function render(el, ctx = {}) {
     const unified = root.querySelector('.proof-unified');
     unified?.classList.toggle('orig-first', state.viewMode === 'original');
     if (!d?.sourceCrop) {
-      slot.innerHTML = ''; slot.dataset.cropFor = '';
+      slot.dataset.cropFor = '';
       slot.hidden = false;
       unified?.classList.add('no-crop');
+      // 左栏主位留给"本题原卷切图"（一题一图）。自动定位没成功时也不退回整页占满左栏，
+      // 而是给一个明确的框选入口；整页原件折叠在下面，需要时展开。
+      slot.querySelectorAll('.pu-crop').forEach((n) => n.remove());
+      slot.insertAdjacentHTML('afterbegin', `
+        <div class="pu-crop pu-crop-empty">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <b style="font-size:var(--f-sm)">原卷切图 · 第 ${esc(String(d?.no ?? '').trim() || '?')} 题</b>
+            <span class="badge warn">待定位</span>
+          </div>
+          <div class="hint">左边默认应显示这道题在原卷里的切图（一题一图）。自动定位没成功时，点下面按钮在整页原件上把这道题框出来，存一次以后左边就是这道题自己的图。</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" data-crop-locate>框选本题位置</button>
+            <button class="btn" data-crop-view-original>看整页原件</button>
+          </div>
+        </div>`);
       mountOriginalSourcePanel(root, d);
+      const locate = slot.querySelector('[data-crop-locate]');
+      locate?.addEventListener('click', async () => {
+        const old = locate.textContent;
+        locate.disabled = true; locate.textContent = '正在打开框选…';
+        try {
+          const page = Number(d.sourcePage ?? d.sourceCropPage ?? d.page) || null;
+          const shot = await recropSourceForDraft(d, { page });
+          if (!shot) return;                       // 老师取消：不改动任何东西
+          const chosenPage = Number(shot.page ?? page) || null;
+          const existingPages = Array.isArray(d.sourcePages) ? d.sourcePages.map(Number) : [];
+          const ordered = [...new Set([...existingPages, chosenPage].filter((n) => n > 0))].sort((a, b) => a - b);
+          await proof.update(d.id, {
+            sourceCrop: shot.image,
+            sourceCropPage: chosenPage,
+            sourceFileName: shot.sourceName || d.sourceFileName || '',
+            sourceCropVersion: SOURCE_CROP_VERSION,
+            sourcePage: ordered[0] ?? chosenPage,
+            sourcePages: ordered,
+            sourceMappingStatus: 'teacher-confirmed',
+            bbox: shot.box ?? d.bbox ?? null,
+          });
+          const fresh = await proof.get(d.id);
+          const i = state.list.findIndex((item) => item.id === d.id);
+          if (i >= 0) state.list[i] = fresh;
+          slot.dataset.cropFor = '';
+          mountSourceCropCard(el.querySelector('[data-main]'), fresh);
+          toast(`已保存第 ${String(fresh.no ?? '').trim() || '?'} 题的原卷切图；左边现在就是这道题自己的图，题干文字没有改动`);
+        } catch (error) { toastError(error); }
+        finally { if (locate.isConnected) { locate.disabled = false; locate.textContent = old; } }
+      });
+      slot.querySelector('[data-crop-view-original]')?.addEventListener('click', () => {
+        const details = slot.querySelector('.pu-orig-details');
+        if (details) { details.open = true; details.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+      });
       return;
     }
     slot.hidden = false;

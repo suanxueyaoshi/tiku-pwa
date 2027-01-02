@@ -535,6 +535,13 @@ tr.clickable:hover { background: var(--brand-soft); }
 .pu-crop { padding: 12px 14px; background: #fff; }
 .pu-crop-figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #fff; }
 .pu-crop-figure img { display: block; width: 100%; max-height: 560px; object-fit: contain; cursor: zoom-in; background: #fff; }
+/* 一题一图：左栏默认每题切图；整页原件折叠在下方；未定位时显示框选入口 */
+.pu-crop-empty { display: grid; gap: 8px; border-bottom: 1px dashed var(--line); }
+.pu-orig-details > summary { cursor: pointer; list-style: none; }
+.pu-orig-details > summary::-webkit-details-marker { display: none; }
+.pu-orig-details > summary::before { content: '▸'; margin-right: 2px; }
+.pu-orig-details[open] > summary::before { content: '▾'; }
+
 /* 表格列宽可拖动：表头右侧的"抓手" */
 th:has(> .col-resizer) { overflow: hidden; }
 .col-resizer { background: transparent; }
