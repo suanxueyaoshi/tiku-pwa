@@ -207,12 +207,7 @@ function loadLocalScript(fileName) {
  * 不把用户文件上传到第三方；Word 页面是依据原 DOCX 排版信息生成的视觉预览，
  * 不是声称与 Microsoft Word 像素级完全相同的截图。
  */
-export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
-  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
-  if (!doc?.dataUrl || doc.kind !== 'docx') throw new Error('找不到原始 Word 文件');
-  if (!container) throw new Error('缺少 Word 预览区域');
-  const bytes = dataUrlToBytes(doc.dataUrl);
-  if (!bytes) throw new Error('原始 Word 文件无法读取');
+async function loadDocxRenderer() {
   if (!docxVendorPromise) {
     docxVendorPromise = (async () => {
       await loadLocalScript('jszip.min.js');
@@ -221,7 +216,16 @@ export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
       return window.docx;
     })().catch((error) => { docxVendorPromise = null; throw error; });
   }
-  const renderer = await docxVendorPromise;
+  return docxVendorPromise;
+}
+
+export async function renderDocxOriginal(d, container, { onPageSelect } = {}) {
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'docx') throw new Error('找不到原始 Word 文件');
+  if (!container) throw new Error('缺少 Word 预览区域');
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) throw new Error('原始 Word 文件无法读取');
+  const renderer = await loadDocxRenderer();
   container.replaceChildren();
   await renderer.renderAsync(bytes, container, container, {
     className: 'docx',
@@ -402,6 +406,75 @@ export async function cropQuestionImages(d, { scale = 2.5, maxPages = 40 } = {})
  * PDF 走文字层题号定位（cropQuestionImages）；图片走已有 bbox。
  * 返回 { image, page, no, sourceName, box }；切不出来就 null，绝不拿文字渲染图冒充原卷。
  */
+const docxPageBitmapCache = new Map();
+
+/**
+ * 把 Word 排版预览的某一页拍成位图（全部在本机浏览器完成，不联网、不收费）。
+ * 它只是「排版渲染后的截图」，不是 Microsoft Word 原生输出，也不是原卷扫描图；
+ * 任何一步失败返回 ''，调用方不能造假图。
+ */
+export async function docxPageImageOf(d, pageNo = 1) {
+  if (typeof document === 'undefined' || typeof XMLSerializer === 'undefined') return '';
+  const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
+  if (!doc?.dataUrl || doc.kind !== 'docx') return '';
+  const bytes = dataUrlToBytes(doc.dataUrl);
+  if (!bytes) return '';
+  const wantedPage = Math.max(1, Math.round(Number(pageNo) || 1));
+  const cacheKey = `${String(d?.sourceDocId || d?.source_file || '')}|${wantedPage}|${doc.dataUrl.length}`;
+  if (docxPageBitmapCache.has(cacheKey)) return docxPageBitmapCache.get(cacheKey);
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-99999px;top:0;width:900px;background:#fff;visibility:hidden;pointer-events:none;z-index:-1;';
+  document.body.appendChild(host);
+  try {
+    const renderer = await loadDocxRenderer();
+    await renderer.renderAsync(bytes, host, host, {
+      className: 'docx', inWrapper: true, ignoreWidth: false, ignoreHeight: false, ignoreFonts: false,
+      breakPages: true, ignoreLastRenderedPageBreak: false, renderHeaders: true, renderFooters: true,
+      renderFootnotes: true, renderEndnotes: true, renderComments: false, renderAltChunks: false, useBase64URL: true,
+    });
+    const pages = [...host.querySelectorAll('.docx')];
+    const pageEl = pages[wantedPage - 1];
+    if (!pageEl) return '';
+    const width = Math.max(200, Math.ceil(pageEl.offsetWidth || pageEl.getBoundingClientRect().width || 800));
+    const height = Math.max(200, Math.ceil(pageEl.offsetHeight || pageEl.scrollHeight || 1100));
+    const styles = [...host.querySelectorAll('style')]
+      .map((el) => `<style>${String(el.textContent || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</style>`).join('');
+    const pageXml = new XMLSerializer().serializeToString(pageEl);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+      + `<foreignObject x="0" y="0" width="${width}" height="${height}">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:${width}px;height:${height}px;background:#fff;">`
+      + styles + pageXml + '</div></foreignObject></svg>';
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    let img;
+    try {
+      img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error('Word 预览页转图失败'));
+        im.src = url;
+      });
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
+    // 拍照倍率按宽 1600 像素封顶，清晰够框选又不至于过大
+    const ratio = Math.max(1, Math.min(2.5, 1600 / width));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/png');
+    if (!String(dataUrl).startsWith('data:image/')) return '';
+    if (docxPageBitmapCache.size >= 12) docxPageBitmapCache.delete(docxPageBitmapCache.keys().next().value);
+    docxPageBitmapCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  } catch {
+    return '';
+  } finally {
+    host.remove();
+  }
+}
+
 export async function cropSourceForDraft(d, { scale = 2.5 } = {}) {
   const info = await canShowSourcePage(d);
   if (!info.ok) return null;
@@ -441,11 +514,14 @@ export async function cropSourceForDraft(d, { scale = 2.5 } = {}) {
  */
 export async function recropSourceForDraft(d, { page: requestedPage = null } = {}) {
   const doc = await loadSourceDoc(d?.sourceDocId || d?.source_file);
-  if (!doc?.dataUrl || !['pdf', 'image'].includes(doc.kind)) {
-    toast('这道题没有可重裁的原文页（Word 卷没有页面图）');
+  if (!doc?.dataUrl || !['pdf', 'image', 'docx'].includes(doc.kind)) {
+    toast('这道题没有可重裁的原文页');
     return null;
   }
-  const selectedPage = doc.kind === 'image' ? 1 : (Number(requestedPage) || Number(d?.page) || 1);
+  const isWord = doc.kind === 'docx';
+  const selectedPage = doc.kind === 'image' ? 1
+    : isWord ? (Number(requestedPage) || Number(d?.sourcePage) || Number(d?.sourceCropPage) || 1)
+    : (Number(requestedPage) || Number(d?.page) || 1);
   let pageSrc = doc.dataUrl;
   if (doc.kind === 'pdf') {
     const bytes = dataUrlToBytes(doc.dataUrl);
@@ -455,6 +531,12 @@ export async function recropSourceForDraft(d, { page: requestedPage = null } = {
     }
     const { renderPdfPage } = await import('../../modules/parser/pdf.js');
     pageSrc = await renderPdfPage(bytes, selectedPage, { scale: 3 }).catch(() => '');
+  } else if (isWord) {
+    pageSrc = await docxPageImageOf(d, selectedPage);
+    if (!pageSrc) {
+      toast('Word 排版预览这一页转图片失败，无法框选；可先把 Word 另存为 PDF 再导入');
+      return null;
+    }
   }
   if (!pageSrc) {
     toast('拿不到这一页的原图，无法重裁');
@@ -464,15 +546,19 @@ export async function recropSourceForDraft(d, { page: requestedPage = null } = {
   const box = normalizeBbox(samePage ? (d?.bbox ?? d?.regions?.[0] ?? null) : null);
   try {
     const r = await openCropImage(pageSrc, {
-      title: `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题 · 原件第 ${selectedPage} 页`,
-      hint: '请把这道题在原件中的完整范围框选出来。只改呈现用的切图，题干文字不会被改动。',
+      title: isWord
+        ? `框选本题位置 · 第 ${String(d?.no ?? '').trim() || '?'} 题 · Word 排版预览第 ${selectedPage} 页`
+        : `回原卷重新裁切 · 第 ${String(d?.no ?? '').trim() || '?'} 题 · 原件第 ${selectedPage} 页`,
+      hint: isWord
+        ? '在 Word 排版预览这一页上把这道题完整框出来。切图只源自本机排版预览，不是扫描原卷；只改呈现用的图，题干文字不会被改动。'
+        : '请把这道题在原件中的完整范围框选出来。只改呈现用的切图，题干文字不会被改动。',
       initialBox: box,
       returnBox: true,
     });
     if (!r) return null;
     const image = await cleanCrop(r.dataUrl);
     if (!image) return null;
-    return { image, box: r.box ?? box, page: selectedPage, sourceName: doc.name || '' };
+    return { image, box: r.box ?? box, page: selectedPage, sourceName: doc.name || '', fromWordPreview: isWord };
   } catch {
     toast('重裁失败，原切图保持不变');
     return null;

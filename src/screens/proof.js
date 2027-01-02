@@ -905,10 +905,79 @@ export async function render(el, ctx = {}) {
       unified?.classList.add('no-crop');
       slot.querySelectorAll('.pu-crop').forEach((n) => n.remove());
       slot.dataset.originalFor = '';
-      mountOriginalSourcePanel(root, d, {
+      slot.insertAdjacentHTML('afterbegin', `
+        <div class="pu-crop pu-crop-empty">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <b style="font-size:var(--f-sm)">Word 排版预览切图 · 第 ${esc(String(d?.no ?? '').trim() || '?')} 题</b>
+            <span class="badge warn">待定位</span>
+            <span class="badge" title="切图来自本机 Word 排版预览，不是 Microsoft Word 原生输出，也不是扫描原卷">源自排版预览</span>
+          </div>
+          <div class="hint">Word 原文件没有固定页面图，这里切的是下方 Word 排版预览（不是扫描原卷）。先选本题所在预览页，再点「框选本题位置」框一次，左边就会换成这道题自己的图。</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <label class="hint" data-word-page-wrap hidden>预览第 <select data-word-locate-page></select> 页</label>
+            <button class="btn btn-primary" data-crop-locate>框选本题位置</button>
+            <button class="btn" data-crop-view-original>看整页原件</button>
+          </div>
+          <div class="hint">若题跨多页：先在下方预览里用「标记为本题原页」标出所有页，再点框选，会逐页框、拼成一张。</div>
+        </div>`);
+      await mountOriginalSourcePanel(root, d, {
         openDetails: true,
         summary: '原始文件 · 只读（Word 排版预览）',
         hint: '按原始 DOCX 排版信息在本机呈现，不是 Word 截图，也不是原卷页面图',
+      });
+      const sel = slot.querySelector('[data-word-locate-page]');
+      const pageCount = [...slot.querySelectorAll('[data-docx-original-preview] .docx')].length;
+      if (sel && pageCount > 1) {
+        sel.innerHTML = Array.from({ length: pageCount }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+        const marked = d.sourceMappingStatus === 'teacher-confirmed' && Array.isArray(d.sourcePages) && d.sourcePages.length
+          ? Number(d.sourcePages[0]) : 0;
+        const initial = marked || Number(d.sourcePage ?? d.sourceCropPage ?? d.page) || 1;
+        sel.value = String(Math.min(pageCount, Math.max(1, initial)));
+        const wrap = slot.querySelector('[data-word-page-wrap]'); if (wrap) wrap.hidden = false;
+      }
+      const locate = slot.querySelector('[data-crop-locate]');
+      locate?.addEventListener('click', async () => {
+        const old = locate.textContent;
+        locate.disabled = true; locate.textContent = '正在打开框选…';
+        try {
+          const selEl = slot.querySelector('[data-word-locate-page]');
+          const marked = d.sourceMappingStatus === 'teacher-confirmed' && Array.isArray(d.sourcePages) && d.sourcePages.length
+            ? d.sourcePages.map(Number).filter((n) => n > 0) : [];
+          const chosen = selEl && selEl.value ? Number(selEl.value) || 1 : (Number(d.sourcePage ?? d.sourceCropPage ?? d.page) || 1);
+          const pages = marked.length > 1 ? [...new Set(marked)].sort((a, b) => a - b).slice(0, 3) : [chosen];
+          const shots = [];
+          for (let i = 0; i < pages.length; i += 1) {
+            locate.textContent = pages.length > 1 ? `框选第 ${i + 1}/${pages.length} 页（预览第 ${pages[i]} 页）…` : `正在打开预览第 ${pages[i]} 页…`;
+            const shot = await recropSourceForDraft(d, { page: pages[i] });
+            if (!shot) return;                       // 取消：整体不保存
+            shots.push(shot);
+          }
+          const image = shots.length > 1 ? await stitchImages(shots.map((s) => s.image)) : shots[0].image;
+          const ordered = [...new Set(shots.map((s) => Number(s.page) || pages[0]).filter((n) => n > 0))].sort((a, b) => a - b);
+          await proof.update(d.id, {
+            sourceCrop: image,
+            sourceCropPage: ordered[0] ?? pages[0],
+            sourceFileName: shots[0].sourceName || d.sourceFileName || '',
+            sourceCropVersion: SOURCE_CROP_VERSION,
+            sourcePage: ordered[0] ?? pages[0],
+            sourcePages: ordered,
+            sourceMappingStatus: 'teacher-confirmed',
+            bbox: shots[0].box ?? d.bbox ?? null,
+            sourceCropOrigin: 'word-layout-preview',
+          });
+          const fresh = await proof.get(d.id);
+          const i = state.list.findIndex((item) => item.id === d.id);
+          if (i >= 0) state.list[i] = fresh;
+          slot.dataset.cropFor = '';
+          mountSourceCropCard(el.querySelector('[data-main]'), fresh);
+          slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          toast(`已保存第 ${String(fresh.no ?? '').trim() || '?'} 题的 Word 排版预览切图${ordered.length > 1 ? `（跨 ${ordered.length} 页拼成一张）` : ''}；源自本机排版预览，不是扫描原卷`);
+        } catch (error) { toastError(error); }
+        finally { if (locate.isConnected) { locate.disabled = false; locate.textContent = old; } }
+      });
+      slot.querySelector('[data-crop-view-original]')?.addEventListener('click', () => {
+        const details = slot.querySelector('.pu-orig-details');
+        if (details) { details.open = true; details.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       });
       return;
     }
@@ -1012,13 +1081,17 @@ export async function render(el, ctx = {}) {
     const file = String(d.sourceFileName || d.source_file || '原文');
     const page = Number(d.sourceCropPage ?? d.page) || null;
     const bbox = Array.isArray(d.bbox) ? d.bbox.map((n) => Math.round(Number(n) || 0)).join(',') : '';
+    const cropHeading = wordSource ? `Word 排版预览切图 · 第 ${esc(no || '?')} 题` : `原卷切图 · 第 ${esc(no || '?')} 题`;
+    const cropHint = wordSource ? '源自本机 Word 排版预览，不是扫描原卷；文字轨照旧可改，图不会覆盖文字' : '从原页物理切下来的，放大看细节；文字轨照旧可改，图不会覆盖文字';
+    const cropRecropTitle = wordSource ? '回到 Word 排版预览重新框选这道题；只改呈现用的切图，不动题干文字' : '复用讲评页「按图切题」的框选，回原页重新裁这道题；只改呈现用的切图，不动题干文字';
     slot.innerHTML = `
       <div class="pu-crop">
         <div class="row" style="margin-bottom:6px">
-          <b style="font-size:var(--f-sm)">原卷切图 · 第 ${esc(no || '?')} 题</b>
-          <span class="hint">从原页物理切下来的，放大看细节；文字轨照旧可改，图不会覆盖文字</span>
+          <b style="font-size:var(--f-sm)">${cropHeading}</b>
+          ${wordSource ? '<span class="badge" title="切图来自本机 Word 排版预览，不是 Microsoft Word 原生输出，也不是扫描原卷">源自排版预览</span>' : ''}
+          <span class="hint">${cropHint}</span>
           <span class="spacer"></span>
-          <button class="btn btn-xs" data-source-crop-recrop title="复用讲评页「按图切题」的框选，回原页重新裁这道题；只改呈现用的切图，不动题干文字">回原卷重新裁切</button>
+          <button class="btn btn-xs" data-source-crop-recrop title="${cropRecropTitle}">回原卷重新裁切</button>
         </div>
         <div class="pu-crop-figure">
           <img src="${esc(d.sourceCrop)}" alt="第${esc(no || '?')}题原卷切图" data-source-crop-zoom title="点开放大，可缩放拖动看笔画细节">
@@ -1041,7 +1114,11 @@ export async function render(el, ctx = {}) {
       title: `第 ${no || '?'} 题原卷切图 · ${file}`,
       src: d.sourceCrop, width: '1200px', zoomable: true,
     });
-    mountOriginalSourcePanel(root, d);
+    if (wordSource) {
+      mountOriginalSourcePanel(root, d, { summary: '原始文件 · 只读（Word 排版预览）', hint: '按原始 DOCX 排版信息在本机呈现，不是 Word 截图，也不是原卷页面图' });
+    } else {
+      mountOriginalSourcePanel(root, d);
+    }
     slot.querySelector('[data-source-crop-zoom]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-zoom-btn]')?.addEventListener('click', zoom);
     slot.querySelector('[data-source-crop-compare]')?.addEventListener('click', () => {
@@ -1071,6 +1148,7 @@ export async function render(el, ctx = {}) {
           sourceCropVersion: SOURCE_CROP_VERSION,
           sourceMappingStatus: 'teacher-confirmed',
           bbox: shot.box ?? d.bbox ?? null,
+          ...(shot.fromWordPreview ? { sourceCropOrigin: 'word-layout-preview' } : {}),
         });
         const fresh = await proof.get(d.id);
         const i = state.list.findIndex((x) => x.id === d.id);
